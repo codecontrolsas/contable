@@ -885,6 +885,13 @@ export function _CommercialGuide() {
             </li>
           </ul>
 
+          <p className="mt-3">
+            <strong>Buscar y filtrar:</strong> en la lista de gastos puedes
+            filtrar por número, <strong>descripción</strong> (texto libre, sin
+            distinguir mayúsculas), proveedor, estado, categoría, fecha y
+            vencimiento. Los filtros se pueden combinar entre sí.
+          </p>
+
           <p className="text-sm text-muted-foreground mt-3">
             Las <strong>categorías de gasto</strong> se gestionan desde el botón
             de configuración en la lista de gastos. Los pagos se registran desde{' '}

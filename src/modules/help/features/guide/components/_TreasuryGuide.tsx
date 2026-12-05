@@ -398,7 +398,11 @@ export function _TreasuryGuide() {
           <ol className="list-decimal pl-6 space-y-1 text-muted-foreground">
             <li>Selecciona el <strong>proveedor</strong></li>
             <li>
-              Agrega las <strong>facturas o gastos a pagar</strong>
+              Agrega las <strong>facturas o gastos a pagar</strong>. Los
+              selectores tienen un buscador: en <strong>Facturas</strong> podés
+              buscar por número o fecha de emisión, y en{' '}
+              <strong>Gastos</strong> por número, descripción, categoría o
+              proveedor
             </li>
             <li>
               Indica las <strong>formas de pago</strong> (mismas opciones que

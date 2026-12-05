@@ -27,7 +27,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/shared/components/ui
 import { Skeleton } from '@/shared/components/ui/skeleton';
 import { Separator } from '@/shared/components/ui/separator';
 import moment from 'moment';
-import { formatCurrency } from '@/shared/utils/formatters';
+import { formatCurrency, formatDate } from '@/shared/utils/formatters';
+import { _DocumentSearchSelect } from './_DocumentSearchSelect';
 
 type ActiveCard = Awaited<ReturnType<typeof getActiveCardsForPayment>>[number];
 
@@ -414,18 +415,20 @@ export function CreatePaymentOrderModal({
                     <p className="text-sm text-muted-foreground">Sin facturas pendientes</p>
                   )}
                   {selectedSupplierId && !loadingInvoices && pendingInvoices.length > 0 && !hasInvoicesPrefilled && (
-                    <Select onValueChange={addInvoiceItem}>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Agregar factura..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {pendingInvoices.map((invoice) => (
-                          <SelectItem key={invoice.id} value={invoice.id}>
-                            {invoice.fullNumber} — Pend: {formatCurrency(invoice.pendingAmount)}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <_DocumentSearchSelect
+                      options={pendingInvoices.map((invoice) => ({
+                        id: invoice.id,
+                        title: invoice.fullNumber,
+                        subtitle: `${formatDate(invoice.issueDate)} · Total: ${formatCurrency(invoice.total)} · Pend: ${formatCurrency(invoice.pendingAmount)}`,
+                        keywords: [invoice.fullNumber, formatDate(invoice.issueDate)],
+                      }))}
+                      selectedIds={itemFields.flatMap((f) => (f.invoiceId ? [f.invoiceId] : []))}
+                      onSelect={addInvoiceItem}
+                      placeholder="Agregar factura..."
+                      searchPlaceholder="Buscar por número o fecha..."
+                      emptyMessage="No se encontraron facturas"
+                      testId="invoice-search-trigger"
+                    />
                   )}
                 </TabsContent>
 
@@ -435,18 +438,32 @@ export function CreatePaymentOrderModal({
                     <p className="text-sm text-muted-foreground">Sin gastos pendientes</p>
                   )}
                   {!loadingExpenses && pendingExpenses.length > 0 && (
-                    <Select onValueChange={addExpenseItem}>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Agregar gasto..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {pendingExpenses.map((expense) => (
-                          <SelectItem key={expense.id} value={expense.id}>
-                            {expense.fullNumber} — {expense.description} — Pend: {formatCurrency(expense.pendingAmount)}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <_DocumentSearchSelect
+                      options={pendingExpenses.map((expense) => ({
+                        id: expense.id,
+                        title: expense.fullNumber,
+                        titleDetail: expense.description,
+                        subtitle: [
+                          expense.categoryName,
+                          expense.supplierName,
+                          `Pend: ${formatCurrency(expense.pendingAmount)}`,
+                        ]
+                          .filter(Boolean)
+                          .join(' · '),
+                        keywords: [
+                          expense.fullNumber,
+                          expense.description,
+                          expense.categoryName,
+                          expense.supplierName ?? '',
+                        ],
+                      }))}
+                      selectedIds={itemFields.flatMap((f) => (f.expenseId ? [f.expenseId] : []))}
+                      onSelect={addExpenseItem}
+                      placeholder="Agregar gasto..."
+                      searchPlaceholder="Buscar por número, descripción, categoría o proveedor..."
+                      emptyMessage="No se encontraron gastos"
+                      testId="expense-search-trigger"
+                    />
                   )}
                 </TabsContent>
               </Tabs>
