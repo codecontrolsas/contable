@@ -197,7 +197,7 @@ export async function getExpensesPaginated(searchParams: DataTableSearchParams) 
     const filtersWhere = buildFiltersWhere(parsed.filters, {
       status: 'status',
       categoryId: 'categoryId',
-    }, { exclude: ['date', 'dueDate', 'supplier_name', 'fullNumber'] });
+    }, { exclude: ['date', 'dueDate', 'supplier_name', 'fullNumber', 'description'] });
 
     const dateFiltersWhere = buildDateRangeFiltersWhere(parsed.filters, ['date', 'dueDate']);
 
@@ -220,12 +220,19 @@ export async function getExpensesPaginated(searchParams: DataTableSearchParams) 
       ? { fullNumber: { contains: fullNumberFilter[0], mode: 'insensitive' as const } }
       : {};
 
+    // Filtro de texto para descripción
+    const descriptionFilter = parsed.filters['description'];
+    const descriptionWhere = descriptionFilter?.[0]
+      ? { description: { contains: descriptionFilter[0], mode: 'insensitive' as const } }
+      : {};
+
     const where: Prisma.ExpenseWhereInput = {
       companyId,
       ...filtersWhere,
       ...dateFiltersWhere,
       ...supplierWhere,
       ...fullNumberWhere,
+      ...descriptionWhere,
       ...(search && {
         OR: [
           { fullNumber: { contains: search, mode: 'insensitive' } },

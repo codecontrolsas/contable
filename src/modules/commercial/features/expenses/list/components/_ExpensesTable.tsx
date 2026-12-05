@@ -116,6 +116,12 @@ export function _ExpensesTable({ data, totalRows, searchParams, facetCounts, cat
         placeholder: 'Buscar por número...',
       },
       {
+        columnId: 'description',
+        title: 'Descripción',
+        type: 'text' as const,
+        placeholder: 'Buscar por descripción...',
+      },
+      {
         columnId: 'supplier_name',
         title: 'Proveedor',
         type: 'text' as const,
