@@ -10,6 +10,7 @@ import { Button } from '@/shared/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { cn } from '@/shared/lib/utils';
 import { logger } from '@/shared/lib/logger';
+import { formatFileSize } from '@/shared/utils/formatters';
 import {
   validateAttachmentFile,
   type AttachmentItem,
@@ -39,12 +40,6 @@ const HELP: Record<AttachmentKind, string> = {
   pdf: 'Solo PDF, hasta 10 MB',
   document: 'PDF, JPG o PNG, hasta 10 MB',
 };
-
-export function formatAttachmentSize(bytes: number | null): string {
-  if (bytes === null) return '';
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 export function _AttachmentsCard({
   title,
@@ -155,7 +150,7 @@ export function _AttachmentsCard({
                     <p className="text-xs text-muted-foreground">
                       {[
                         moment(attachment.createdAt).format('DD/MM/YYYY HH:mm'),
-                        formatAttachmentSize(attachment.fileSize),
+                        attachment.fileSize ? formatFileSize(attachment.fileSize) : null,
                         attachment.uploadedByName,
                       ]
                         .filter(Boolean)
