@@ -6,12 +6,20 @@ import {
   getActiveProductsForQuote,
 } from './helpers.server';
 
-export async function CreateQuote() {
+interface Props {
+  /** Cliente a precargar (viene de la ficha del cliente) */
+  customerId?: string;
+}
+
+export async function CreateQuote({ customerId }: Props = {}) {
   const [customers, leads, products] = await Promise.all([
     getActiveCustomersForQuote(),
     getActiveLeadsForQuote(),
     getActiveProductsForQuote(),
   ]);
+
+  // Solo se precarga si es un cliente activo de la empresa
+  const defaultCustomerId = customers.some((c) => c.id === customerId) ? customerId : undefined;
 
   return (
     <PermissionGuard module="commercial.quotes" action="create" redirect>
@@ -24,7 +32,12 @@ export async function CreateQuote() {
             Completá los datos para crear un nuevo presupuesto
           </p>
         </div>
-        <QuoteForm customers={customers} leads={leads} products={products} />
+        <QuoteForm
+          customers={customers}
+          leads={leads}
+          products={products}
+          defaultCustomerId={defaultCustomerId}
+        />
       </div>
     </PermissionGuard>
   );

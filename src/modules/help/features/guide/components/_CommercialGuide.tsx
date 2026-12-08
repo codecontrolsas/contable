@@ -90,9 +90,65 @@ export function _CommercialGuide() {
               <strong>Empleados</strong>: personal asignado al cliente
             </li>
             <li>
+              <strong>Remitos</strong>: remitos de entrega emitidos al cliente
+            </li>
+            <li>
               <strong>Cuenta Corriente</strong>: facturas, cobros/pagos, saldo
             </li>
+            <li>
+              <strong>Cotizaciones</strong>: los presupuestos del cliente con su
+              estado, moneda y total. Desde el ícono del clip abrís el último PDF
+              enviado, y con <strong>Nuevo presupuesto</strong> creás uno con el
+              cliente ya elegido
+            </li>
+            <li>
+              <strong>Documentos</strong>: carpeta para guardar papeles del
+              cliente, como la constancia de inscripción. Acepta PDF, JPG o PNG de
+              hasta 10 MB
+            </li>
           </ul>
+        </CardContent>
+      </Card>
+
+      {/* Presupuestos */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <FileText className="h-5 w-5" />
+            Presupuestos (Cotizaciones)
+          </CardTitle>
+          <CardDescription>
+            Propuestas enviadas a clientes y su PDF
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p>
+            En <strong>Comercial → Presupuestos</strong> cargás los ítems,
+            precios y la moneda de la cotización. Los estados son{' '}
+            <strong>Borrador</strong>, <strong>Enviado</strong>,{' '}
+            <strong>Aceptado</strong>, <strong>Rechazado</strong>,{' '}
+            <strong>Expirado</strong> y <strong>Completado</strong> (cuando ya
+            se facturó todo).
+          </p>
+          <p>
+            <strong>Adjuntar el PDF enviado:</strong>
+          </p>
+          <ol className="list-decimal pl-6 space-y-2 text-muted-foreground">
+            <li>Abrí el presupuesto</li>
+            <li>
+              En <strong>Documentos adjuntos</strong> hacé clic en{' '}
+              <strong>Subir archivo</strong> o arrastrá el PDF
+            </li>
+            <li>
+              Podés subir varias versiones; la más nueva queda primera. Solo se
+              aceptan PDF de hasta 10 MB
+            </li>
+          </ol>
+          <p className="text-sm text-muted-foreground">
+            El PDF también se ve desde la ficha del cliente, pestaña{' '}
+            <strong>Cotizaciones</strong>. Si eliminás un presupuesto en
+            borrador, se eliminan también sus archivos.
+          </p>
         </CardContent>
       </Card>
 
