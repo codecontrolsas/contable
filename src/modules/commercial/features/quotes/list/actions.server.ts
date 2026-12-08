@@ -6,6 +6,7 @@ import { logger } from '@/shared/lib/logger';
 import { getActiveCompanyId } from '@/shared/lib/company';
 import { checkPermission } from '@/shared/lib/permissions';
 import { createQuoteSchema } from '../shared/validators';
+import { computeQuoteAmounts } from '../shared/quote-calculations';
 import { revalidatePath } from 'next/cache';
 import { Prisma } from '@/generated/prisma/client';
 import type { DataTableSearchParams } from '@/shared/components/common/DataTable';
@@ -17,89 +18,6 @@ import {
   stateToPrismaParams,
 } from '@/shared/components/common/DataTable/helpers';
 import moment from 'moment';
-
-// ============================================
-// CALCULATION HELPERS
-// ============================================
-
-function calculateLineAmounts(
-  quantity: number,
-  unitPrice: number,
-  vatRate: number,
-  discountPercent: number | null,
-  discountAmount: number | null,
-): {
-  baseAmount: number;
-  discountValue: number;
-  subtotal: number;
-  vatAmount: number;
-  total: number;
-} {
-  const baseAmount = quantity * unitPrice;
-
-  let discountValue = 0;
-  if (discountPercent != null && discountPercent > 0) {
-    discountValue = baseAmount * (discountPercent / 100);
-  } else if (discountAmount != null && discountAmount > 0) {
-    discountValue = Math.min(discountAmount, baseAmount);
-  }
-
-  const subtotal = baseAmount - discountValue;
-  const vatAmount = subtotal * (vatRate / 100);
-  const total = subtotal + vatAmount;
-
-  return {
-    baseAmount: Math.round(baseAmount * 100) / 100,
-    discountValue: Math.round(discountValue * 100) / 100,
-    subtotal: Math.round(subtotal * 100) / 100,
-    vatAmount: Math.round(vatAmount * 100) / 100,
-    total: Math.round(total * 100) / 100,
-  };
-}
-
-function calculateGlobalDiscount(
-  sumLineSubtotals: number,
-  globalDiscountPercent: number | null,
-  globalDiscountAmount: number | null,
-): number {
-  if (globalDiscountPercent != null && globalDiscountPercent > 0) {
-    return Math.round(sumLineSubtotals * (globalDiscountPercent / 100) * 100) / 100;
-  }
-  if (globalDiscountAmount != null && globalDiscountAmount > 0) {
-    return Math.round(Math.min(globalDiscountAmount, sumLineSubtotals) * 100) / 100;
-  }
-  return 0;
-}
-
-function calculateQuoteTotalsWithGlobalDiscount(
-  linesData: Array<{ subtotal: number; vatRate: number }>,
-  globalDiscount: number,
-): { quoteSubtotal: number; quoteVatAmount: number } {
-  const sumLineSubtotals = linesData.reduce((acc, l) => acc + l.subtotal, 0);
-
-  if (globalDiscount <= 0 || sumLineSubtotals <= 0) {
-    return {
-      quoteSubtotal: sumLineSubtotals,
-      quoteVatAmount: linesData.reduce(
-        (acc, l) => acc + l.subtotal * (l.vatRate / 100),
-        0,
-      ),
-    };
-  }
-
-  let quoteVatAmount = 0;
-  for (const line of linesData) {
-    const weight = line.subtotal / sumLineSubtotals;
-    const lineGlobalDiscount = globalDiscount * weight;
-    const discountedBase = line.subtotal - lineGlobalDiscount;
-    quoteVatAmount += discountedBase * (line.vatRate / 100);
-  }
-
-  return {
-    quoteSubtotal: Math.round((sumLineSubtotals - globalDiscount) * 100) / 100,
-    quoteVatAmount: Math.round(quoteVatAmount * 100) / 100,
-  };
-}
 
 // ============================================
 // AUTO-EXPIRE OVERDUE QUOTES
@@ -442,29 +360,32 @@ export async function createQuote(data: unknown) {
     // Obtener próximo número
     const nextNumber = await getNextQuoteNumber();
 
-    // Calcular totales de líneas
-    let totalLineDiscounts = 0;
+    // Calcular totales (las líneas a consumo no suman)
+    const amounts = computeQuoteAmounts({
+      lines: validatedData.lines.map((line) => ({
+        billingMode: 'FIXED' as const,
+        quantity: line.quantity,
+        unitPrice: line.unitPrice,
+        vatRate: line.vatRate,
+        discountPercent: line.discountPercent,
+        discountAmount: line.discountAmount,
+      })),
+      globalDiscountPercent: validatedData.globalDiscountPercent,
+      globalDiscountAmount: validatedData.globalDiscountAmount,
+    });
 
-    const linesData = validatedData.lines.map((line) => {
-      const amounts = calculateLineAmounts(
-        line.quantity,
-        line.unitPrice,
-        line.vatRate,
-        line.discountPercent,
-        line.discountAmount,
-      );
-
-      totalLineDiscounts += amounts.discountValue;
-
+    const linesData = validatedData.lines.map((line, i) => {
+      const lineAmounts = amounts.lines[i];
       return {
         productId: line.productId,
         description: line.description,
+        billingMode: 'FIXED' as const,
         quantity: new Prisma.Decimal(line.quantity),
         unitPrice: new Prisma.Decimal(line.unitPrice),
         vatRate: new Prisma.Decimal(line.vatRate),
-        vatAmount: new Prisma.Decimal(amounts.vatAmount),
-        subtotal: new Prisma.Decimal(amounts.subtotal),
-        total: new Prisma.Decimal(amounts.total),
+        vatAmount: new Prisma.Decimal(lineAmounts.vatAmount),
+        subtotal: new Prisma.Decimal(lineAmounts.subtotal),
+        total: new Prisma.Decimal(lineAmounts.total),
         discountPercent:
           line.discountPercent != null
             ? new Prisma.Decimal(line.discountPercent)
@@ -476,29 +397,11 @@ export async function createQuote(data: unknown) {
       };
     });
 
-    const sumLineSubtotals = linesData.reduce(
-      (acc, l) => acc + Number(l.subtotal),
-      0,
-    );
-
-    const globalDiscount = calculateGlobalDiscount(
-      sumLineSubtotals,
-      validatedData.globalDiscountPercent,
-      validatedData.globalDiscountAmount,
-    );
-
-    const { quoteSubtotal, quoteVatAmount } =
-      calculateQuoteTotalsWithGlobalDiscount(
-        validatedData.lines.map((line, i) => ({
-          subtotal: Number(linesData[i].subtotal),
-          vatRate: line.vatRate,
-        })),
-        globalDiscount,
-      );
-
-    const quoteTotal = quoteSubtotal + quoteVatAmount;
-    const totalBeforeDiscount = sumLineSubtotals;
-    const discountTotal = totalLineDiscounts + globalDiscount;
+    const quoteSubtotal = amounts.subtotal;
+    const quoteVatAmount = amounts.vatAmount;
+    const quoteTotal = amounts.total;
+    const totalBeforeDiscount = amounts.totalBeforeDiscount;
+    const discountTotal = amounts.discountTotal;
 
     // Crear presupuesto en transacción
     const quote = await prisma.$transaction(async (tx) => {
@@ -602,29 +505,32 @@ export async function updateQuote(id: string, data: unknown) {
       if (!lead) throw new Error('Lead no encontrado');
     }
 
-    // Calcular totales de líneas
-    let totalLineDiscounts = 0;
+    // Calcular totales (las líneas a consumo no suman)
+    const amounts = computeQuoteAmounts({
+      lines: validatedData.lines.map((line) => ({
+        billingMode: 'FIXED' as const,
+        quantity: line.quantity,
+        unitPrice: line.unitPrice,
+        vatRate: line.vatRate,
+        discountPercent: line.discountPercent,
+        discountAmount: line.discountAmount,
+      })),
+      globalDiscountPercent: validatedData.globalDiscountPercent,
+      globalDiscountAmount: validatedData.globalDiscountAmount,
+    });
 
-    const linesData = validatedData.lines.map((line) => {
-      const amounts = calculateLineAmounts(
-        line.quantity,
-        line.unitPrice,
-        line.vatRate,
-        line.discountPercent,
-        line.discountAmount,
-      );
-
-      totalLineDiscounts += amounts.discountValue;
-
+    const linesData = validatedData.lines.map((line, i) => {
+      const lineAmounts = amounts.lines[i];
       return {
         productId: line.productId,
         description: line.description,
+        billingMode: 'FIXED' as const,
         quantity: new Prisma.Decimal(line.quantity),
         unitPrice: new Prisma.Decimal(line.unitPrice),
         vatRate: new Prisma.Decimal(line.vatRate),
-        vatAmount: new Prisma.Decimal(amounts.vatAmount),
-        subtotal: new Prisma.Decimal(amounts.subtotal),
-        total: new Prisma.Decimal(amounts.total),
+        vatAmount: new Prisma.Decimal(lineAmounts.vatAmount),
+        subtotal: new Prisma.Decimal(lineAmounts.subtotal),
+        total: new Prisma.Decimal(lineAmounts.total),
         discountPercent:
           line.discountPercent != null
             ? new Prisma.Decimal(line.discountPercent)
@@ -636,29 +542,11 @@ export async function updateQuote(id: string, data: unknown) {
       };
     });
 
-    const sumLineSubtotals = linesData.reduce(
-      (acc, l) => acc + Number(l.subtotal),
-      0,
-    );
-
-    const globalDiscount = calculateGlobalDiscount(
-      sumLineSubtotals,
-      validatedData.globalDiscountPercent,
-      validatedData.globalDiscountAmount,
-    );
-
-    const { quoteSubtotal, quoteVatAmount } =
-      calculateQuoteTotalsWithGlobalDiscount(
-        validatedData.lines.map((line, i) => ({
-          subtotal: Number(linesData[i].subtotal),
-          vatRate: line.vatRate,
-        })),
-        globalDiscount,
-      );
-
-    const quoteTotal = quoteSubtotal + quoteVatAmount;
-    const totalBeforeDiscount = sumLineSubtotals;
-    const discountTotal = totalLineDiscounts + globalDiscount;
+    const quoteSubtotal = amounts.subtotal;
+    const quoteVatAmount = amounts.vatAmount;
+    const quoteTotal = amounts.total;
+    const totalBeforeDiscount = amounts.totalBeforeDiscount;
+    const discountTotal = amounts.discountTotal;
 
     // Actualizar en transacción: borrar líneas existentes y recrear
     await prisma.$transaction(async (tx) => {
