@@ -7,14 +7,15 @@ import {
   type AttachmentItem,
   type AttachmentKind,
 } from '@/shared/utils/attachments';
+import { UserFacingError } from '@/shared/utils/action-result';
 
 /** Lee y valida el archivo del FormData (campo `file`). Lanza Error con mensaje para el usuario. */
 export async function readAttachmentUpload(formData: FormData, kind: AttachmentKind) {
   const file = formData.get('file');
-  if (!(file instanceof File)) throw new Error('No se recibió ningún archivo');
+  if (!(file instanceof File)) throw new UserFacingError('No se recibió ningún archivo');
 
   const error = validateAttachmentFile(file, kind);
-  if (error) throw new Error(error);
+  if (error) throw new UserFacingError(error);
 
   return {
     fileName: file.name,

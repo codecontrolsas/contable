@@ -12,10 +12,14 @@ import { cn } from '@/shared/lib/utils';
 import { logger } from '@/shared/lib/logger';
 import { formatFileSize } from '@/shared/utils/formatters';
 import {
+  ATTACHMENT_ACCEPT,
+  ATTACHMENT_HELP,
   validateAttachmentFile,
   type AttachmentItem,
   type AttachmentKind,
 } from '@/shared/utils/attachments';
+import type { ActionResult } from '@/shared/utils/action-result';
+import { openInNewTab } from '@/shared/utils/open-in-new-tab';
 import { _DeleteAttachmentDialog } from './_DeleteAttachmentDialog';
 
 export interface AttachmentsCardProps {
@@ -26,20 +30,10 @@ export interface AttachmentsCardProps {
   kind: AttachmentKind;
   canUpload: boolean;
   canDelete: boolean;
-  onUpload: (file: File) => Promise<unknown>;
-  onDelete: (id: string) => Promise<void>;
-  getUrl: (id: string) => Promise<string>;
+  onUpload: (file: File) => Promise<ActionResult<unknown>>;
+  onDelete: (id: string) => Promise<ActionResult<unknown>>;
+  getUrl: (id: string) => Promise<ActionResult<string>>;
 }
-
-const ACCEPT: Record<AttachmentKind, string> = {
-  pdf: '.pdf,application/pdf',
-  document: '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png',
-};
-
-const HELP: Record<AttachmentKind, string> = {
-  pdf: 'Solo PDF, hasta 10 MB',
-  document: 'PDF, JPG o PNG, hasta 10 MB',
-};
 
 export function _AttachmentsCard({
   title,
@@ -67,12 +61,16 @@ export function _AttachmentsCard({
     }
     setIsUploading(true);
     try {
-      await onUpload(file);
+      const result = await onUpload(file);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
       toast.success(`"${file.name}" subido`);
       router.refresh();
     } catch (err) {
       logger.error('Error al subir adjunto', { data: { error: err } });
-      toast.error(err instanceof Error ? err.message : 'No se pudo subir el archivo');
+      toast.error('No se pudo subir el archivo');
     } finally {
       setIsUploading(false);
       if (inputRef.current) inputRef.current.value = '';
@@ -81,7 +79,8 @@ export function _AttachmentsCard({
 
   const open = async (id: string) => {
     try {
-      window.open(await getUrl(id), '_blank', 'noopener,noreferrer');
+      const error = await openInNewTab(() => getUrl(id));
+      if (error) toast.error(error);
     } catch (err) {
       logger.error('Error al abrir adjunto', { data: { error: err } });
       toast.error('No se pudo abrir el archivo');
@@ -107,7 +106,7 @@ export function _AttachmentsCard({
             <input
               ref={inputRef}
               type="file"
-              accept={ACCEPT[kind]}
+              accept={ATTACHMENT_ACCEPT[kind]}
               className="hidden"
               onChange={(event) => {
                 const file = event.target.files?.[0];
@@ -118,7 +117,7 @@ export function _AttachmentsCard({
               {isUploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
               Subir archivo
             </Button>
-            <span className="text-xs text-muted-foreground">{HELP[kind]}</span>
+            <span className="text-xs text-muted-foreground">{ATTACHMENT_HELP[kind]}</span>
           </div>
         )}
       </CardHeader>
@@ -184,8 +183,9 @@ export function _AttachmentsCard({
         attachment={toDelete}
         onOpenChange={(isOpen) => !isOpen && setToDelete(null)}
         onConfirm={async (id) => {
-          await onDelete(id);
-          router.refresh();
+          const result = await onDelete(id);
+          if (result.ok) router.refresh();
+          return result;
         }}
       />
     </Card>

@@ -16,11 +16,12 @@ import {
 } from '@/shared/components/ui/alert-dialog';
 import { logger } from '@/shared/lib/logger';
 import type { AttachmentItem } from '@/shared/utils/attachments';
+import type { ActionResult } from '@/shared/utils/action-result';
 
 interface Props {
   attachment: AttachmentItem | null;
   onOpenChange: (open: boolean) => void;
-  onConfirm: (id: string) => Promise<void>;
+  onConfirm: (id: string) => Promise<ActionResult<unknown>>;
 }
 
 export function _DeleteAttachmentDialog({ attachment, onOpenChange, onConfirm }: Props) {
@@ -31,12 +32,16 @@ export function _DeleteAttachmentDialog({ attachment, onOpenChange, onConfirm }:
     if (!attachment) return;
     setIsDeleting(true);
     try {
-      await onConfirm(attachment.id);
+      const result = await onConfirm(attachment.id);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
       toast.success('Archivo eliminado');
       onOpenChange(false);
     } catch (error) {
       logger.error('Error al eliminar adjunto', { data: { error } });
-      toast.error(error instanceof Error ? error.message : 'No se pudo eliminar el archivo');
+      toast.error('No se pudo eliminar el archivo');
     } finally {
       setIsDeleting(false);
     }

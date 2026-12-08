@@ -187,6 +187,12 @@ Contractor (Cliente)
 - Permisos: presupuestos `commercial.quotes` (ver `view`, subir/borrar `update`);
   documentos de cliente `commercial.clients` (ver `view`, subir `update`, borrar `delete`).
 - `deleteQuote` (solo borradores) borra primero los archivos del storage; las filas caen por cascada.
+- Subir, borrar y obtener URL devuelven `ActionResult` (`shared/utils/action-result.ts`) en lugar de lanzar:
+  en producción Next.js oculta el mensaje de los errores lanzados por server actions. Los
+  `UserFacingError` llegan tal cual al usuario; el resto se muestra con un mensaje genérico.
+- La UI abre los archivos con `openInNewTab()` (abre la pestaña antes del `await`, para Safari/iOS).
+- En la ficha del cliente, documentos y cotizaciones se cargan con `withFallback()`: si fallan, la
+  ficha se muestra igual con la pestaña vacía.
 - La ficha del cliente muestra las pestañas **Cotizaciones** (`getClientQuotes`) y **Documentos**
   (`getClientAttachments`). Sin permiso de presupuestos, la pestaña queda vacía.
 - "Nuevo presupuesto" desde la ficha navega a `/dashboard/company/commercial/quotes/new?customerId=…`

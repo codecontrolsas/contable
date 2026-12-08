@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui
 import { usePermissions } from '@/shared/hooks/usePermissions';
 import { logger } from '@/shared/lib/logger';
 import { formatCurrency } from '@/shared/utils/formatters';
+import { openInNewTab } from '@/shared/utils/open-in-new-tab';
 import { QuoteStatusBadge } from '@/modules/commercial/features/quotes/shared/QuoteStatusBadge';
 import { getQuoteAttachmentUrl } from '@/modules/commercial/features/quotes/detail/attachment-actions.server';
 import type { ClientQuote } from '../actions.server';
@@ -23,7 +24,8 @@ const QUOTES_PATH = '/dashboard/company/commercial/quotes';
 
 async function openLastPdf(attachmentId: string) {
   try {
-    window.open(await getQuoteAttachmentUrl(attachmentId), '_blank', 'noopener,noreferrer');
+    const error = await openInNewTab(() => getQuoteAttachmentUrl(attachmentId));
+    if (error) toast.error(error);
   } catch (error) {
     logger.error('Error al abrir PDF de presupuesto', { data: { error } });
     toast.error('No se pudo abrir el PDF');

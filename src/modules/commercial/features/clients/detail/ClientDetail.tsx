@@ -5,6 +5,8 @@ import { Card, CardContent } from '@/shared/components/ui/card';
 import { UrlTabsContent } from '@/shared/components/ui/url-tabs';
 import { formatDateTime } from '@/shared/utils/formatters';
 import { checkPermission } from '@/shared/lib/permissions';
+import { logger } from '@/shared/lib/logger';
+import { withFallback } from '@/shared/utils/with-fallback';
 
 import {
   getClientDetailById,
@@ -44,8 +46,15 @@ export async function ClientDetail({ id, searchParams }: Props) {
       getClientDetailById(id),
       getClientAccountStatement(id),
       getClientDeliveryNotes(id),
-      getClientAttachments(id),
-      canViewQuotes ? getClientQuotes(id) : Promise.resolve([]),
+      // Pestañas secundarias: si fallan, la ficha se sigue mostrando
+      withFallback(getClientAttachments(id), [], (error) =>
+        logger.error('Error al cargar documentos del cliente', { data: { clientId: id, error } }),
+      ),
+      canViewQuotes
+        ? withFallback(getClientQuotes(id), [], (error) =>
+            logger.error('Error al cargar cotizaciones del cliente', { data: { clientId: id, error } }),
+          )
+        : Promise.resolve([]),
     ]);
   } catch {
     notFound();

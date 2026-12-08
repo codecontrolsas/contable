@@ -12,6 +12,18 @@ export const ATTACHMENT_TYPES = {
 
 export type AttachmentKind = keyof typeof ATTACHMENT_TYPES;
 
+/** Valor del atributo `accept` del input de archivos */
+export const ATTACHMENT_ACCEPT: Record<AttachmentKind, string> = {
+  pdf: '.pdf,application/pdf',
+  document: '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png',
+};
+
+/** Texto de ayuda con los tipos y el tamaño permitidos */
+export const ATTACHMENT_HELP: Record<AttachmentKind, string> = {
+  pdf: 'Solo PDF, hasta 10 MB',
+  document: 'PDF, JPG o PNG, hasta 10 MB',
+};
+
 /** Adjunto tal como lo consume la UI */
 export interface AttachmentItem {
   id: string;
