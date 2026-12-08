@@ -17,7 +17,8 @@ import { CREDIT_NOTE_TYPES, isCreditNote } from '@/modules/commercial/shared/vou
 import type { CreateReceiptFormData } from '../../shared/validators';
 import { createReceiptSchema, FUNDS_MOVING_PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from '../../shared/validators';
 import { receiptTotal, resolveReceiptItem, type ReceiptInvoiceBalance } from '../../shared/receipt-totals';
-import { pendingForeign, roundMoney } from '@/modules/commercial/shared/exchange-difference';
+import { pendingForeign, planExchangeDocuments, roundMoney } from '@/modules/commercial/shared/exchange-difference';
+import { createExchangeDifferenceDocument } from '@/modules/commercial/shared/exchange-difference-document';
 import { computeInvoiceBalance, type InvoiceBalanceInput } from './shared/invoice-balance';
 import type { PendingInvoice, ReceiptListItem, ReceiptWithDetails } from '../../shared/types';
 import {
@@ -287,7 +288,12 @@ export async function confirmReceipt(receiptId: string) {
       include: {
         items: {
           include: {
-            invoice: true,
+            invoice: {
+              include: {
+                lines: { select: { subtotal: true, vatRate: true } },
+                pointOfSale: { select: { number: true } },
+              },
+            },
           },
         },
         payments: true,
@@ -310,6 +316,66 @@ export async function confirmReceipt(receiptId: string) {
           confirmedAt: new Date(),
         },
       });
+
+      // 1b. Diferencia de cambio (facturas en USD): ND si el dólar subió, NC si bajó.
+      // La ND se cobra en este mismo recibo; la NC se imputa a la factura. Va antes del paso 2
+      // para que el estado de la factura ya cuente la NC aplicada.
+      const exchangePlan = planExchangeDocuments(
+        receipt.items.map((item) => ({
+          invoiceId: item.invoiceId,
+          exchangeDifference: item.exchangeDifference != null ? Number(item.exchangeDifference) : null,
+        })),
+      );
+      for (const planned of exchangePlan) {
+        const item = receipt.items.find((i) => i.invoiceId === planned.invoiceId)!;
+        const invoice = item.invoice;
+        if (invoice.exchangeRate == null || item.exchangeRate == null || item.foreignAmount == null) {
+          throw new Error(`Faltan los datos de tipo de cambio del cobro de la factura ${invoice.fullNumber}`);
+        }
+
+        const document = await createExchangeDifferenceDocument(tx, {
+          companyId,
+          userId,
+          receiptId,
+          invoice: {
+            id: invoice.id,
+            voucherType: invoice.voucherType,
+            pointOfSaleId: invoice.pointOfSaleId,
+            pointOfSaleNumber: invoice.pointOfSale.number,
+            customerId: invoice.customerId,
+            fullNumber: invoice.fullNumber,
+            currency: invoice.currency,
+            exchangeRate: Number(invoice.exchangeRate),
+            lines: invoice.lines.map((line) => ({ subtotal: Number(line.subtotal), vatRate: Number(line.vatRate) })),
+          },
+          item: {
+            foreignAmount: Number(item.foreignAmount),
+            paymentRate: Number(item.exchangeRate),
+            difference: Number(item.exchangeDifference),
+          },
+        });
+        if (!document) continue;
+
+        if (planned.kind === 'ND') {
+          await tx.receiptItem.create({
+            data: { receiptId, invoiceId: document.id, amount: new Prisma.Decimal(document.total) },
+          });
+        } else {
+          await tx.salesCreditNoteApplication.create({
+            data: {
+              creditNoteId: document.id,
+              invoiceId: invoice.id,
+              amount: new Prisma.Decimal(document.total),
+              companyId,
+            },
+          });
+        }
+        await tx.salesInvoice.update({ where: { id: document.id }, data: { status: 'PAID' } });
+
+        logger.info('Nota por diferencia de cambio generada', {
+          data: { receiptId, invoiceId: invoice.id, documentId: document.id, kind: planned.kind, total: document.total },
+        });
+      }
 
       // 2. Actualizar estado de facturas
       for (const item of receipt.items) {
@@ -852,6 +918,9 @@ export async function getReceipt(id: string): Promise<ReceiptWithDetails> {
           select: {
             id: true,
             amount: true,
+            foreignAmount: true,
+            exchangeRate: true,
+            exchangeDifference: true,
             invoice: {
               select: {
                 id: true,
@@ -897,6 +966,10 @@ export async function getReceipt(id: string): Promise<ReceiptWithDetails> {
             certificateNumber: true,
           },
         },
+        generatedDocuments: {
+          select: { id: true, fullNumber: true, voucherType: true, total: true, status: true, cae: true },
+          orderBy: { createdAt: 'asc' },
+        },
         bankMovements: {
           select: {
             id: true,
@@ -924,6 +997,9 @@ export async function getReceipt(id: string): Promise<ReceiptWithDetails> {
       items: receipt.items.map((item) => ({
         ...item,
         amount: Number(item.amount),
+        foreignAmount: item.foreignAmount != null ? Number(item.foreignAmount) : null,
+        exchangeRate: item.exchangeRate != null ? Number(item.exchangeRate) : null,
+        exchangeDifference: item.exchangeDifference != null ? Number(item.exchangeDifference) : null,
         invoice: {
           ...item.invoice,
           total: Number(item.invoice.total),
@@ -938,6 +1014,7 @@ export async function getReceipt(id: string): Promise<ReceiptWithDetails> {
         rate: Number(w.rate),
         amount: Number(w.amount),
       })),
+      generatedDocuments: receipt.generatedDocuments.map((doc) => ({ ...doc, total: Number(doc.total) })),
       bankMovements: receipt.bankMovements?.map((mov) => ({
         ...mov,
         amount: Number(mov.amount),

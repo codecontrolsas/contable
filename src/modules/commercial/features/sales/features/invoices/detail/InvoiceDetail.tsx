@@ -60,6 +60,14 @@ export async function InvoiceDetail({ id }: InvoiceDetailProps) {
             <p className="text-muted-foreground">
               Emitida el {moment(invoice.issueDate).format('DD/MM/YYYY')}
             </p>
+            {invoice.generatedByReceipt && (
+              <p className="text-sm text-muted-foreground" data-testid="invoice-generated-by-receipt">
+                Generada por diferencia de cambio en el recibo{' '}
+                <Link href="/dashboard/commercial/treasury/receipts" className="font-medium hover:underline">
+                  {invoice.generatedByReceipt.fullNumber}
+                </Link>
+              </p>
+            )}
           </div>
           {getStatusBadge(invoice.status)}
         </div>

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   computeReceiptItemExchange,
   differenceVoucherType,
+  exchangeDifferenceDescription,
+  planExchangeDocuments,
   netToVatIncluded,
   pendingForeign,
   foreignReferenceLegend,
@@ -148,5 +150,35 @@ describe('foreignReferenceLegend', () => {
 
   it('no hay leyenda para facturas en pesos', () => {
     expect(foreignReferenceLegend({ currency: 'ARS', foreignTotal: null, exchangeRate: null })).toBeNull();
+  });
+});
+
+describe('planExchangeDocuments', () => {
+  it('ND para diferencias positivas, NC para negativas, nada si es cero', () => {
+    expect(
+      planExchangeDocuments([
+        { invoiceId: 'a', exchangeDifference: 13612.5 },
+        { invoiceId: 'b', exchangeDifference: 0 },
+        { invoiceId: 'c', exchangeDifference: -5 },
+        { invoiceId: 'd', exchangeDifference: null },
+      ]),
+    ).toEqual([
+      { invoiceId: 'a', kind: 'ND', amount: 13612.5 },
+      { invoiceId: 'c', kind: 'NC', amount: 5 },
+    ]);
+  });
+});
+
+describe('exchangeDifferenceDescription', () => {
+  it('describe la factura, los dólares y los dos tipos de cambio', () => {
+    expect(
+      exchangeDifferenceDescription({
+        invoiceNumber: '0001-00000010',
+        currency: 'USD',
+        foreignAmount: 272.25,
+        issueRate: 1000,
+        paymentRate: 1050,
+      }),
+    ).toBe('Diferencia de cambio s/ 0001-00000010 — USD 272,25 — TC $ 1.000,00 → $ 1.050,00');
   });
 });

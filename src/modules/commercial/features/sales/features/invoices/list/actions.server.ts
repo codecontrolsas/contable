@@ -242,6 +242,7 @@ export async function getInvoiceById(id: string) {
             afipEnabled: true,
           },
         },
+        generatedByReceipt: { select: { id: true, fullNumber: true } },
         lines: {
           include: {
             product: {

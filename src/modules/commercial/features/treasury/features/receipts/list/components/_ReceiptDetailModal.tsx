@@ -12,6 +12,7 @@ import type { ReceiptWithDetails } from '../../../../shared/types';
 import moment from 'moment';
 import { logger } from '@/shared/lib/logger';
 import { _DocumentAttachment } from '@/modules/commercial/shared/components/_DocumentAttachment';
+import { _ReceiptGeneratedDocuments } from './_ReceiptGeneratedDocuments';
 
 interface ReceiptDetailModalProps {
   receiptId: string | null;
@@ -118,6 +119,12 @@ export function ReceiptDetailModal({ receiptId, open, onOpenChange }: ReceiptDet
                         <p className="text-sm text-muted-foreground">
                           Total: ${item.invoice.total.toLocaleString('es-AR', { minimumFractionDigits: 2 })}
                         </p>
+                        {item.foreignAmount != null && item.exchangeRate != null && (
+                          <p className="text-xs text-muted-foreground">
+                            USD {item.foreignAmount.toLocaleString('es-AR', { minimumFractionDigits: 2 })} al TC $
+                            {item.exchangeRate.toLocaleString('es-AR', { minimumFractionDigits: 2 })}
+                          </p>
+                        )}
                       </div>
                       <div className="text-right">
                         <p className="text-sm text-muted-foreground">Monto a cobrar</p>
@@ -130,6 +137,8 @@ export function ReceiptDetailModal({ receiptId, open, onOpenChange }: ReceiptDet
                 </div>
               </CardContent>
             </Card>
+
+            <_ReceiptGeneratedDocuments documents={receipt.generatedDocuments ?? []} />
 
             {/* Formas de Pago */}
             <Card>

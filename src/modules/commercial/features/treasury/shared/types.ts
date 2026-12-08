@@ -230,11 +230,24 @@ export interface ReceiptWithDetails extends Record<string, unknown> {
   items: Array<{
     id: string;
     amount: number;
+    /** Solo facturas en moneda de referencia (USD) */
+    foreignAmount: number | null;
+    exchangeRate: number | null;
+    exchangeDifference: number | null;
     invoice: {
       id: string;
       fullNumber: string;
       total: number;
     };
+  }>;
+  /** ND/NC por diferencia de cambio generadas al confirmar */
+  generatedDocuments: Array<{
+    id: string;
+    fullNumber: string;
+    voucherType: string;
+    total: number;
+    status: string;
+    cae: string | null;
   }>;
   payments: Array<{
     id: string;

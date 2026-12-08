@@ -120,3 +120,32 @@ export function foreignReferenceLegend(invoice: {
   if (invoice.currency === 'ARS' || invoice.foreignTotal == null || invoice.exchangeRate == null) return null;
   return `Equivalente a ${invoice.currency} ${formatNumber(invoice.foreignTotal)} — TC $ ${formatNumber(invoice.exchangeRate)}`;
 }
+
+export interface ExchangeDocumentPlan {
+  invoiceId: string;
+  kind: 'ND' | 'NC';
+  /** Importe con IVA, siempre positivo */
+  amount: number;
+}
+
+/** Qué ND/NC generar al confirmar un recibo, según la diferencia de cambio de cada ítem */
+export function planExchangeDocuments(
+  items: Array<{ invoiceId: string; exchangeDifference: number | null }>,
+): ExchangeDocumentPlan[] {
+  return items.flatMap((item) => {
+    const difference = roundMoney(item.exchangeDifference ?? 0);
+    if (difference === 0) return [];
+    return [{ invoiceId: item.invoiceId, kind: difference > 0 ? 'ND' : 'NC', amount: Math.abs(difference) }];
+  });
+}
+
+/** Descripción de la línea de la ND/NC por diferencia de cambio */
+export function exchangeDifferenceDescription(p: {
+  invoiceNumber: string;
+  currency: string;
+  foreignAmount: number;
+  issueRate: number;
+  paymentRate: number;
+}): string {
+  return `Diferencia de cambio s/ ${p.invoiceNumber} — ${p.currency} ${formatNumber(p.foreignAmount)} — TC $ ${formatNumber(p.issueRate)} → $ ${formatNumber(p.paymentRate)}`;
+}
