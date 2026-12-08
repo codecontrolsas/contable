@@ -15,14 +15,58 @@ import {
 } from '@/shared/components/common/DataTable/helpers';
 import { CREDIT_NOTE_TYPES, isCreditNote } from '@/modules/commercial/shared/voucher-utils';
 import type { CreateReceiptFormData } from '../../shared/validators';
-import { FUNDS_MOVING_PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from '../../shared/validators';
+import { createReceiptSchema, FUNDS_MOVING_PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from '../../shared/validators';
+import { receiptTotal, resolveReceiptItem, type ReceiptInvoiceBalance } from '../../shared/receipt-totals';
+import { pendingForeign, planExchangeDocuments, roundMoney } from '@/modules/commercial/shared/exchange-difference';
+import { createExchangeDifferenceDocument } from '@/modules/commercial/shared/exchange-difference-document';
+import { computeInvoiceBalance, type InvoiceBalanceInput } from './shared/invoice-balance';
 import type { PendingInvoice, ReceiptListItem, ReceiptWithDetails } from '../../shared/types';
 import {
   createJournalEntryForReceipt,
   reverseJournalEntryForDocument,
 } from '@/modules/accounting/features/integrations/commercial';
-import { getCheckCancellationBlocker, resolveInvoiceStatusByPaidAmount } from './shared/cancellation';
+import {
+  getCheckCancellationBlocker,
+  getGeneratedDocumentsBlocker,
+  resolveInvoiceStatusByPaidAmount,
+} from './shared/cancellation';
 import { checkPermission } from '@/shared/lib/permissions';
+
+// Campos para calcular el saldo de una factura (cobros + NC) y su moneda de referencia
+const INVOICE_BALANCE_SELECT = {
+  total: true,
+  currency: true,
+  exchangeRate: true,
+  foreignTotal: true,
+  receiptItems: {
+    where: { receipt: { status: { not: 'CANCELLED' as const } } },
+    select: { amount: true },
+  },
+  creditNoteApplicationsReceived: { select: { amount: true, creditNoteId: true } },
+  creditDebitNotes: { select: { id: true, voucherType: true, total: true, status: true } },
+} satisfies Prisma.SalesInvoiceSelect;
+
+function toReceiptInvoiceBalance(
+  invoice: InvoiceBalanceInput & {
+    fullNumber: string;
+    currency: string;
+    exchangeRate: Prisma.Decimal | null;
+    foreignTotal: Prisma.Decimal | null;
+  },
+): ReceiptInvoiceBalance {
+  const { total, pendingAmount } = computeInvoiceBalance(invoice);
+  return {
+    fullNumber: invoice.fullNumber,
+    currency: invoice.currency,
+    total,
+    pendingAmount: roundMoney(pendingAmount),
+    exchangeRate: invoice.exchangeRate != null ? Number(invoice.exchangeRate) : null,
+    foreignTotal: invoice.foreignTotal != null ? Number(invoice.foreignTotal) : null,
+  };
+}
+
+const formatPesos = (value: number) =>
+  '$' + value.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /**
  * Obtiene las facturas pendientes de cobro de un cliente
@@ -49,61 +93,38 @@ export async function getPendingInvoices(customerId: string): Promise<PendingInv
         id: true,
         fullNumber: true,
         issueDate: true,
-        total: true,
         status: true,
-        receiptItems: {
-          where: { receipt: { status: { not: 'CANCELLED' } } },
-          select: {
-            amount: true,
-          },
-        },
-        creditNoteApplicationsReceived: {
-          select: {
-            amount: true,
-            creditNoteId: true,
-          },
-        },
-        creditDebitNotes: {
-          select: {
-            id: true,
-            voucherType: true,
-            total: true,
-            status: true,
-          },
-        },
+        cae: true,
+        pointOfSale: { select: { afipEnabled: true } },
+        ...INVOICE_BALANCE_SELECT,
       },
       orderBy: { issueDate: 'asc' },
     });
 
     return invoices.map((invoice) => {
-      const receiptsPaid = invoice.receiptItems.reduce((sum, item) => sum + Number(item.amount), 0);
-      const cnAppliedExplicit = invoice.creditNoteApplicationsReceived.reduce((sum, app) => sum + Number(app.amount), 0);
-      // Fallback: NC vinculadas por originalInvoiceId sin registro explícito
-      const explicitCNIds = new Set(
-        invoice.creditNoteApplicationsReceived.map((app) => app.creditNoteId)
-      );
-      const cnLinkedRaw = invoice.creditDebitNotes
-        .filter(
-          (doc) =>
-            isCreditNote(doc.voucherType) &&
-            doc.status !== 'DRAFT' &&
-            doc.status !== 'CANCELLED' &&
-            !explicitCNIds.has(doc.id)
-        )
-        .reduce((sum, doc) => sum + Number(doc.total), 0);
-      const maxFallbackCN = Math.max(0, Number(invoice.total) - receiptsPaid - cnAppliedExplicit);
-      const cnLinked = Math.min(cnLinkedRaw, maxFallbackCN);
-      const cnApplied = cnAppliedExplicit + cnLinked;
-      const total = Number(invoice.total);
-      const paidAmount = receiptsPaid + cnApplied;
+      const balance = toReceiptInvoiceBalance(invoice);
       return {
         id: invoice.id,
         fullNumber: invoice.fullNumber,
         issueDate: invoice.issueDate,
-        total,
-        paidAmount,
-        pendingAmount: total - paidAmount,
+        total: balance.total,
+        paidAmount: roundMoney(balance.total - balance.pendingAmount),
+        pendingAmount: balance.pendingAmount,
         status: invoice.status,
+        currency: balance.currency,
+        exchangeRate: balance.exchangeRate,
+        foreignTotal: balance.foreignTotal,
+        pendingForeign:
+          balance.exchangeRate != null && balance.foreignTotal != null
+            ? pendingForeign({
+                total: balance.total,
+                pendingArs: balance.pendingAmount,
+                foreignTotal: balance.foreignTotal,
+                exchangeRate: balance.exchangeRate,
+              })
+            : null,
+        hasCae: !!invoice.cae,
+        afipEnabled: invoice.pointOfSale.afipEnabled,
       };
     });
   } catch (error) {
@@ -115,7 +136,7 @@ export async function getPendingInvoices(customerId: string): Promise<PendingInv
 /**
  * Crea un nuevo recibo de cobro (borrador)
  */
-export async function createReceipt(data: CreateReceiptFormData) {
+export async function createReceipt(rawData: CreateReceiptFormData) {
   await checkPermission('commercial.treasury.receipts', 'create', { redirect: true });
   const userId = await getCurrentUserId();
   if (!userId) throw new Error('No autenticado');
@@ -134,8 +155,35 @@ export async function createReceipt(data: CreateReceiptFormData) {
     const nextNumber = (lastReceipt?.number ?? 0) + 1;
     const fullNumber = `R-${String(nextNumber).padStart(5, '0')}`;
 
-    // Calcular total
-    const totalAmount = data.items.reduce((sum, item) => sum + parseFloat(item.amount), 0);
+    const parsed = createReceiptSchema.safeParse(rawData);
+    if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? 'Datos del recibo inválidos');
+    const data = parsed.data;
+
+    // Facturas en USD: el importe y la diferencia de cambio se recalculan acá, no se toman del navegador
+    const invoices = await prisma.salesInvoice.findMany({
+      where: { id: { in: data.items.map((item) => item.invoiceId) }, companyId, customerId: data.customerId },
+      select: { id: true, fullNumber: true, ...INVOICE_BALANCE_SELECT },
+    });
+    const items = data.items.map((item) => {
+      const invoice = invoices.find((inv) => inv.id === item.invoiceId);
+      if (!invoice) throw new Error('Una de las facturas no pertenece al cliente');
+      return { invoiceId: item.invoiceId, ...resolveReceiptItem(toReceiptInvoiceBalance(invoice), item) };
+    });
+
+    // Lo que paga el cliente: lo imputado + diferencias a favor de la empresa (van a una ND al confirmar)
+    const totalAmount = receiptTotal(
+      items.map((item) => ({ amount: String(item.amount), exchangeDifference: item.exchangeDifference })),
+    );
+    if (data.payments.length > 0 || data.withholdings.length > 0) {
+      const covered = roundMoney(
+        [...data.payments, ...data.withholdings].reduce((sum, p) => sum + parseFloat(p.amount), 0),
+      );
+      if (covered !== totalAmount) {
+        throw new Error(
+          `Los pagos y retenciones (${formatPesos(covered)}) deben sumar el total a cobrar (${formatPesos(totalAmount)})`,
+        );
+      }
+    }
 
     // Crear recibo con items y pagos en transacción
     const receipt = await prisma.$transaction(async (tx) => {
@@ -156,10 +204,13 @@ export async function createReceipt(data: CreateReceiptFormData) {
 
       // Crear items
       await tx.receiptItem.createMany({
-        data: data.items.map((item) => ({
+        data: items.map((item) => ({
           receiptId: newReceipt.id,
           invoiceId: item.invoiceId,
           amount: new Prisma.Decimal(item.amount),
+          exchangeRate: item.exchangeRate != null ? new Prisma.Decimal(item.exchangeRate) : null,
+          foreignAmount: item.foreignAmount != null ? new Prisma.Decimal(item.foreignAmount) : null,
+          exchangeDifference: item.exchangeDifference != null ? new Prisma.Decimal(item.exchangeDifference) : null,
         })),
       });
 
@@ -241,7 +292,12 @@ export async function confirmReceipt(receiptId: string) {
       include: {
         items: {
           include: {
-            invoice: true,
+            invoice: {
+              include: {
+                lines: { select: { subtotal: true, vatRate: true } },
+                pointOfSale: { select: { number: true } },
+              },
+            },
           },
         },
         payments: true,
@@ -265,6 +321,66 @@ export async function confirmReceipt(receiptId: string) {
         },
       });
 
+      // 1b. Diferencia de cambio (facturas en USD): ND si el dólar subió, NC si bajó.
+      // La ND se cobra en este mismo recibo; la NC se imputa a la factura. Va antes del paso 2
+      // para que el estado de la factura ya cuente la NC aplicada.
+      const exchangePlan = planExchangeDocuments(
+        receipt.items.map((item) => ({
+          invoiceId: item.invoiceId,
+          exchangeDifference: item.exchangeDifference != null ? Number(item.exchangeDifference) : null,
+        })),
+      );
+      for (const planned of exchangePlan) {
+        const item = receipt.items.find((i) => i.invoiceId === planned.invoiceId)!;
+        const invoice = item.invoice;
+        if (invoice.exchangeRate == null || item.exchangeRate == null || item.foreignAmount == null) {
+          throw new Error(`Faltan los datos de tipo de cambio del cobro de la factura ${invoice.fullNumber}`);
+        }
+
+        const document = await createExchangeDifferenceDocument(tx, {
+          companyId,
+          userId,
+          receiptId,
+          invoice: {
+            id: invoice.id,
+            voucherType: invoice.voucherType,
+            pointOfSaleId: invoice.pointOfSaleId,
+            pointOfSaleNumber: invoice.pointOfSale.number,
+            customerId: invoice.customerId,
+            fullNumber: invoice.fullNumber,
+            currency: invoice.currency,
+            exchangeRate: Number(invoice.exchangeRate),
+            lines: invoice.lines.map((line) => ({ subtotal: Number(line.subtotal), vatRate: Number(line.vatRate) })),
+          },
+          item: {
+            foreignAmount: Number(item.foreignAmount),
+            paymentRate: Number(item.exchangeRate),
+            difference: Number(item.exchangeDifference),
+          },
+        });
+        if (!document) continue;
+
+        if (planned.kind === 'ND') {
+          await tx.receiptItem.create({
+            data: { receiptId, invoiceId: document.id, amount: new Prisma.Decimal(document.total) },
+          });
+        } else {
+          await tx.salesCreditNoteApplication.create({
+            data: {
+              creditNoteId: document.id,
+              invoiceId: invoice.id,
+              amount: new Prisma.Decimal(document.total),
+              companyId,
+            },
+          });
+        }
+        await tx.salesInvoice.update({ where: { id: document.id }, data: { status: 'PAID' } });
+
+        logger.info('Nota por diferencia de cambio generada', {
+          data: { receiptId, invoiceId: invoice.id, documentId: document.id, kind: planned.kind, total: document.total },
+        });
+      }
+
       // 2. Actualizar estado de facturas
       for (const item of receipt.items) {
         const invoice = item.invoice;
@@ -284,8 +400,8 @@ export async function confirmReceipt(receiptId: string) {
         const totalPaid = Number(existingPayments._sum.amount || 0) + Number(cnApplications._sum.amount || 0);
         const invoiceTotal = Number(invoice.total);
 
-        // Actualizar estado según si está totalmente pagada
-        const newStatus = totalPaid >= invoiceTotal ? 'PAID' : 'PARTIAL_PAID';
+        // Actualizar estado según si está totalmente pagada (comparación en centavos)
+        const newStatus = resolveInvoiceStatusByPaidAmount(invoiceTotal, totalPaid);
 
         await tx.salesInvoice.update({
           where: { id: item.invoiceId },
@@ -472,6 +588,10 @@ export async function cancelReceipt(receiptId: string) {
         fullNumber: true,
         journalEntryId: true,
         items: { select: { invoiceId: true } },
+        generatedDocuments: {
+          where: { status: { not: 'CANCELLED' } },
+          select: { id: true, fullNumber: true, voucherType: true, cae: true, journalEntryId: true },
+        },
         payments: {
           select: {
             id: true,
@@ -498,6 +618,9 @@ export async function cancelReceipt(receiptId: string) {
 
     const checkBlocker = getCheckCancellationBlocker(checks);
     if (checkBlocker) throw new Error(checkBlocker);
+
+    const documentsBlocker = getGeneratedDocumentsBlocker(receipt.generatedDocuments);
+    if (documentsBlocker) throw new Error(documentsBlocker);
 
     const now = new Date();
     const cancelDescription = `Anulación de cobro ${receipt.fullNumber}`;
@@ -592,6 +715,27 @@ export async function cancelReceipt(receiptId: string) {
         if (result.action === 'deleted') {
           await tx.receipt.update({ where: { id: receipt.id }, data: { journalEntryId: null } });
         }
+      }
+
+      // 5b. ND/NC por diferencia de cambio generadas al confirmar (sin CAE): se anulan con el recibo.
+      // La NC deja de estar imputada a la factura; la ND ya no cuenta porque su cobro era este recibo.
+      for (const document of receipt.generatedDocuments) {
+        await tx.salesCreditNoteApplication.deleteMany({ where: { creditNoteId: document.id } });
+        if (document.journalEntryId) {
+          const result = await reverseJournalEntryForDocument(
+            {
+              entryId: document.journalEntryId,
+              companyId,
+              userId,
+              description: `Anulación de ${document.fullNumber} (diferencia de cambio del recibo ${receipt.fullNumber})`,
+            },
+            tx
+          );
+          if (result.action === 'deleted') {
+            await tx.salesInvoice.update({ where: { id: document.id }, data: { journalEntryId: null } });
+          }
+        }
+        await tx.salesInvoice.update({ where: { id: document.id }, data: { status: 'CANCELLED' } });
       }
 
       // 6. Recalcular estado de las facturas cobradas
@@ -806,6 +950,9 @@ export async function getReceipt(id: string): Promise<ReceiptWithDetails> {
           select: {
             id: true,
             amount: true,
+            foreignAmount: true,
+            exchangeRate: true,
+            exchangeDifference: true,
             invoice: {
               select: {
                 id: true,
@@ -851,6 +998,10 @@ export async function getReceipt(id: string): Promise<ReceiptWithDetails> {
             certificateNumber: true,
           },
         },
+        generatedDocuments: {
+          select: { id: true, fullNumber: true, voucherType: true, total: true, status: true, cae: true },
+          orderBy: { createdAt: 'asc' },
+        },
         bankMovements: {
           select: {
             id: true,
@@ -878,6 +1029,9 @@ export async function getReceipt(id: string): Promise<ReceiptWithDetails> {
       items: receipt.items.map((item) => ({
         ...item,
         amount: Number(item.amount),
+        foreignAmount: item.foreignAmount != null ? Number(item.foreignAmount) : null,
+        exchangeRate: item.exchangeRate != null ? Number(item.exchangeRate) : null,
+        exchangeDifference: item.exchangeDifference != null ? Number(item.exchangeDifference) : null,
         invoice: {
           ...item.invoice,
           total: Number(item.invoice.total),
@@ -892,6 +1046,7 @@ export async function getReceipt(id: string): Promise<ReceiptWithDetails> {
         rate: Number(w.rate),
         amount: Number(w.amount),
       })),
+      generatedDocuments: receipt.generatedDocuments.map((doc) => ({ ...doc, total: Number(doc.total) })),
       bankMovements: receipt.bankMovements?.map((mov) => ({
         ...mov,
         amount: Number(mov.amount),

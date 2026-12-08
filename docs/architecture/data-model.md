@@ -202,7 +202,7 @@ Resolucion: Owner/Developer → acceso total. Otros → rol base + overrides ind
 | Modelo | Descripcion | Campos clave |
 |--------|-------------|--------------|
 | `SalesPointOfSale` | Punto de venta | name, number |
-| `SalesInvoice` | Factura de venta | voucherType, number, status, subtotal, taxAmount, total, clientId |
+| `SalesInvoice` | Factura de venta | voucherType, number, status, subtotal, taxAmount, total, clientId, currency, exchangeRate, foreignTotal (moneda de referencia), generatedByReceiptId (ND/NC por diferencia de cambio) |
 | `SalesInvoiceLine` | Linea de factura | productId, quantity, unitPrice, taxRate, total |
 | `SalesCreditNoteApplication` | Aplicacion de NC a factura | creditNoteId, invoiceId, amount |
 
@@ -281,7 +281,7 @@ Resolucion: Owner/Developer → acceso total. Otros → rol base + overrides ind
 | `BankAccount` | Cuenta bancaria (type, status, balance) |
 | `BankMovement` | Movimiento bancario (type: DEBIT/CREDIT, amount) |
 | `Receipt` | Recibo de cobro (clientId, status, total) |
-| `ReceiptItem` | Facturas aplicadas al recibo |
+| `ReceiptItem` | Facturas aplicadas al recibo; en facturas USD guarda exchangeRate (TC de cobro), foreignAmount y exchangeDifference |
 | `ReceiptPayment` | Medios de pago del recibo |
 | `ReceiptWithholding` | Retenciones del recibo |
 | `PaymentOrder` | Orden de pago (supplierId, status, total) |

@@ -199,6 +199,13 @@ export interface PendingInvoice {
   paidAmount: number;
   pendingAmount: number;
   status: string;
+  /** Moneda de referencia: con USD se cobra al TC del día y la diferencia va a una ND/NC */
+  currency: string;
+  exchangeRate: number | null;
+  foreignTotal: number | null;
+  pendingForeign: number | null;
+  hasCae: boolean;
+  afipEnabled: boolean;
 }
 
 // Tipo para recibo con items y pagos
@@ -223,11 +230,24 @@ export interface ReceiptWithDetails extends Record<string, unknown> {
   items: Array<{
     id: string;
     amount: number;
+    /** Solo facturas en moneda de referencia (USD) */
+    foreignAmount: number | null;
+    exchangeRate: number | null;
+    exchangeDifference: number | null;
     invoice: {
       id: string;
       fullNumber: string;
       total: number;
     };
+  }>;
+  /** ND/NC por diferencia de cambio generadas al confirmar */
+  generatedDocuments: Array<{
+    id: string;
+    fullNumber: string;
+    voucherType: string;
+    total: number;
+    status: string;
+    cae: string | null;
   }>;
   payments: Array<{
     id: string;

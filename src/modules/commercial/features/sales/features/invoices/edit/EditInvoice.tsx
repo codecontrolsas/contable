@@ -7,6 +7,7 @@ import {
 } from '../create/helpers.server';
 import { InvoiceForm } from '../create/components/_InvoiceForm';
 import { redirect } from 'next/navigation';
+import { roundMoney } from '@/modules/commercial/shared/exchange-difference';
 
 interface EditInvoiceProps {
   id: string;
@@ -25,8 +26,14 @@ export async function EditInvoice({ id }: EditInvoiceProps) {
     redirect(`/dashboard/commercial/invoices/${id}`);
   }
 
+  // Facturas con moneda de referencia: el formulario trabaja en esa moneda (se guardó en pesos)
+  const rate = invoice.currency !== 'ARS' && invoice.exchangeRate ? invoice.exchangeRate : null;
+  const toFormAmount = (value: number) => (rate ? roundMoney(value / rate) : value).toString();
+
   // Preparar datos iniciales para el formulario
   const initialData = {
+    currency: invoice.currency === 'USD' ? ('USD' as const) : ('ARS' as const),
+    exchangeRate: rate?.toString() ?? '',
     customerId: invoice.customer.id,
     pointOfSaleId: invoice.pointOfSale.id,
     voucherType: invoice.voucherType as any,
@@ -38,13 +45,13 @@ export async function EditInvoice({ id }: EditInvoiceProps) {
       productId: line.product.id,
       description: line.description,
       quantity: Number(line.quantity).toString(),
-      unitPrice: Number(line.unitPrice).toString(),
+      unitPrice: toFormAmount(Number(line.unitPrice)),
       vatRate: Number(line.vatRate).toString(),
       discountPercent: line.discountPercent?.toString() ?? '',
-      discountAmount: line.discountAmount?.toString() ?? '',
+      discountAmount: line.discountAmount != null ? toFormAmount(line.discountAmount) : '',
     })),
     globalDiscountPercent: invoice.globalDiscountPercent?.toString() ?? '',
-    globalDiscountAmount: invoice.globalDiscountAmount?.toString() ?? '',
+    globalDiscountAmount: invoice.globalDiscountAmount != null ? toFormAmount(invoice.globalDiscountAmount) : '',
   };
 
   return (
