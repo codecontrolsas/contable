@@ -30,7 +30,7 @@ async function checkExpiredQuotes(companyId: string) {
     const result = await prisma.quote.updateMany({
       where: {
         companyId,
-        status: { in: ['SENT', 'ACCEPTED'] },
+        status: 'SENT', // Solo vence la oferta: un presupuesto aceptado no vence
         expirationDate: { lt: now, not: null },
       },
       data: {
@@ -240,7 +240,7 @@ export async function getQuoteById(id: string) {
     if (
       quote.expirationDate &&
       moment(quote.expirationDate).isBefore(moment(), 'day') &&
-      (quote.status === 'SENT' || quote.status === 'ACCEPTED')
+      quote.status === 'SENT'
     ) {
       await prisma.quote.update({
         where: { id },
@@ -363,7 +363,7 @@ export async function createQuote(data: unknown) {
     // Calcular totales (las líneas a consumo no suman)
     const amounts = computeQuoteAmounts({
       lines: validatedData.lines.map((line) => ({
-        billingMode: 'FIXED' as const,
+        billingMode: line.billingMode,
         quantity: line.quantity,
         unitPrice: line.unitPrice,
         vatRate: line.vatRate,
@@ -379,7 +379,7 @@ export async function createQuote(data: unknown) {
       return {
         productId: line.productId,
         description: line.description,
-        billingMode: 'FIXED' as const,
+        billingMode: line.billingMode,
         quantity: new Prisma.Decimal(line.quantity),
         unitPrice: new Prisma.Decimal(line.unitPrice),
         vatRate: new Prisma.Decimal(line.vatRate),
@@ -508,7 +508,7 @@ export async function updateQuote(id: string, data: unknown) {
     // Calcular totales (las líneas a consumo no suman)
     const amounts = computeQuoteAmounts({
       lines: validatedData.lines.map((line) => ({
-        billingMode: 'FIXED' as const,
+        billingMode: line.billingMode,
         quantity: line.quantity,
         unitPrice: line.unitPrice,
         vatRate: line.vatRate,
@@ -524,7 +524,7 @@ export async function updateQuote(id: string, data: unknown) {
       return {
         productId: line.productId,
         description: line.description,
-        billingMode: 'FIXED' as const,
+        billingMode: line.billingMode,
         quantity: new Prisma.Decimal(line.quantity),
         unitPrice: new Prisma.Decimal(line.unitPrice),
         vatRate: new Prisma.Decimal(line.vatRate),
@@ -769,6 +769,7 @@ export async function duplicateQuote(id: string) {
             create: original.lines.map((line) => ({
               productId: line.productId,
               description: line.description,
+              billingMode: line.billingMode,
               quantity: line.quantity,
               unitPrice: line.unitPrice,
               vatRate: line.vatRate,

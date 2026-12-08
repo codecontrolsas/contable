@@ -62,6 +62,11 @@ export async function QuoteDetail({ id }: QuoteDetailProps) {
               <div className="flex items-center gap-3">
                 <h2 className="text-2xl font-bold tracking-tight">
                   Presupuesto {quote.number}
+                  {quote.version > 1 && (
+                    <span className="ml-2 text-base font-normal text-muted-foreground" data-testid="quote-version">
+                      v{quote.version}
+                    </span>
+                  )}
                 </h2>
                 {getStatusBadge(quote.status)}
               </div>
@@ -191,7 +196,13 @@ export async function QuoteDetail({ id }: QuoteDetailProps) {
                       </div>
                     </td>
                     <td className="py-3 text-right font-mono">
-                      {line.quantity.toFixed(3)} {line.product.unitOfMeasure}
+                      {line.billingMode === 'CONSUMPTION' ? (
+                        <span className="font-sans text-xs text-muted-foreground">Según consumo</span>
+                      ) : (
+                        <>
+                          {line.quantity.toFixed(3)} {line.product.unitOfMeasure}
+                        </>
+                      )}
                     </td>
                     <td className="py-3 text-right font-mono">
                       {formatARS(line.unitPrice)}
@@ -207,25 +218,36 @@ export async function QuoteDetail({ id }: QuoteDetailProps) {
                       {line.vatRate.toFixed(2)}%
                     </td>
                     <td className="py-3 text-right font-mono">
-                      {formatARS(line.subtotal)}
+                      {line.billingMode === 'CONSUMPTION' ? '—' : formatARS(line.subtotal)}
                     </td>
                     <td className="py-3 text-right font-mono">
-                      {formatARS(line.vatAmount)}
+                      {line.billingMode === 'CONSUMPTION' ? '—' : formatARS(line.vatAmount)}
                     </td>
                     <td className="py-3 text-right font-mono font-semibold">
-                      {formatARS(line.total)}
+                      {line.billingMode === 'CONSUMPTION' ? '—' : formatARS(line.total)}
                     </td>
                     {showProgress && (
                       <>
                         <td className="py-3 text-right font-mono">
-                          <span className={getProgressColor(line.deliveredQty, line.quantity)}>
-                            {line.deliveredQty.toFixed(0)} / {line.quantity.toFixed(0)}
-                          </span>
+                          {line.billingMode === 'CONSUMPTION' ? (
+                            '—'
+                          ) : (
+                            <span className={getProgressColor(line.deliveredQty, line.quantity)}>
+                              {line.deliveredQty.toFixed(0)} / {line.quantity.toFixed(0)}
+                            </span>
+                          )}
                         </td>
                         <td className="py-3 text-right font-mono">
-                          <span className={getProgressColor(line.invoicedQty, line.quantity)}>
-                            {line.invoicedQty.toFixed(0)} / {line.quantity.toFixed(0)}
-                          </span>
+                          {line.billingMode === 'CONSUMPTION' ? (
+                            <span data-testid={`quote-line-consumed-${line.id}`}>
+                              Facturado: {line.invoicedQty.toLocaleString('es-AR', { maximumFractionDigits: 3 })}{' '}
+                              {line.product.unitOfMeasure}
+                            </span>
+                          ) : (
+                            <span className={getProgressColor(line.invoicedQty, line.quantity)}>
+                              {line.invoicedQty.toFixed(0)} / {line.quantity.toFixed(0)}
+                            </span>
+                          )}
                         </td>
                       </>
                     )}

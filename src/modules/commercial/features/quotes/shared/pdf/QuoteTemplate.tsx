@@ -155,7 +155,7 @@ export function QuoteTemplate({ data }: QuoteTemplateProps) {
             <View key={index} style={styles.tableRow}>
               <Text style={styles.col1}>{index + 1}</Text>
               <Text style={styles.col2}>{line.description}</Text>
-              <Text style={styles.col3}>{fmtNum(line.quantity, 3)}</Text>
+              <Text style={styles.col3}>{line.isConsumption ? 'Según consumo' : fmtNum(line.quantity, 3)}</Text>
               <Text style={styles.col4}>{line.unitOfMeasure}</Text>
               <Text style={styles.col5}>${fmtNum(line.unitPrice)}</Text>
               {hasAnyDiscount && (
@@ -168,8 +168,8 @@ export function QuoteTemplate({ data }: QuoteTemplateProps) {
                 </Text>
               )}
               <Text style={styles.col6}>{fmtNum(line.vatRate)}%</Text>
-              <Text style={styles.col7}>${fmtNum(line.subtotal)}</Text>
-              <Text style={styles.col8}>${fmtNum(line.total)}</Text>
+              <Text style={styles.col7}>{line.isConsumption ? '—' : `$${fmtNum(line.subtotal)}`}</Text>
+              <Text style={styles.col8}>{line.isConsumption ? '—' : `$${fmtNum(line.total)}`}</Text>
             </View>
           ))}
         </View>
