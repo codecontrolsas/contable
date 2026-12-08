@@ -37,3 +37,18 @@ export function getCheckCancellationBlocker(
     blocking.length === 1 ? 'está' : 'están'
   } en cartera. Revertí esa operación desde Tesorería → Cheques antes de anular.`;
 }
+
+/**
+ * Las ND/NC por diferencia de cambio que generó el recibo se anulan con él, salvo que ya tengan
+ * CAE: un comprobante autorizado por ARCA no se puede borrar, hay que compensarlo con otro.
+ * Devuelve el mensaje de error, o null si no hay bloqueo.
+ */
+export function getGeneratedDocumentsBlocker(
+  documents: Array<{ fullNumber: string; voucherType: string; cae: string | null }>,
+): string | null {
+  const authorized = documents.find((doc) => doc.cae);
+  if (!authorized) return null;
+
+  const isCredit = authorized.voucherType.startsWith('NOTA_CREDITO');
+  return `No se puede anular: la ${isCredit ? 'Nota de Crédito' : 'Nota de Débito'} ${authorized.fullNumber} ya tiene CAE. Compensala primero con una ${isCredit ? 'Nota de Débito' : 'Nota de Crédito'}.`;
+}

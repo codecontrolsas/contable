@@ -25,7 +25,11 @@ import {
   createJournalEntryForReceipt,
   reverseJournalEntryForDocument,
 } from '@/modules/accounting/features/integrations/commercial';
-import { getCheckCancellationBlocker, resolveInvoiceStatusByPaidAmount } from './shared/cancellation';
+import {
+  getCheckCancellationBlocker,
+  getGeneratedDocumentsBlocker,
+  resolveInvoiceStatusByPaidAmount,
+} from './shared/cancellation';
 import { checkPermission } from '@/shared/lib/permissions';
 
 // Campos para calcular el saldo de una factura (cobros + NC) y su moneda de referencia
@@ -584,6 +588,10 @@ export async function cancelReceipt(receiptId: string) {
         fullNumber: true,
         journalEntryId: true,
         items: { select: { invoiceId: true } },
+        generatedDocuments: {
+          where: { status: { not: 'CANCELLED' } },
+          select: { id: true, fullNumber: true, voucherType: true, cae: true, journalEntryId: true },
+        },
         payments: {
           select: {
             id: true,
@@ -610,6 +618,9 @@ export async function cancelReceipt(receiptId: string) {
 
     const checkBlocker = getCheckCancellationBlocker(checks);
     if (checkBlocker) throw new Error(checkBlocker);
+
+    const documentsBlocker = getGeneratedDocumentsBlocker(receipt.generatedDocuments);
+    if (documentsBlocker) throw new Error(documentsBlocker);
 
     const now = new Date();
     const cancelDescription = `Anulación de cobro ${receipt.fullNumber}`;
@@ -704,6 +715,27 @@ export async function cancelReceipt(receiptId: string) {
         if (result.action === 'deleted') {
           await tx.receipt.update({ where: { id: receipt.id }, data: { journalEntryId: null } });
         }
+      }
+
+      // 5b. ND/NC por diferencia de cambio generadas al confirmar (sin CAE): se anulan con el recibo.
+      // La NC deja de estar imputada a la factura; la ND ya no cuenta porque su cobro era este recibo.
+      for (const document of receipt.generatedDocuments) {
+        await tx.salesCreditNoteApplication.deleteMany({ where: { creditNoteId: document.id } });
+        if (document.journalEntryId) {
+          const result = await reverseJournalEntryForDocument(
+            {
+              entryId: document.journalEntryId,
+              companyId,
+              userId,
+              description: `Anulación de ${document.fullNumber} (diferencia de cambio del recibo ${receipt.fullNumber})`,
+            },
+            tx
+          );
+          if (result.action === 'deleted') {
+            await tx.salesInvoice.update({ where: { id: document.id }, data: { journalEntryId: null } });
+          }
+        }
+        await tx.salesInvoice.update({ where: { id: document.id }, data: { status: 'CANCELLED' } });
       }
 
       // 6. Recalcular estado de las facturas cobradas
