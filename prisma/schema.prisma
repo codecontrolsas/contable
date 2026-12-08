@@ -2732,6 +2732,15 @@ model SalesInvoice {
   // NC/ND: referencia a factura original (opcional)
   originalInvoiceId String? @map("original_invoice_id") @db.Uuid
 
+  // Moneda de referencia: la factura se emite en pesos, pero se cotizó en otra moneda
+  currency     Currency @default(ARS)
+  exchangeRate Decimal? @map("exchange_rate") @db.Decimal(18, 6) // TC de emisión
+  foreignTotal Decimal? @map("foreign_total") @db.Decimal(15, 2) // Total en la moneda de referencia
+
+  // ND/NC generada automáticamente por un recibo (diferencia de cambio)
+  generatedByReceiptId String?  @map("generated_by_receipt_id") @db.Uuid
+  generatedByReceipt   Receipt? @relation("ReceiptGeneratedDocuments", fields: [generatedByReceiptId], references: [id], onDelete: SetNull)
+
   // Relaciones
   company                        Company                      @relation(fields: [companyId], references: [id])
   customer                       Contractor                   @relation(fields: [customerId], references: [id])
@@ -2754,6 +2763,7 @@ model SalesInvoice {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   @@unique([pointOfSaleId, voucherType, number])
+  @@index([generatedByReceiptId])
   @@map("sales_invoices")
 }
 
@@ -3129,6 +3139,9 @@ model Receipt {
   bankMovements BankMovement[]
   journalEntry  JournalEntry?        @relation(fields: [journalEntryId], references: [id])
 
+  // ND/NC por diferencia de cambio generadas al confirmar el recibo
+  generatedDocuments SalesInvoice[] @relation("ReceiptGeneratedDocuments")
+
   createdBy   String    @map("created_by")
   confirmedBy String?   @map("confirmed_by")
   confirmedAt DateTime? @map("confirmed_at")
@@ -3146,6 +3159,11 @@ model ReceiptItem {
   receiptId String  @map("receipt_id") @db.Uuid
   invoiceId String  @map("invoice_id") @db.Uuid
   amount    Decimal @db.Decimal(15, 2)
+
+  // Solo para facturas con moneda de referencia (ej. USD)
+  exchangeRate       Decimal? @map("exchange_rate") @db.Decimal(18, 6) // TC de cobro
+  foreignAmount      Decimal? @map("foreign_amount") @db.Decimal(15, 2) // Moneda extranjera cancelada
+  exchangeDifference Decimal? @map("exchange_difference") @db.Decimal(15, 2) // Pesos, con signo
 
   receipt Receipt      @relation(fields: [receiptId], references: [id], onDelete: Cascade)
   invoice SalesInvoice @relation(fields: [invoiceId], references: [id])
