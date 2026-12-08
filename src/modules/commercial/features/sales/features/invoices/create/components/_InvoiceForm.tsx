@@ -472,6 +472,8 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
       pointOfSaleId: '',
       voucherType: 'FACTURA_B',
       originalInvoiceId: '',
+      currency: 'ARS',
+      exchangeRate: '',
       issueDate: new Date(),
       dueDate: undefined,
       notes: '',

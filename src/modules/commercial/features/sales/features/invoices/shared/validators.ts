@@ -42,7 +42,13 @@ export const invoiceFormSchema = z.object({
   internalNotes: z.string().optional(),
   globalDiscountPercent: z.string().optional(),
   globalDiscountAmount: z.string().optional(),
+  // Moneda de referencia: con USD los precios se cargan en dólares y se convierten al TC de emisión
+  currency: z.enum(['ARS', 'USD']),
+  exchangeRate: z.string().optional(),
   lines: z.array(invoiceLineSchema).min(1, 'Debe agregar al menos una línea'),
+}).refine((data) => data.currency === 'ARS' || parseFloat(data.exchangeRate ?? '') > 0, {
+  message: 'Ingresá el tipo de cambio',
+  path: ['exchangeRate'],
 });
 
 // Schema para creación con transformación
@@ -98,6 +104,13 @@ export const createInvoiceSchema = z.object({
   globalDiscountAmount: z.string().optional()
     .transform((val) => (val ? parseFloat(val) : null))
     .pipe(z.number().nonnegative().nullable()),
+  currency: z.enum(['ARS', 'USD']).default('ARS'),
+  exchangeRate: z.string().optional()
+    .transform((val) => (val ? parseFloat(val) : null))
+    .pipe(z.number().positive('El tipo de cambio debe ser mayor a 0').nullable()),
+}).refine((data) => data.currency === 'ARS' || data.exchangeRate != null, {
+  message: 'Ingresá el tipo de cambio',
+  path: ['exchangeRate'],
 });
 
 // Tipos de voucher labels
