@@ -49,6 +49,7 @@ export async function EditInvoice({ id }: EditInvoiceProps) {
       vatRate: Number(line.vatRate).toString(),
       discountPercent: line.discountPercent?.toString() ?? '',
       discountAmount: line.discountAmount != null ? toFormAmount(line.discountAmount) : '',
+      quoteLineId: line.quoteLineId ?? '',
     })),
     globalDiscountPercent: invoice.globalDiscountPercent?.toString() ?? '',
     globalDiscountAmount: invoice.globalDiscountAmount != null ? toFormAmount(invoice.globalDiscountAmount) : '',

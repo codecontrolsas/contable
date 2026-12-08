@@ -7,6 +7,7 @@ import { getActiveCompanyId } from '@/shared/lib/company';
 import { checkPermission } from '@/shared/lib/permissions';
 import { createQuoteSchema } from '../shared/validators';
 import { computeQuoteAmounts } from '../shared/quote-calculations';
+import { pendingToInvoice, prorateDiscountAmount } from '@/modules/commercial/shared/quote-invoicing';
 import { revalidatePath } from 'next/cache';
 import { Prisma } from '@/generated/prisma/client';
 import type { DataTableSearchParams } from '@/shared/components/common/DataTable';
@@ -832,6 +833,7 @@ export async function getQuoteLinesForConversion(quoteId: string) {
             vatRate: true,
             discountPercent: true,
             discountAmount: true,
+            billingMode: true,
             deliveredQty: true,
             invoicedQty: true,
             product: {
@@ -866,10 +868,13 @@ export async function getQuoteLinesForConversion(quoteId: string) {
           vatRate: Number(line.vatRate),
           discountPercent: line.discountPercent ? Number(line.discountPercent) : null,
           discountAmount: line.discountAmount ? Number(line.discountAmount) : null,
+          billingMode: line.billingMode,
           deliveredQty,
           invoicedQty,
           remainingToDeliver: Math.max(0, quantity - deliveredQty),
-          remainingToInvoice: Math.max(0, quantity - invoicedQty),
+          // A consumo no tiene tope: se informa como pendiente infinito
+          remainingToInvoice:
+            pendingToInvoice({ billingMode: line.billingMode, quantity, invoicedQty }) ?? Number.POSITIVE_INFINITY,
           product: line.product,
         };
       }),
@@ -921,6 +926,7 @@ export async function convertQuoteToInvoiceData(
             vatRate: true,
             discountPercent: true,
             discountAmount: true,
+            billingMode: true,
             invoicedQty: true,
             product: {
               select: {
@@ -944,13 +950,40 @@ export async function convertQuoteToInvoiceData(
       const line = quote.lines.find((l) => l.id === sel.lineId);
       if (!line) throw new Error(`Línea ${sel.lineId} no encontrada`);
 
-      const remaining = Number(line.quantity) - Number(line.invoicedQty);
-      if (sel.quantity > remaining) {
+      const remaining = pendingToInvoice({
+        billingMode: line.billingMode,
+        quantity: Number(line.quantity),
+        invoicedQty: Number(line.invoicedQty),
+      });
+      if (remaining != null && Math.round(sel.quantity * 1000) > Math.round(remaining * 1000)) {
         throw new Error(
           `La cantidad para "${line.product.name}" excede el pendiente de facturar (${remaining})`,
         );
       }
     }
+
+    // Línea de factura vinculada a la línea del presupuesto (el descuento en importe se prorratea)
+    const toInvoiceLine = (sel: { lineId: string; quantity: number }) => {
+      const line = quote.lines.find((l) => l.id === sel.lineId)!;
+      const discountAmount =
+        line.billingMode === 'FIXED'
+          ? prorateDiscountAmount(
+              line.discountAmount != null ? Number(line.discountAmount) : null,
+              sel.quantity,
+              Number(line.quantity),
+            )
+          : null;
+      return {
+        quoteLineId: line.id,
+        productId: line.productId,
+        description: line.description,
+        quantity: String(sel.quantity),
+        unitPrice: String(Number(line.unitPrice)),
+        vatRate: String(Number(line.vatRate)),
+        discountPercent: line.discountPercent ? String(Number(line.discountPercent)) : '',
+        discountAmount: discountAmount != null ? String(discountAmount) : '',
+      };
+    };
 
     // Si tiene lead pero no contractor, necesita crear cliente
     if (quote.leadId && !quote.contractorId) {
@@ -959,18 +992,7 @@ export async function convertQuoteToInvoiceData(
         leadData: quote.lead,
         quoteId: quote.id,
         currency: quote.currency,
-        invoiceLines: selectedLines.map((sel) => {
-          const line = quote.lines.find((l) => l.id === sel.lineId)!;
-          return {
-            productId: line.productId,
-            description: line.description,
-            quantity: String(sel.quantity),
-            unitPrice: String(Number(line.unitPrice)),
-            vatRate: String(Number(line.vatRate)),
-            discountPercent: line.discountPercent ? String(Number(line.discountPercent)) : '',
-            discountAmount: line.discountAmount ? String(Number(line.discountAmount)) : '',
-          };
-        }),
+        invoiceLines: selectedLines.map((sel) => toInvoiceLine(sel)),
         quoteLineQuantities: selectedLines,
       };
     }
@@ -980,91 +1002,11 @@ export async function convertQuoteToInvoiceData(
       customerId: quote.contractorId,
       quoteId: quote.id,
       currency: quote.currency,
-      invoiceLines: selectedLines.map((sel) => {
-        const line = quote.lines.find((l) => l.id === sel.lineId)!;
-        return {
-          productId: line.productId,
-          description: line.description,
-          quantity: String(sel.quantity),
-          unitPrice: String(Number(line.unitPrice)),
-          vatRate: String(Number(line.vatRate)),
-          discountPercent: line.discountPercent ? String(Number(line.discountPercent)) : '',
-          discountAmount: line.discountAmount ? String(Number(line.discountAmount)) : '',
-        };
-      }),
+      invoiceLines: selectedLines.map((sel) => toInvoiceLine(sel)),
       quoteLineQuantities: selectedLines,
     };
   } catch (error) {
     logger.error('Error al convertir presupuesto a factura', {
-      data: { quoteId, companyId, error },
-    });
-    throw error;
-  }
-}
-
-// Actualizar presupuesto después de crear factura
-export async function updateQuoteAfterInvoice(
-  quoteId: string,
-  lineUpdates: Array<{ lineId: string; invoicedQty: number }>,
-) {
-  await checkPermission('commercial.quotes', 'update', { redirect: true });
-  const companyId = await getActiveCompanyId();
-  if (!companyId) throw new Error('No hay empresa activa');
-
-  try {
-    await prisma.$transaction(async (tx) => {
-      // Verificar que el presupuesto pertenece a la empresa
-      const quote = await tx.quote.findFirst({
-        where: { id: quoteId, companyId },
-        select: {
-          id: true,
-          lines: { select: { id: true, quantity: true, invoicedQty: true } },
-        },
-      });
-
-      if (!quote) throw new Error('Presupuesto no encontrado');
-
-      // Actualizar invoicedQty en cada línea
-      for (const update of lineUpdates) {
-        const line = quote.lines.find((l) => l.id === update.lineId);
-        if (!line) continue;
-
-        const newInvoicedQty = Number(line.invoicedQty) + update.invoicedQty;
-
-        await tx.quoteLine.update({
-          where: { id: update.lineId },
-          data: { invoicedQty: new Prisma.Decimal(newInvoicedQty) },
-        });
-      }
-
-      // Recargar líneas para verificar si todo está facturado
-      const updatedLines = await tx.quoteLine.findMany({
-        where: { quoteId },
-        select: { quantity: true, invoicedQty: true },
-      });
-
-      const allFullyInvoiced = updatedLines.every(
-        (l) => Number(l.invoicedQty) >= Number(l.quantity),
-      );
-
-      if (allFullyInvoiced) {
-        await tx.quote.update({
-          where: { id: quoteId },
-          data: { status: 'COMPLETED' },
-        });
-
-        logger.info('Presupuesto completado automáticamente', {
-          data: { quoteId, companyId },
-        });
-      }
-    });
-
-    revalidatePath('/dashboard/commercial/quotes');
-    revalidatePath(`/dashboard/commercial/quotes/${quoteId}`);
-
-    return { success: true };
-  } catch (error) {
-    logger.error('Error al actualizar presupuesto después de facturar', {
       data: { quoteId, companyId, error },
     });
     throw error;
