@@ -4,7 +4,6 @@ import { useForm, useFieldArray } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import moment from 'moment';
 import { Check, ChevronsUpDown, Plus, Trash2 } from 'lucide-react';
 
 import { Button } from '@/shared/components/ui/button';
@@ -50,6 +49,7 @@ import {
   createDeliveryNote,
   updateDeliveryNote,
 } from '../../list/actions.server';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 // ============================================
 // TIPOS
@@ -200,14 +200,10 @@ export function _DeliveryNoteForm({
                 <FormItem>
                   <FormLabel>Fecha de Entrega *</FormLabel>
                   <FormControl>
-                    <Input
-                      type="date"
-                      value={field.value ? moment(field.value).format('YYYY-MM-DD') : ''}
-                      onChange={(e) =>
-                        field.onChange(
-                          e.target.value ? new Date(e.target.value + 'T12:00:00') : null
-                        )
-                      }
+                    <DateInput
+                      ref={field.ref}
+                      value={field.value}
+                      onChange={(date) => field.onChange(date ?? null)}
                     />
                   </FormControl>
                   <FormMessage />

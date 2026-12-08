@@ -21,7 +21,6 @@ import {
   FormLabel,
   FormMessage,
 } from '@/shared/components/ui/form';
-import { Input } from '@/shared/components/ui/input';
 import {
   Select,
   SelectContent,
@@ -35,6 +34,7 @@ import { formatCurrency } from '@/shared/utils/formatters';
 import { depositCheckSchema, type DepositCheckFormData } from '../../../../shared/validators';
 import { depositCheck, getActiveBankAccounts } from '../../actions.server';
 import type { CheckListItem } from '../../../../shared/types';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 interface Props {
   check: CheckListItem;
@@ -141,12 +141,10 @@ export function _DepositCheckModal({ check, open, onOpenChange }: Props) {
                 <FormItem>
                   <FormLabel>Fecha de Depósito</FormLabel>
                   <FormControl>
-                    <Input
-                      type="date"
-                      value={field.value ? moment(field.value).format('YYYY-MM-DD') : ''}
-                      onChange={(e) =>
-                        field.onChange(e.target.value ? new Date(e.target.value) : null)
-                      }
+                    <DateInput
+                      ref={field.ref}
+                      value={field.value}
+                      onChange={(date) => field.onChange(date ?? null)}
                     />
                   </FormControl>
                   <FormMessage />

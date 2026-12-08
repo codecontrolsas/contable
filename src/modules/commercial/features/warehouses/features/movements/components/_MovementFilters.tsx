@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
 import {
   Select,
@@ -17,7 +16,7 @@ import { useQuery } from '@tanstack/react-query';
 import { getWarehouses } from '../../list/actions.server';
 import { getProducts } from '@/modules/commercial/features/products/features/list/actions.server';
 import { STOCK_MOVEMENT_TYPE_LABELS } from '../../../shared/types';
-import moment from 'moment';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 export function MovementFilters() {
   const router = useRouter();
@@ -122,20 +121,18 @@ export function MovementFilters() {
         {/* Date From */}
         <div className="space-y-2">
           <Label>Desde</Label>
-          <Input
-            type="date"
+          <DateInput
             value={dateFrom}
-            onChange={(e) => setDateFrom(e.target.value)}
+            onChange={(_, raw) => setDateFrom(raw)}
           />
         </div>
 
         {/* Date To */}
         <div className="space-y-2">
           <Label>Hasta</Label>
-          <Input
-            type="date"
+          <DateInput
             value={dateTo}
-            onChange={(e) => setDateTo(e.target.value)}
+            onChange={(_, raw) => setDateTo(raw)}
           />
         </div>
       </div>

@@ -34,10 +34,10 @@ import {
   SelectValue,
 } from '@/shared/components/ui/select';
 import { ArrowRight, Plus, Trash2 } from 'lucide-react';
-import moment from 'moment';
 
 import { createStockTransfer } from '../actions.server';
 import { stockTransferSchema } from '../../../shared/validators';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 type FormData = z.infer<typeof stockTransferSchema>;
 
@@ -168,10 +168,10 @@ export function _StockTransferModal({ open, onOpenChange, warehouses, products }
                     <FormItem className="w-[160px]">
                       <FormLabel>Fecha *</FormLabel>
                       <FormControl>
-                        <Input
-                          type="date"
-                          value={field.value ? moment(field.value).format('YYYY-MM-DD') : ''}
-                          onChange={(e) => field.onChange(e.target.value ? new Date(e.target.value + 'T12:00:00') : undefined)}
+                        <DateInput
+                          ref={field.ref}
+                          value={field.value}
+                          onChange={field.onChange}
                         />
                       </FormControl>
                       <FormMessage />

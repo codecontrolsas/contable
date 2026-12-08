@@ -171,7 +171,7 @@ src/shared/
 ├── components/
 │   ├── ui/                        # shadcn/ui (40+ componentes)
 │   ├── layout/                    # Sidebar, Header, CompanySelector
-│   └── common/                    # DataTable, FileDropzone, PermissionGuard
+│   └── common/                    # DataTable, DateInput, FileDropzone, PermissionGuard
 │
 ├── hooks/
 │   ├── useCatalogs.ts             # React Query para catalogos

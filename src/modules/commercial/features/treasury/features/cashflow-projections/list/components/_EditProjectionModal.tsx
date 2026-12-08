@@ -40,6 +40,7 @@ import {
 } from '../../../../shared/validators';
 import type { ProjectionListItem } from '../../../../shared/types';
 import { updateProjection } from '../../actions.server';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 interface Props {
   projection: ProjectionListItem;
@@ -198,13 +199,11 @@ export function _EditProjectionModal({ projection, open, onOpenChange, onSuccess
                   <FormItem>
                     <FormLabel>Fecha</FormLabel>
                     <FormControl>
-                      <Input
-                        type="date"
-                        value={field.value ? moment.utc(field.value).format('YYYY-MM-DD') : ''}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          field.onChange(val ? moment.utc(val, 'YYYY-MM-DD').toDate() : null);
-                        }}
+                      <DateInput
+                        ref={field.ref}
+                        value={field.value}
+                        onChange={(date) => field.onChange(date ?? null)}
+                        utc
                       />
                     </FormControl>
                     <FormMessage />

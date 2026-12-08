@@ -29,6 +29,7 @@ import {
 } from '@/shared/components/ui/select';
 
 import { uploadEquipmentDocument } from '../../upload/actions.server';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 // ============================================
 // SCHEMA
@@ -240,11 +241,10 @@ export function _EquipmentDocumentUploadFormWithMode({
           {documentType.hasExpiration && (
             <div className="space-y-2">
               <Label htmlFor="expirationDate">Fecha de vencimiento *</Label>
-              <Input
+              <DateInput
                 id="expirationDate"
-                type="date"
                 value={watch('expirationDate') || ''}
-                onChange={(e) => setValue('expirationDate', e.target.value)}
+                onChange={(_, raw) => setValue('expirationDate', raw)}
               />
             </div>
           )}

@@ -44,6 +44,7 @@ import {
   getConfirmedPurchaseInvoicesForSupplier,
   getProductsForSelect,
 } from '../../list/actions.server';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 // ============================================
 // TIPOS
@@ -312,14 +313,10 @@ export function _ReceivingNoteForm({
                 <FormItem>
                   <FormLabel>Fecha de Recepción *</FormLabel>
                   <FormControl>
-                    <Input
-                      type="date"
-                      value={field.value ? moment(field.value).format('YYYY-MM-DD') : ''}
-                      onChange={(e) =>
-                        field.onChange(
-                          e.target.value ? new Date(e.target.value + 'T12:00:00') : null
-                        )
-                      }
+                    <DateInput
+                      ref={field.ref}
+                      value={field.value}
+                      onChange={(date) => field.onChange(date ?? null)}
                     />
                   </FormControl>
                   <FormMessage />

@@ -7,15 +7,15 @@ import { useRouter } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 
 import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
 
-import moment from 'moment';
 
 import { accountingSettingsSchema } from '../../../shared/types';
 import { saveAccountingSettings } from '../actions.server';
 import { useState } from 'react';
 import { usePermissions } from '@/shared/hooks/usePermissions';
+import moment from 'moment';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 interface AccountingSettingsFormProps {
   companyId: string;
@@ -68,16 +68,13 @@ export function _AccountingSettingsForm({ companyId, defaultValues }: Accounting
           <Label htmlFor="fiscalYearStart">
             Inicio del Ejercicio <span className="text-destructive">*</span>
           </Label>
-          <Input
+          <DateInput
             id="fiscalYearStart"
-            type="date"
-            value={moment(form.watch('fiscalYearStart')).isValid() ? moment(form.watch('fiscalYearStart')).format('YYYY-MM-DD') : ''}
-            onChange={(e) => {
-              const val = e.target.value;
-              if (val) {
-                form.setValue('fiscalYearStart', new Date(val + 'T00:00:00'), { shouldValidate: true });
-              }
-            }}
+            value={form.watch('fiscalYearStart')}
+            onChange={(date) =>
+              // Medianoche local, como antes: el servidor compara timestamps contra estos límites
+              date && form.setValue('fiscalYearStart', moment(date).startOf('day').toDate(), { shouldValidate: true })
+            }
             disabled={isLoading}
           />
           {form.formState.errors.fiscalYearStart && (
@@ -91,16 +88,13 @@ export function _AccountingSettingsForm({ companyId, defaultValues }: Accounting
           <Label htmlFor="fiscalYearEnd">
             Fin del Ejercicio <span className="text-destructive">*</span>
           </Label>
-          <Input
+          <DateInput
             id="fiscalYearEnd"
-            type="date"
-            value={moment(form.watch('fiscalYearEnd')).isValid() ? moment(form.watch('fiscalYearEnd')).format('YYYY-MM-DD') : ''}
-            onChange={(e) => {
-              const val = e.target.value;
-              if (val) {
-                form.setValue('fiscalYearEnd', new Date(val + 'T00:00:00'), { shouldValidate: true });
-              }
-            }}
+            value={form.watch('fiscalYearEnd')}
+            onChange={(date) =>
+              // Medianoche local, como antes: el servidor compara timestamps contra estos límites
+              date && form.setValue('fiscalYearEnd', moment(date).startOf('day').toDate(), { shouldValidate: true })
+            }
             disabled={isLoading}
           />
           {form.formState.errors.fiscalYearEnd && (

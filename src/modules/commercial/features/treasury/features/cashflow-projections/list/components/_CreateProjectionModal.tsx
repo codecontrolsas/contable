@@ -5,7 +5,6 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Plus } from 'lucide-react';
 import { toast } from 'sonner';
-import moment from 'moment';
 
 import { Button } from '@/shared/components/ui/button';
 import {
@@ -41,6 +40,7 @@ import {
   PROJECTION_CATEGORY_LABELS,
 } from '../../../../shared/validators';
 import { createProjection } from '../../actions.server';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 interface Props {
   onSuccess: () => void;
@@ -190,13 +190,11 @@ export function _CreateProjectionModal({ onSuccess }: Props) {
                   <FormItem>
                     <FormLabel>Fecha</FormLabel>
                     <FormControl>
-                      <Input
-                        type="date"
-                        value={field.value ? moment.utc(field.value).format('YYYY-MM-DD') : ''}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          field.onChange(val ? moment.utc(val, 'YYYY-MM-DD').toDate() : null);
-                        }}
+                      <DateInput
+                        ref={field.ref}
+                        value={field.value}
+                        onChange={(date) => field.onChange(date ?? null)}
+                        utc
                       />
                     </FormControl>
                     <FormMessage />

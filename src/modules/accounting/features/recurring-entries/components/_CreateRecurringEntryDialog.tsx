@@ -25,7 +25,7 @@ import { useState } from 'react';
 import { Loader2, Plus, X } from 'lucide-react';
 import { recurringEntrySchema, type RecurringEntryFormValues } from '../validators';
 import { createRecurringEntry } from '../actions.server';
-import moment from 'moment';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 interface CreateRecurringEntryDialogProps {
   companyId: string;
@@ -154,21 +154,21 @@ export function _CreateRecurringEntryDialog({
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="startDate">Fecha de inicio *</Label>
-              <Input
+              <DateInput
                 id="startDate"
-                type="date"
-                value={form.watch('startDate') ? moment(form.watch('startDate')).format('YYYY-MM-DD') : ''}
-                onChange={(e) => form.setValue('startDate', new Date(e.target.value))}
+                utc
+                value={form.watch('startDate')}
+                onChange={(date) => date && form.setValue('startDate', date, { shouldValidate: true })}
                 disabled={isLoading}
               />
             </div>
             <div className="space-y-2">
               <Label htmlFor="endDate">Fecha de fin (opcional)</Label>
-              <Input
+              <DateInput
                 id="endDate"
-                type="date"
-                value={form.watch('endDate') ? moment(form.watch('endDate')).format('YYYY-MM-DD') : ''}
-                onChange={(e) => form.setValue('endDate', e.target.value ? new Date(e.target.value) : null)}
+                utc
+                value={form.watch('endDate')}
+                onChange={(date) => form.setValue('endDate', date ?? null)}
                 disabled={isLoading}
               />
             </div>

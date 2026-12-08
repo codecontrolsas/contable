@@ -54,6 +54,7 @@ import {
   getAvailableBankAccounts,
 } from '../../../../receipts/actions.server';
 import { getPartners } from '../../list/actions.server';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 type PendingInstallment = Awaited<
   ReturnType<typeof getPartnerPendingInstallments>
@@ -422,12 +423,10 @@ export function _PartnerRepaymentDialog({
                         <FormItem>
                           <FormLabel>Fecha *</FormLabel>
                           <FormControl>
-                            <Input
-                              type="date"
-                              value={moment(field.value).format('YYYY-MM-DD')}
-                              onChange={(e) =>
-                                field.onChange(new Date(e.target.value + 'T12:00:00'))
-                              }
+                            <DateInput
+                              ref={field.ref}
+                              value={field.value}
+                              onChange={field.onChange}
                             />
                           </FormControl>
                           <FormMessage />
@@ -673,20 +672,10 @@ export function _PartnerRepaymentDialog({
                                 <FormItem>
                                   <FormLabel className="text-xs">Fecha de emisión</FormLabel>
                                   <FormControl>
-                                    <Input
-                                      type="date"
-                                      value={
-                                        field.value
-                                          ? moment(field.value).format('YYYY-MM-DD')
-                                          : ''
-                                      }
-                                      onChange={(e) =>
-                                        field.onChange(
-                                          e.target.value
-                                            ? new Date(e.target.value + 'T12:00:00')
-                                            : null
-                                        )
-                                      }
+                                    <DateInput
+                                      ref={field.ref}
+                                      value={field.value}
+                                      onChange={(date) => field.onChange(date ?? null)}
                                     />
                                   </FormControl>
                                   <FormMessage />
@@ -700,20 +689,10 @@ export function _PartnerRepaymentDialog({
                                 <FormItem>
                                   <FormLabel className="text-xs">Vencimiento *</FormLabel>
                                   <FormControl>
-                                    <Input
-                                      type="date"
-                                      value={
-                                        field.value
-                                          ? moment(field.value).format('YYYY-MM-DD')
-                                          : ''
-                                      }
-                                      onChange={(e) =>
-                                        field.onChange(
-                                          e.target.value
-                                            ? new Date(e.target.value + 'T12:00:00')
-                                            : null
-                                        )
-                                      }
+                                    <DateInput
+                                      ref={field.ref}
+                                      value={field.value}
+                                      onChange={(date) => field.onChange(date ?? null)}
                                     />
                                   </FormControl>
                                   <FormMessage />

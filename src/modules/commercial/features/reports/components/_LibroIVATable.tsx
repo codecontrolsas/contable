@@ -3,7 +3,6 @@
 import { useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
 import { Skeleton } from '@/shared/components/ui/skeleton';
 import { FileSpreadsheet, Search } from 'lucide-react';
 import moment from 'moment';
@@ -14,6 +13,7 @@ import { customerTaxConditionLabels, supplierTaxConditionLabels } from '@/shared
 import { exportToExcel } from '@/shared/lib/excel-export';
 import type { ExcelColumn } from '@/shared/lib/excel-export';
 import type { LibroIVAResult } from '../types';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 interface Props {
   type: 'ventas' | 'compras';
@@ -117,18 +117,16 @@ export function _LibroIVATable({ type, fetchData }: Props) {
           <div className="grid gap-4 grid-cols-1 sm:grid-cols-4">
             <div className="space-y-2">
               <label className="text-sm font-medium">Desde</label>
-              <Input
-                type="date"
+              <DateInput
                 value={fromDate}
-                onChange={(e) => setFromDate(e.target.value)}
+                onChange={(_, raw) => setFromDate(raw)}
               />
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium">Hasta</label>
-              <Input
-                type="date"
+              <DateInput
                 value={toDate}
-                onChange={(e) => setToDate(e.target.value)}
+                onChange={(_, raw) => setToDate(raw)}
               />
             </div>
             <div className="space-y-2">

@@ -25,7 +25,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Skeleton } from '@/shared/components/ui/skeleton';
 import { Badge } from '@/shared/components/ui/badge';
 import { Alert, AlertDescription } from '@/shared/components/ui/alert';
-import moment from 'moment';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 interface CreateReceiptModalProps {
   onSuccess: () => void;
@@ -245,10 +245,10 @@ export function CreateReceiptModal({ onSuccess }: CreateReceiptModalProps) {
                     <FormItem>
                       <FormLabel>Fecha *</FormLabel>
                       <FormControl>
-                        <Input
-                          type="date"
-                          value={moment(field.value).format('YYYY-MM-DD')}
-                          onChange={(e) => field.onChange(new Date(e.target.value + 'T12:00:00'))}
+                        <DateInput
+                          ref={field.ref}
+                          value={field.value}
+                          onChange={field.onChange}
                         />
                       </FormControl>
                       <FormMessage />
@@ -587,12 +587,10 @@ export function CreateReceiptModal({ onSuccess }: CreateReceiptModalProps) {
                                 <FormItem>
                                   <FormLabel>Fecha de emisión</FormLabel>
                                   <FormControl>
-                                    <Input
-                                      type="date"
-                                      value={field.value ? moment(field.value).format('YYYY-MM-DD') : ''}
-                                      onChange={(e) =>
-                                        field.onChange(e.target.value ? new Date(e.target.value + 'T12:00:00') : null)
-                                      }
+                                    <DateInput
+                                      ref={field.ref}
+                                      value={field.value}
+                                      onChange={(date) => field.onChange(date ?? null)}
                                     />
                                   </FormControl>
                                   <FormMessage />
@@ -606,12 +604,10 @@ export function CreateReceiptModal({ onSuccess }: CreateReceiptModalProps) {
                                 <FormItem>
                                   <FormLabel>Fecha de vencimiento *</FormLabel>
                                   <FormControl>
-                                    <Input
-                                      type="date"
-                                      value={field.value ? moment(field.value).format('YYYY-MM-DD') : ''}
-                                      onChange={(e) =>
-                                        field.onChange(e.target.value ? new Date(e.target.value + 'T12:00:00') : null)
-                                      }
+                                    <DateInput
+                                      ref={field.ref}
+                                      value={field.value}
+                                      onChange={(date) => field.onChange(date ?? null)}
                                     />
                                   </FormControl>
                                   <FormMessage />

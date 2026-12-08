@@ -51,6 +51,7 @@ import {
   useProvinces,
   useCitiesByProvince,
 } from '@/shared/hooks';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 // ============================================
 // SCHEMA DE VALIDACIÓN
@@ -732,11 +733,11 @@ export function _EmployeeForm({
                 {/* Fecha de Nacimiento */}
                 <div className="space-y-2">
                   <Label htmlFor="birthDate">Fecha de Nacimiento *</Label>
-                  <Input
+                  <DateInput
                     id="birthDate"
                     data-testid="employee-birthdate-input"
-                    type="date"
-                    {...register('birthDate')}
+                    value={watch('birthDate')}
+                    onChange={(_, raw) => setValue('birthDate', raw, { shouldDirty: true, shouldValidate: true })}
                   />
                   {errors.birthDate && (
                     <p className="text-sm text-destructive">{errors.birthDate.message}</p>
@@ -990,11 +991,11 @@ export function _EmployeeForm({
                 {/* Fecha de Ingreso */}
                 <div className="space-y-2">
                   <Label htmlFor="hireDate">Fecha de Ingreso *</Label>
-                  <Input
+                  <DateInput
                     id="hireDate"
                     data-testid="employee-hiredate-input"
-                    type="date"
-                    {...register('hireDate')}
+                    value={watch('hireDate')}
+                    onChange={(_, raw) => setValue('hireDate', raw, { shouldDirty: true, shouldValidate: true })}
                   />
                   {errors.hireDate && (
                     <p className="text-sm text-destructive">{errors.hireDate.message}</p>

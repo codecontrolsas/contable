@@ -7,7 +7,6 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { ArrowRightLeft, Loader2, Building2, Wallet } from 'lucide-react';
 
-import moment from 'moment';
 
 import { Button } from '@/shared/components/ui/button';
 import {
@@ -44,6 +43,7 @@ import {
 import { formatCurrency } from '@/shared/utils/formatters';
 import { logger } from '@/shared/lib/logger';
 import { z } from 'zod';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 interface Props {
   open: boolean;
@@ -294,10 +294,10 @@ export function _BankTransferDialog({ open, onOpenChange, bankAccountId, onSucce
                     <FormItem>
                       <FormLabel>Fecha</FormLabel>
                       <FormControl>
-                        <Input
-                          type="date"
-                          value={field.value ? moment(field.value).format('YYYY-MM-DD') : ''}
-                          onChange={(e) => field.onChange(e.target.value ? new Date(e.target.value + 'T12:00:00') : undefined)}
+                        <DateInput
+                          ref={field.ref}
+                          value={field.value}
+                          onChange={field.onChange}
                         />
                       </FormControl>
                       <FormMessage />

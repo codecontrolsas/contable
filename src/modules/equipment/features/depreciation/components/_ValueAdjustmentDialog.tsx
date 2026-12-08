@@ -23,6 +23,7 @@ import { Textarea } from '@/shared/components/ui/textarea';
 
 import { valueAdjustmentSchema, type ValueAdjustmentInput } from '../validators';
 import { createValueAdjustment } from '../actions.server';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 interface Props {
   vehicleId: string;
@@ -94,7 +95,11 @@ export function _ValueAdjustmentDialog({
             {/* Fecha */}
             <div className="space-y-2">
               <Label htmlFor="adjustDate">Fecha del Ajuste</Label>
-              <Input id="adjustDate" type="date" {...form.register('date')} />
+              <DateInput
+                id="adjustDate"
+                value={form.watch('date')}
+                onChange={(date) => date && form.setValue('date', date, { shouldDirty: true, shouldValidate: true })}
+              />
               {form.formState.errors.date && (
                 <p className="text-xs text-destructive">{form.formState.errors.date.message}</p>
               )}
