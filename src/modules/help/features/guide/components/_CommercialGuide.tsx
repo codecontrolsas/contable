@@ -306,6 +306,20 @@ export function _CommercialGuide() {
           </p>
 
           <p className="mt-3 text-sm text-muted-foreground">
+            <strong>Facturar en dólares:</strong> si cotizaste en dólares, en el
+            formulario elegí <strong>Moneda de los precios → Dólares</strong> y
+            cargá los precios en USD. El <strong>tipo de cambio de emisión</strong>{' '}
+            se completa con el dólar vendedor cargado en{' '}
+            <strong>Contabilidad → Tipos de cambio</strong> para la fecha de la
+            factura (podés cambiarlo). La factura se emite y se informa a ARCA{' '}
+            <strong>en pesos</strong> (precio en USD × tipo de cambio), y el
+            detalle y el PDF muestran la leyenda{' '}
+            <strong>&quot;Equivalente a USD … — TC …&quot;</strong>. Al facturar un
+            presupuesto en dólares, la factura toma esa moneda; si es Factura B,
+            los precios del presupuesto (sin IVA) pasan solos a precio con IVA.
+          </p>
+
+          <p className="mt-3 text-sm text-muted-foreground">
             <strong>Listado de facturas:</strong> la tabla muestra para cada
             comprobante el <strong>Neto</strong> (base imponible), el{' '}
             <strong>IVA</strong> y el <strong>Total</strong>. Podés ordenar por
