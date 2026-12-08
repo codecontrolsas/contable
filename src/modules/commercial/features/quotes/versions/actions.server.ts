@@ -14,6 +14,7 @@ import {
   amendmentError,
   applyAmendment,
   describeVersionChanges,
+  quoteVersionInputSchema,
   type QuoteVersionSnapshotLine,
   type VersionLineChange,
 } from '../shared/quote-versions';
@@ -60,7 +61,7 @@ const toSnapshotLine = (line: LineRow): QuoteVersionSnapshotLine => ({
  */
 export async function createQuoteVersion(
   quoteId: string,
-  input: { changes: VersionLineChange[]; reason?: string },
+  rawInput: { changes: VersionLineChange[]; reason?: string },
 ) {
   await checkPermission('commercial.quotes', 'update', { redirect: true });
   const userId = await getCurrentUserId();
@@ -69,6 +70,10 @@ export async function createQuoteVersion(
   if (!companyId) throw new Error('No hay empresa activa');
 
   try {
+    const parsed = quoteVersionInputSchema.safeParse(rawInput);
+    if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? 'Datos inválidos');
+    const input = parsed.data;
+
     const quote = await prisma.quote.findFirst({
       where: { id: quoteId, companyId },
       select: {

@@ -3,6 +3,7 @@ import {
   amendmentError,
   applyAmendment,
   describeVersionChanges,
+  quoteVersionInputSchema,
   type QuoteVersionSnapshotLine,
 } from './quote-versions';
 
@@ -108,5 +109,37 @@ describe('describeVersionChanges', () => {
 
   it('omits unchanged lines', () => {
     expect(describeVersionChanges([subscription], [subscription])).toEqual([]);
+  });
+});
+
+describe('quoteVersionInputSchema', () => {
+  const valid = { changes: [{ lineId: 'l1', addQuantity: 12, newUnitPrice: 600 }], reason: 'Renovación' };
+
+  it('accepts a renewal', () => {
+    expect(quoteVersionInputSchema.safeParse(valid).success).toBe(true);
+  });
+  it('rejects price with more than 2 decimals', () => {
+    const r = quoteVersionInputSchema.safeParse({ changes: [{ lineId: 'l1', addQuantity: 0, newUnitPrice: 10.005 }] });
+    expect(r.success).toBe(false);
+  });
+  it('rejects quantity with more than 3 decimals', () => {
+    const r = quoteVersionInputSchema.safeParse({ changes: [{ lineId: 'l1', addQuantity: 0.0005, newUnitPrice: null }] });
+    expect(r.success).toBe(false);
+  });
+  it('rejects NaN and Infinity', () => {
+    expect(
+      quoteVersionInputSchema.safeParse({ changes: [{ lineId: 'l1', addQuantity: 0, newUnitPrice: Number.NaN }] }).success,
+    ).toBe(false);
+    expect(
+      quoteVersionInputSchema.safeParse({ changes: [{ lineId: 'l1', addQuantity: Infinity, newUnitPrice: null }] })
+        .success,
+    ).toBe(false);
+  });
+  it('rejects quantity that overflows the column', () => {
+    const r = quoteVersionInputSchema.safeParse({ changes: [{ lineId: 'l1', addQuantity: 1e10, newUnitPrice: null }] });
+    expect(r.success).toBe(false);
+  });
+  it('rejects reason longer than 500', () => {
+    expect(quoteVersionInputSchema.safeParse({ ...valid, reason: 'x'.repeat(501) }).success).toBe(false);
   });
 });

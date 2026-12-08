@@ -3,6 +3,7 @@ import 'server-only';
 import { Prisma } from '@/generated/prisma/client';
 import { prisma } from '@/shared/lib/prisma';
 import {
+  invoicedQtyCountError,
   nextQuoteStatusAfterInvoicing,
   quoteLineInvoiceError,
   type QuoteLineBillingState,
@@ -97,8 +98,17 @@ export async function applyQuoteInvoicing(
             ? { increment: new Prisma.Decimal(quantity) }
             : { decrement: new Prisma.Decimal(quantity) },
       },
-      select: { quoteId: true },
+      select: {
+        quoteId: true,
+        billingMode: true,
+        quantity: true,
+        invoicedQty: true,
+        quote: { select: { number: true } },
+      },
     });
+    // El UPDATE devuelve la fila ya bloqueada: si otra transacción contó en paralelo, se detecta acá
+    const countError = invoicedQtyCountError({ ...toBillingState(updated), quoteNumber: updated.quote.number });
+    if (countError) throw new Error(countError);
     quoteIds.add(updated.quoteId);
   }
 

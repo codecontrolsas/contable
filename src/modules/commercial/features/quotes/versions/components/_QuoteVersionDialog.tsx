@@ -21,10 +21,11 @@ import {
 } from '@/shared/components/ui/dialog';
 import { createQuoteVersion } from '../actions.server';
 
-const amount = z.string().regex(/^(\d+(\.\d{1,3})?)?$/, 'Número inválido');
+const quantity = z.string().regex(/^(\d+(\.\d{1,3})?)?$/, 'Cantidad inválida');
+const price = z.string().regex(/^(\d+(\.\d{1,2})?)?$/, 'Precio inválido (hasta 2 decimales)');
 
 const versionFormSchema = z.object({
-  lines: z.array(z.object({ lineId: z.string(), addQuantity: amount, newUnitPrice: amount })),
+  lines: z.array(z.object({ lineId: z.string(), addQuantity: quantity, newUnitPrice: price })),
   reason: z.string().max(500).optional(),
 });
 type VersionFormInput = z.infer<typeof versionFormSchema>;

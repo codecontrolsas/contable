@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  invoicedQtyCountError,
   isQuoteFullyInvoiced,
   nextQuoteStatusAfterInvoicing,
   pendingToInvoice,
@@ -104,5 +105,24 @@ describe('quoteLineInvoiceError', () => {
   });
   it('allows exact pending', () => {
     expect(quoteLineInvoiceError({ quote, line: fixed(12, 8), requestedQty: 4 }, ctx)).toBeNull();
+  });
+});
+
+describe('invoicedQtyCountError', () => {
+  it('rejects fixed line counted above sold quantity', () => {
+    expect(invoicedQtyCountError({ ...fixed(12, 13), quoteNumber: 'PRE-0007' })).toBe(
+      'La cantidad supera lo pendiente del presupuesto PRE-0007',
+    );
+  });
+  it('allows fixed line exactly at sold quantity', () => {
+    expect(invoicedQtyCountError({ ...fixed(12, 12), quoteNumber: 'PRE-0007' })).toBeNull();
+  });
+  it('rejects negative invoiced quantity after a cancellation', () => {
+    expect(invoicedQtyCountError({ ...consumption(-1), quoteNumber: 'PRE-0007' })).toBe(
+      'Lo facturado del presupuesto PRE-0007 no puede quedar negativo',
+    );
+  });
+  it('allows any consumption count', () => {
+    expect(invoicedQtyCountError({ ...consumption(500), quoteNumber: 'PRE-0007' })).toBeNull();
   });
 });

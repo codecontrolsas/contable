@@ -1,7 +1,36 @@
 /**
  * Versiones de presupuestos aceptados: agregar cantidad y cambiar precio de líneas existentes.
  */
+import { z } from 'zod';
 import { calculateQuoteLineAmounts, type QuoteLineBillingModeValue } from './quote-calculations';
+
+const decimals = (places: number) => (value: number) =>
+  Math.abs(Math.round(value * 10 ** places) - value * 10 ** places) < 1e-6;
+
+/** Validación de la enmienda en el servidor (columnas DECIMAL(12,3) cantidad y DECIMAL(12,2) precio) */
+export const quoteVersionInputSchema = z.object({
+  changes: z
+    .array(
+      z.object({
+        lineId: z.string().min(1),
+        addQuantity: z
+          .number()
+          .finite()
+          .nonnegative('Los valores no pueden ser negativos')
+          .max(999_999_999, 'Cantidad demasiado grande')
+          .refine(decimals(3), 'La cantidad admite hasta 3 decimales'),
+        newUnitPrice: z
+          .number()
+          .finite()
+          .nonnegative('Los valores no pueden ser negativos')
+          .max(9_999_999_999, 'Precio demasiado grande')
+          .refine(decimals(2), 'El precio admite hasta 2 decimales')
+          .nullable(),
+      }),
+    )
+    .min(1),
+  reason: z.string().max(500, 'El motivo admite hasta 500 caracteres').optional(),
+});
 
 export type VersionLineChange = {
   lineId: string;

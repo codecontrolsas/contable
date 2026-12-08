@@ -67,3 +67,17 @@ export function quoteLineInvoiceError(
   }
   return null;
 }
+
+/**
+ * Control posterior al conteo (con la fila ya bloqueada por el UPDATE): detecta confirmaciones o
+ * anulaciones concurrentes que dejaron lo facturado por encima de lo vendido o en negativo.
+ */
+export function invoicedQtyCountError(line: QuoteLineBillingState & { quoteNumber: string }): string | null {
+  if (toThousandths(line.invoicedQty) < 0) {
+    return `Lo facturado del presupuesto ${line.quoteNumber} no puede quedar negativo`;
+  }
+  if (line.billingMode === 'FIXED' && toThousandths(line.invoicedQty) > toThousandths(line.quantity)) {
+    return `La cantidad supera lo pendiente del presupuesto ${line.quoteNumber}`;
+  }
+  return null;
+}
