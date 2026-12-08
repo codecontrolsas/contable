@@ -596,3 +596,38 @@ export async function getClientDeliveryNotes(clientId: string) {
 }
 
 export type ClientDeliveryNote = Awaited<ReturnType<typeof getClientDeliveryNotes>>[number];
+
+/**
+ * Presupuestos (cotizaciones) de un cliente, del más reciente al más viejo,
+ * con la cantidad de PDFs adjuntos y el último adjunto para abrirlo directo
+ */
+export async function getClientQuotes(clientId: string) {
+  await checkPermission('commercial.quotes', 'view', { redirect: true });
+  const companyId = await getActiveCompanyId();
+  if (!companyId) throw new Error('No hay empresa activa');
+
+  const quotes = await prisma.quote.findMany({
+    where: { companyId, contractorId: clientId },
+    select: {
+      id: true,
+      number: true,
+      issueDate: true,
+      expirationDate: true,
+      status: true,
+      currency: true,
+      total: true,
+      _count: { select: { attachments: true } },
+      attachments: { select: { id: true }, orderBy: { createdAt: 'desc' }, take: 1 },
+    },
+    orderBy: [{ issueDate: 'desc' }, { number: 'desc' }],
+  });
+
+  return quotes.map(({ _count, attachments, total, ...quote }) => ({
+    ...quote,
+    total: Number(total),
+    attachmentsCount: _count.attachments,
+    lastAttachmentId: attachments[0]?.id ?? null,
+  }));
+}
+
+export type ClientQuote = Awaited<ReturnType<typeof getClientQuotes>>[number];

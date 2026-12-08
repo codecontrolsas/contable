@@ -3,6 +3,11 @@ import { CreateQuote } from '@/modules/commercial/features/quotes/create';
 
 export const metadata: Metadata = { title: 'Nuevo Presupuesto' };
 
-export default function NewQuotePage() {
-  return <CreateQuote />;
+interface Props {
+  searchParams: Promise<{ customerId?: string }>;
+}
+
+export default async function NewQuotePage({ searchParams }: Props) {
+  const { customerId } = await searchParams;
+  return <CreateQuote customerId={customerId} />;
 }

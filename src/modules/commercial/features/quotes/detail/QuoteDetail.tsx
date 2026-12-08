@@ -7,34 +7,16 @@ import { Separator } from '@/shared/components/ui/separator';
 import { BackButton } from '@/shared/components/common/BackButton';
 import Link from 'next/link';
 import moment from 'moment';
-import { QUOTE_STATUS_LABELS } from '../shared/validators';
+import { QuoteStatusBadge } from '../shared/QuoteStatusBadge';
 import { _QuoteStatusActions } from './components/_QuoteStatusActions';
 import { _QuotePDFButton } from './components/_QuotePDFButton';
+import { _QuoteAttachments } from './components/_QuoteAttachments';
+import { getQuoteAttachments } from './attachment-actions.server';
 
 type Quote = Awaited<ReturnType<typeof getQuoteById>>;
 
 interface QuoteDetailProps {
   id: string;
-}
-
-function getStatusBadge(status: string) {
-  const label = QUOTE_STATUS_LABELS[status] ?? status;
-  switch (status) {
-    case 'DRAFT':
-      return <Badge variant="outline">{label}</Badge>;
-    case 'SENT':
-      return <Badge variant="default">{label}</Badge>;
-    case 'ACCEPTED':
-      return <Badge variant="success">{label}</Badge>;
-    case 'REJECTED':
-      return <Badge variant="destructive">{label}</Badge>;
-    case 'EXPIRED':
-      return <Badge variant="warning">{label}</Badge>;
-    case 'COMPLETED':
-      return <Badge className="bg-blue-600">{label}</Badge>;
-    default:
-      return <Badge variant="outline">{label}</Badge>;
-  }
 }
 
 function formatARS(value: number) {
@@ -48,7 +30,10 @@ function getProgressColor(current: number, total: number) {
 }
 
 export async function QuoteDetail({ id }: QuoteDetailProps) {
-  const quote: Quote = await getQuoteById(id);
+  const [quote, attachments]: [Quote, Awaited<ReturnType<typeof getQuoteAttachments>>] = await Promise.all([
+    getQuoteById(id),
+    getQuoteAttachments(id),
+  ]);
   const showProgress = quote.status === 'ACCEPTED' || quote.status === 'COMPLETED';
 
   return (
@@ -63,7 +48,7 @@ export async function QuoteDetail({ id }: QuoteDetailProps) {
                 <h2 className="text-2xl font-bold tracking-tight">
                   Presupuesto {quote.number}
                 </h2>
-                {getStatusBadge(quote.status)}
+                <QuoteStatusBadge status={quote.status} />
               </div>
               <p className="text-muted-foreground">
                 Emisión: {moment(quote.issueDate).format('DD/MM/YYYY')}
@@ -285,6 +270,9 @@ export async function QuoteDetail({ id }: QuoteDetailProps) {
             </div>
           </div>
         </Card>
+
+        {/* Documentos adjuntos */}
+        <_QuoteAttachments quoteId={quote.id} attachments={attachments} />
 
         {/* Conditions */}
         {quote.conditions && (
