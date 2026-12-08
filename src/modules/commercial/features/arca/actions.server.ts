@@ -15,7 +15,7 @@ import {
 } from './services/utils';
 import { revalidatePath } from 'next/cache';
 import moment from 'moment';
-import { isCreditNote } from '@/modules/commercial/shared/voucher-utils';
+import { buildAssociatedVouchers } from './services/associated-vouchers';
 
 // ============================================
 // SOLICITAR CAE
@@ -30,7 +30,7 @@ interface RequestCAEResult {
 }
 
 export async function requestCAE(invoiceId: string): Promise<RequestCAEResult> {
-  await checkPermission('commercial.sales-invoices', 'update', { redirect: true });
+  await checkPermission('commercial.invoices', 'update', { redirect: true });
 
   const companyId = await getActiveCompanyId();
   if (!companyId) throw new Error('No hay empresa activa');
@@ -89,7 +89,10 @@ export async function requestCAE(invoiceId: string): Promise<RequestCAEResult> {
     if (!invoice) throw new Error('Factura no encontrada');
     if (invoice.cae) throw new Error('La factura ya tiene CAE asignado');
     if (!invoice.pointOfSale.afipEnabled) throw new Error('El punto de venta no tiene AFIP habilitado');
-    if (invoice.status !== 'CONFIRMED') throw new Error('La factura debe estar confirmada para solicitar CAE');
+    // Un comprobante ya cobrado (o una ND/NC generada por un recibo) también puede necesitar CAE
+    if (!['CONFIRMED', 'PARTIAL_PAID', 'PAID'].includes(invoice.status)) {
+      throw new Error('La factura debe estar confirmada para solicitar CAE');
+    }
 
     // Determinar ambiente
     const credential = await prisma.arcaCredential.findFirst({
@@ -164,16 +167,7 @@ export async function requestCAE(invoiceId: string): Promise<RequestCAEResult> {
     const concepto = 1;
 
     // Comprobantes asociados (para NC/ND)
-    const isNC = isCreditNote(invoice.voucherType);
-    const cbtesAsoc = isNC && invoice.originalInvoice
-      ? [{
-          tipo: VOUCHER_TYPE_MAP[invoice.originalInvoice.voucherType] ?? cbteTipo,
-          ptoVta: invoice.originalInvoice.pointOfSale.number,
-          nro: invoice.originalInvoice.number,
-          cuit,
-          cbteFch: formatAfipDate(invoice.originalInvoice.issueDate),
-        }]
-      : undefined;
+    const cbtesAsoc = buildAssociatedVouchers(invoice, cuit);
 
     // Solicitar CAE
     const result = await feCAESolicitar(
@@ -294,7 +288,7 @@ export async function getLastAuthorizedNumber(
   ptoVta: number,
   voucherType: string
 ): Promise<number> {
-  await checkPermission('commercial.sales-invoices', 'view', { redirect: true });
+  await checkPermission('commercial.invoices', 'view', { redirect: true });
 
   const companyId = await getActiveCompanyId();
   if (!companyId) throw new Error('No hay empresa activa');
@@ -334,7 +328,7 @@ export async function getLastAuthorizedNumber(
 // ============================================
 
 export async function getArcaRequests(page: number = 1, pageSize: number = 50) {
-  await checkPermission('commercial.sales-invoices', 'view', { redirect: true });
+  await checkPermission('commercial.invoices', 'view', { redirect: true });
 
   const companyId = await getActiveCompanyId();
   if (!companyId) throw new Error('No hay empresa activa');

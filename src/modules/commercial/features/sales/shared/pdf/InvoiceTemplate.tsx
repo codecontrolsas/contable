@@ -263,6 +263,10 @@ export function InvoiceTemplate({ data }: InvoiceTemplateProps) {
             <Text>${totals.total.toLocaleString('es-AR', { minimumFractionDigits: 2 })}</Text>
           </View>
 
+          {totals.foreignReference && (
+            <Text style={{ fontSize: 8, textAlign: 'right', marginTop: 3 }}>{totals.foreignReference}</Text>
+          )}
+
           {/* Régimen de Transparencia Fiscal al Consumidor (Ley 27.743) */}
           {isTypeB && (
             <View style={styles.taxTransparency}>

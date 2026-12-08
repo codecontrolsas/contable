@@ -6,6 +6,8 @@ import { logger } from '@/shared/lib/logger';
 import { getActiveCompanyId } from '@/shared/lib/company';
 import { checkPermission } from '@/shared/lib/permissions';
 import { createInvoiceSchema } from '../shared/validators';
+import { computeInvoiceAmounts } from '../shared/invoice-calculations';
+import { generatedDocumentCancelBlocker } from '@/modules/commercial/shared/exchange-difference';
 import { revalidatePath } from 'next/cache';
 import { Prisma } from '@/generated/prisma/client';
 import type { DataTableSearchParams } from '@/shared/components/common/DataTable';
@@ -241,6 +243,7 @@ export async function getInvoiceById(id: string) {
             afipEnabled: true,
           },
         },
+        generatedByReceipt: { select: { id: true, fullNumber: true } },
         lines: {
           include: {
             product: {
@@ -345,6 +348,8 @@ export async function getInvoiceById(id: string) {
       globalDiscountAmount: invoice.globalDiscountAmount ? Number(invoice.globalDiscountAmount) : null,
       totalBeforeDiscount: Number(invoice.totalBeforeDiscount),
       discountTotal: Number(invoice.discountTotal),
+      exchangeRate: invoice.exchangeRate != null ? Number(invoice.exchangeRate) : null,
+      foreignTotal: invoice.foreignTotal != null ? Number(invoice.foreignTotal) : null,
       lines: invoice.lines.map((line) => ({
         ...line,
         quantity: Number(line.quantity),
@@ -427,133 +432,6 @@ export async function getNextInvoiceNumber(
     });
     throw new Error('Error al obtener el próximo número');
   }
-}
-
-// Calcular totales de una línea
-function calculateLineAmounts(
-  quantity: number,
-  unitPrice: number,
-  vatRate: number,
-  discountPercent: number | null,
-  discountAmount: number | null,
-  // Factura B (Régimen de Transparencia Fiscal - Ley 27.743): el precio ingresado
-  // ya incluye el IVA. El total del ítem = precio, y el IVA "contenido" se extrae
-  // del total (total - total/(1+alícuota)).
-  vatIncluded = false,
-): {
-  baseAmount: number;
-  discountValue: number;
-  subtotal: number;
-  vatAmount: number;
-  total: number;
-} {
-  const baseAmount = quantity * unitPrice;
-
-  let discountValue = 0;
-  if (discountPercent != null && discountPercent > 0) {
-    discountValue = baseAmount * (discountPercent / 100);
-  } else if (discountAmount != null && discountAmount > 0) {
-    discountValue = Math.min(discountAmount, baseAmount);
-  }
-
-  if (vatIncluded) {
-    const total = Math.round((baseAmount - discountValue) * 100) / 100;
-    const subtotal = Math.round((total / (1 + vatRate / 100)) * 100) / 100;
-    const vatAmount = Math.round((total - subtotal) * 100) / 100;
-    return {
-      baseAmount: Math.round(baseAmount * 100) / 100,
-      discountValue: Math.round(discountValue * 100) / 100,
-      subtotal,
-      vatAmount,
-      total,
-    };
-  }
-
-  const subtotal = baseAmount - discountValue;
-  const vatAmount = subtotal * (vatRate / 100);
-  const total = subtotal + vatAmount;
-
-  return {
-    baseAmount: Math.round(baseAmount * 100) / 100,
-    discountValue: Math.round(discountValue * 100) / 100,
-    subtotal: Math.round(subtotal * 100) / 100,
-    vatAmount: Math.round(vatAmount * 100) / 100,
-    total: Math.round(total * 100) / 100,
-  };
-}
-
-function calculateGlobalDiscount(
-  sumLineSubtotals: number,
-  globalDiscountPercent: number | null,
-  globalDiscountAmount: number | null,
-): number {
-  if (globalDiscountPercent != null && globalDiscountPercent > 0) {
-    return Math.round(sumLineSubtotals * (globalDiscountPercent / 100) * 100) / 100;
-  }
-  if (globalDiscountAmount != null && globalDiscountAmount > 0) {
-    return Math.round(Math.min(globalDiscountAmount, sumLineSubtotals) * 100) / 100;
-  }
-  return 0;
-}
-
-function calculateInvoiceTotalsWithGlobalDiscount(
-  linesData: Array<{ subtotal: number; vatRate: number; total: number }>,
-  globalDiscount: number,
-  // Factura B: los importes de línea vienen con IVA incluido (total = gross);
-  // el descuento global se aplica sobre el gross y el neto/IVA se re-extrae.
-  vatIncluded = false,
-): { invoiceSubtotal: number; invoiceVatAmount: number } {
-  if (vatIncluded) {
-    const sumLineGross = linesData.reduce((acc, l) => acc + l.total, 0);
-
-    if (globalDiscount <= 0 || sumLineGross <= 0) {
-      return {
-        invoiceSubtotal: Math.round(linesData.reduce((acc, l) => acc + l.subtotal, 0) * 100) / 100,
-        invoiceVatAmount:
-          Math.round(linesData.reduce((acc, l) => acc + (l.total - l.subtotal), 0) * 100) / 100,
-      };
-    }
-
-    let invoiceSubtotal = 0;
-    let invoiceVatAmount = 0;
-    for (const line of linesData) {
-      const weight = line.total / sumLineGross;
-      const grossAfterDiscount = line.total - globalDiscount * weight;
-      const net = grossAfterDiscount / (1 + line.vatRate / 100);
-      invoiceSubtotal += net;
-      invoiceVatAmount += grossAfterDiscount - net;
-    }
-
-    return {
-      invoiceSubtotal: Math.round(invoiceSubtotal * 100) / 100,
-      invoiceVatAmount: Math.round(invoiceVatAmount * 100) / 100,
-    };
-  }
-
-  const sumLineSubtotals = linesData.reduce((acc, l) => acc + l.subtotal, 0);
-
-  if (globalDiscount <= 0 || sumLineSubtotals <= 0) {
-    return {
-      invoiceSubtotal: sumLineSubtotals,
-      invoiceVatAmount: linesData.reduce(
-        (acc, l) => acc + l.subtotal * (l.vatRate / 100),
-        0,
-      ),
-    };
-  }
-
-  let invoiceVatAmount = 0;
-  for (const line of linesData) {
-    const weight = line.subtotal / sumLineSubtotals;
-    const lineGlobalDiscount = globalDiscount * weight;
-    const discountedBase = line.subtotal - lineGlobalDiscount;
-    invoiceVatAmount += discountedBase * (line.vatRate / 100);
-  }
-
-  return {
-    invoiceSubtotal: Math.round((sumLineSubtotals - globalDiscount) * 100) / 100,
-    invoiceVatAmount: Math.round(invoiceVatAmount * 100) / 100,
-  };
 }
 
 // Obtener facturas de un cliente para select de factura original (NC/ND)
@@ -671,61 +549,42 @@ export async function createInvoice(data: unknown) {
     // Generar número completo (formato: 0001-00000001)
     const fullNumber = `${pointOfSale.number.toString().padStart(4, '0')}-${nextNumber.toString().padStart(8, '0')}`;
 
-    // Calcular totales
-    // Factura B: el precio ingresado incluye IVA (Régimen de Transparencia Fiscal - Ley 27.743)
-    const vatIncluded = validatedData.voucherType.includes('_B');
-    let totalLineDiscounts = 0;
+    // Calcular totales (Factura B: precios con IVA incluido; USD: se convierten a pesos al TC de emisión)
+    const amounts = computeInvoiceAmounts({
+      voucherType: validatedData.voucherType,
+      currency: validatedData.currency,
+      exchangeRate: validatedData.exchangeRate,
+      globalDiscountPercent: validatedData.globalDiscountPercent,
+      globalDiscountAmount: validatedData.globalDiscountAmount,
+      lines: validatedData.lines,
+    });
 
-    const linesData = validatedData.lines.map((line) => {
-      const amounts = calculateLineAmounts(
-        line.quantity,
-        line.unitPrice,
-        line.vatRate,
-        line.discountPercent,
-        line.discountAmount,
-        vatIncluded,
-      );
-
-      totalLineDiscounts += amounts.discountValue;
-
+    const linesData = validatedData.lines.map((line, i) => {
+      const lineAmounts = amounts.lines[i];
       return {
         productId: line.productId,
         description: line.description,
         quantity: new Prisma.Decimal(line.quantity),
-        unitPrice: new Prisma.Decimal(line.unitPrice),
+        unitPrice: new Prisma.Decimal(lineAmounts.unitPrice),
         vatRate: new Prisma.Decimal(line.vatRate),
-        vatAmount: new Prisma.Decimal(amounts.vatAmount),
-        subtotal: new Prisma.Decimal(amounts.subtotal),
-        total: new Prisma.Decimal(amounts.total),
+        vatAmount: new Prisma.Decimal(lineAmounts.vatAmount),
+        subtotal: new Prisma.Decimal(lineAmounts.subtotal),
+        total: new Prisma.Decimal(lineAmounts.total),
         discountPercent: line.discountPercent != null ? new Prisma.Decimal(line.discountPercent) : null,
-        discountAmount: line.discountAmount != null ? new Prisma.Decimal(line.discountAmount) : null,
+        discountAmount: lineAmounts.discountAmount != null ? new Prisma.Decimal(lineAmounts.discountAmount) : null,
       };
     });
 
-    const sumLineSubtotals = linesData.reduce((acc, l) => acc + Number(l.subtotal), 0);
-    const sumLineGross = linesData.reduce((acc, l) => acc + Number(l.total), 0);
-    // El descuento global se aplica sobre el neto (A/C) o sobre el gross (B)
-    const discountBase = vatIncluded ? sumLineGross : sumLineSubtotals;
-
-    const globalDiscount = calculateGlobalDiscount(
-      discountBase,
-      validatedData.globalDiscountPercent,
-      validatedData.globalDiscountAmount,
-    );
-
-    const { invoiceSubtotal, invoiceVatAmount } = calculateInvoiceTotalsWithGlobalDiscount(
-      validatedData.lines.map((line, i) => ({
-        subtotal: Number(linesData[i].subtotal),
-        vatRate: line.vatRate,
-        total: Number(linesData[i].total),
-      })),
-      globalDiscount,
-      vatIncluded,
-    );
-
-    const invoiceTotal = invoiceSubtotal + invoiceVatAmount;
-    const totalBeforeDiscount = discountBase;
-    const discountTotal = totalLineDiscounts + globalDiscount;
+    const invoiceSubtotal = amounts.subtotal;
+    const invoiceVatAmount = amounts.vatAmount;
+    const invoiceTotal = amounts.total;
+    const totalBeforeDiscount = amounts.totalBeforeDiscount;
+    const discountTotal = amounts.discountTotal;
+    const currencyData = {
+      currency: amounts.currency,
+      exchangeRate: amounts.exchangeRate != null ? new Prisma.Decimal(amounts.exchangeRate) : null,
+      foreignTotal: amounts.foreignTotal != null ? new Prisma.Decimal(amounts.foreignTotal) : null,
+    };
 
     // Crear factura en transacción
     const invoice = await prisma.$transaction(async (tx) => {
@@ -748,7 +607,8 @@ export async function createInvoice(data: unknown) {
           otherTaxes: new Prisma.Decimal(0),
           total: new Prisma.Decimal(invoiceTotal),
           globalDiscountPercent: validatedData.globalDiscountPercent != null ? new Prisma.Decimal(validatedData.globalDiscountPercent) : null,
-          globalDiscountAmount: validatedData.globalDiscountAmount != null ? new Prisma.Decimal(validatedData.globalDiscountAmount) : null,
+          globalDiscountAmount: amounts.globalDiscountAmount != null ? new Prisma.Decimal(amounts.globalDiscountAmount) : null,
+          ...currencyData,
           totalBeforeDiscount: new Prisma.Decimal(totalBeforeDiscount),
           discountTotal: new Prisma.Decimal(discountTotal),
           notes: validatedData.notes,
@@ -1099,60 +959,42 @@ export async function updateInvoice(id: string, data: unknown) {
       throw new Error('Factura no encontrada o no está en borrador');
     }
 
-    // Calcular totales
-    // Factura B: el precio ingresado incluye IVA (Régimen de Transparencia Fiscal - Ley 27.743)
-    const vatIncluded = validatedData.voucherType.includes('_B');
-    let totalLineDiscounts = 0;
+    // Calcular totales (Factura B: precios con IVA incluido; USD: se convierten a pesos al TC de emisión)
+    const amounts = computeInvoiceAmounts({
+      voucherType: validatedData.voucherType,
+      currency: validatedData.currency,
+      exchangeRate: validatedData.exchangeRate,
+      globalDiscountPercent: validatedData.globalDiscountPercent,
+      globalDiscountAmount: validatedData.globalDiscountAmount,
+      lines: validatedData.lines,
+    });
 
-    const linesData = validatedData.lines.map((line) => {
-      const amounts = calculateLineAmounts(
-        line.quantity,
-        line.unitPrice,
-        line.vatRate,
-        line.discountPercent,
-        line.discountAmount,
-        vatIncluded,
-      );
-      totalLineDiscounts += amounts.discountValue;
-
+    const linesData = validatedData.lines.map((line, i) => {
+      const lineAmounts = amounts.lines[i];
       return {
         productId: line.productId,
         description: line.description,
         quantity: new Prisma.Decimal(line.quantity),
-        unitPrice: new Prisma.Decimal(line.unitPrice),
+        unitPrice: new Prisma.Decimal(lineAmounts.unitPrice),
         vatRate: new Prisma.Decimal(line.vatRate),
-        vatAmount: new Prisma.Decimal(amounts.vatAmount),
-        subtotal: new Prisma.Decimal(amounts.subtotal),
-        total: new Prisma.Decimal(amounts.total),
+        vatAmount: new Prisma.Decimal(lineAmounts.vatAmount),
+        subtotal: new Prisma.Decimal(lineAmounts.subtotal),
+        total: new Prisma.Decimal(lineAmounts.total),
         discountPercent: line.discountPercent != null ? new Prisma.Decimal(line.discountPercent) : null,
-        discountAmount: line.discountAmount != null ? new Prisma.Decimal(line.discountAmount) : null,
+        discountAmount: lineAmounts.discountAmount != null ? new Prisma.Decimal(lineAmounts.discountAmount) : null,
       };
     });
 
-    const sumLineSubtotals = linesData.reduce((acc, l) => acc + Number(l.subtotal), 0);
-    const sumLineGross = linesData.reduce((acc, l) => acc + Number(l.total), 0);
-    // El descuento global se aplica sobre el neto (A/C) o sobre el gross (B)
-    const discountBase = vatIncluded ? sumLineGross : sumLineSubtotals;
-
-    const globalDiscount = calculateGlobalDiscount(
-      discountBase,
-      validatedData.globalDiscountPercent,
-      validatedData.globalDiscountAmount,
-    );
-
-    const { invoiceSubtotal, invoiceVatAmount } = calculateInvoiceTotalsWithGlobalDiscount(
-      validatedData.lines.map((line, i) => ({
-        subtotal: Number(linesData[i].subtotal),
-        vatRate: line.vatRate,
-        total: Number(linesData[i].total),
-      })),
-      globalDiscount,
-      vatIncluded,
-    );
-
-    const invoiceTotal = invoiceSubtotal + invoiceVatAmount;
-    const totalBeforeDiscount = discountBase;
-    const discountTotal = totalLineDiscounts + globalDiscount;
+    const invoiceSubtotal = amounts.subtotal;
+    const invoiceVatAmount = amounts.vatAmount;
+    const invoiceTotal = amounts.total;
+    const totalBeforeDiscount = amounts.totalBeforeDiscount;
+    const discountTotal = amounts.discountTotal;
+    const currencyData = {
+      currency: amounts.currency,
+      exchangeRate: amounts.exchangeRate != null ? new Prisma.Decimal(amounts.exchangeRate) : null,
+      foreignTotal: amounts.foreignTotal != null ? new Prisma.Decimal(amounts.foreignTotal) : null,
+    };
 
     const result = await prisma.$transaction(async (tx) => {
       await tx.salesInvoiceLine.deleteMany({ where: { invoiceId: id } });
@@ -1171,7 +1013,8 @@ export async function updateInvoice(id: string, data: unknown) {
           vatAmount: new Prisma.Decimal(invoiceVatAmount),
           total: new Prisma.Decimal(invoiceTotal),
           globalDiscountPercent: validatedData.globalDiscountPercent != null ? new Prisma.Decimal(validatedData.globalDiscountPercent) : null,
-          globalDiscountAmount: validatedData.globalDiscountAmount != null ? new Prisma.Decimal(validatedData.globalDiscountAmount) : null,
+          globalDiscountAmount: amounts.globalDiscountAmount != null ? new Prisma.Decimal(amounts.globalDiscountAmount) : null,
+          ...currencyData,
           totalBeforeDiscount: new Prisma.Decimal(totalBeforeDiscount),
           discountTotal: new Prisma.Decimal(discountTotal),
           notes: validatedData.notes,
@@ -1210,6 +1053,7 @@ export async function cancelInvoice(id: string) {
     const invoice = await prisma.salesInvoice.findFirst({
       where: { id, companyId, status: { not: 'CANCELLED' } },
       include: {
+        generatedByReceipt: { select: { fullNumber: true } },
         lines: {
           include: {
             product: {
@@ -1223,6 +1067,10 @@ export async function cancelInvoice(id: string) {
     if (!invoice) {
       throw new Error('Factura no encontrada o ya está anulada');
     }
+
+    // ND/NC por diferencia de cambio: se anula con su recibo (que también revierte la imputación)
+    const generatedBlocker = generatedDocumentCancelBlocker(invoice.generatedByReceipt);
+    if (generatedBlocker) throw new Error(generatedBlocker);
 
     const wasConfirmed = invoice.status !== 'DRAFT';
 

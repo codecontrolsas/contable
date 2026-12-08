@@ -380,6 +380,35 @@ export function _TreasuryGuide() {
           </p>
 
           <p className="mt-3">
+            <strong>Cobrar una factura en dólares:</strong>
+          </p>
+          <p className="text-sm text-muted-foreground">
+            Una factura emitida en dólares se cobra al tipo de cambio del día del
+            pago. Al agregarla al recibo indicá los <strong>USD a cancelar</strong>{' '}
+            (por defecto, todo lo pendiente) y el <strong>TC de cobro</strong> (se
+            completa con el dólar vendedor del día del recibo). El sistema calcula
+            los pesos a cobrar y la diferencia con el tipo de cambio de la factura:
+          </p>
+          <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
+            <li>
+              Si el dólar <strong>subió</strong>, el cliente paga más y al confirmar
+              se genera una <strong>Nota de Débito</strong> por la diferencia, que
+              queda cobrada en el mismo recibo.
+            </li>
+            <li>
+              Si el dólar <strong>bajó</strong>, el cliente paga menos y al confirmar
+              se genera una <strong>Nota de Crédito</strong> que cancela el resto de
+              la factura.
+            </li>
+            <li>
+              La nota es de la misma letra y punto de venta que la factura, separa
+              el IVA por alícuota, se genera <strong>sin CAE</strong> y aparece en
+              el detalle del recibo en &quot;Comprobantes generados&quot;. Si la
+              factura todavía no tiene CAE, autorizala en ARCA antes que la nota.
+            </li>
+          </ul>
+
+          <p className="mt-3">
             <strong>Corregir un recibo confirmado (anular y rehacer):</strong>
           </p>
           <p className="text-sm text-muted-foreground">
@@ -405,6 +434,11 @@ export function _TreasuryGuide() {
                 <li>
                   El asiento contable se anula con un contraasiento fechado el día
                   de la anulación
+                </li>
+                <li>
+                  Las notas por diferencia de cambio que generó se anulan, salvo
+                  que ya tengan CAE: en ese caso no se puede anular el recibo y
+                  hay que compensar la nota con otro comprobante
                 </li>
               </ul>
             </li>

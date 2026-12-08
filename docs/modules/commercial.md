@@ -155,6 +155,10 @@ SalesInvoice (FC)
 ├── pointOfSaleId           # Punto de Venta AFIP
 ├── customerId
 ├── originalInvoiceId?      # Para NC/ND: factura original
+├── currency                # Moneda de referencia (ARS por defecto; USD = cotizada en dólares)
+├── exchangeRate?           # TC de emisión (USD)
+├── foreignTotal?           # Total en la moneda de referencia
+├── generatedByReceiptId?   # ND/NC por diferencia de cambio: recibo que la generó
 │
 ├── ReceiptItem[]           # Pagos recibidos
 │   ├── amount
@@ -207,7 +211,12 @@ Receipt (Recibo)
 │
 ├── ReceiptItem[]               # Facturas que se pagan
 │   ├── invoiceId (SalesInvoice)
-│   └── amount
+│   ├── amount                  # Pesos imputados a la factura
+│   ├── exchangeRate?           # TC de cobro (facturas en USD)
+│   ├── foreignAmount?          # USD cancelados
+│   └── exchangeDifference?     # Pesos, con signo (+ ND / − NC)
+│
+├── generatedDocuments[]        # ND/NC por diferencia de cambio (SalesInvoice.generatedByReceiptId)
 │
 ├── ReceiptPayment[]            # Medios de pago
 │   ├── paymentMethod: CASH / TRANSFER / CHECK / CARD
@@ -459,6 +468,38 @@ PENDING ──→ PAID / PARTIAL_PAID (via OP) ──→ CANCELLED
        └── NC.status → PARTIAL_PAID / PAID
 ```
 
+### Facturación en Dólares y Diferencia de Cambio
+
+La factura se emite **en pesos** (a ARCA siempre `PES`, cotización 1) con una moneda de referencia.
+
+```
+1. Factura con currency = USD
+   ├── Precios cargados en USD (misma semántica de letra: A/C neto, B IVA incluido)
+   ├── Precio en pesos = round(USD × TC emisión, 2)   ← computeInvoiceAmounts (invoice-calculations.ts)
+   └── foreignTotal = round(total / TC emisión, 2)
+   ↓
+2. Recibo: por cada factura USD → USD a cancelar + TC de cobro
+   ├── valorEmisión = USD × TC emisión (saldo exacto en pesos si se cancela todo)
+   ├── cobrado = valorEmisión × TC cobro / TC emisión
+   ├── diferencia = cobrado − valorEmisión
+   ├── amount (imputado) = valorEmisión si diferencia ≥ 0; cobrado si < 0
+   └── Recibo.totalAmount = Σ amount + Σ diferencias positivas = pagos + retenciones (validado en servidor)
+   ↓
+3. Confirmar recibo (misma transacción)
+   ├── diferencia > 0 → ND (misma letra/PV, una línea por alícuota, CONFIRMED + asiento, sin CAE)
+   │                    + ReceiptItem del recibo por el total de la ND → ND PAID
+   └── diferencia < 0 → NC + SalesCreditNoteApplication contra la factura → NC PAID, factura PAID
+```
+
+- Cálculos puros con tests: `commercial/shared/exchange-difference.ts`, `treasury/shared/receipt-totals.ts`.
+- Generación: `commercial/shared/exchange-difference-document.ts` (server-only, recibe `tx`).
+- Producto de la línea: servicio `DIF-CAMBIO` "Diferencia de cambio", creado por empresa si no existe.
+- TC sugerido: `getUsdSellRate(fecha)` lee `ExchangeRate` (USD, sellRate, la fecha o la anterior).
+- `requestCAE` acepta comprobantes CONFIRMED / PARTIAL_PAID / PAID e informa `CbtesAsoc` para ND y NC.
+  Hoy no hay botón que lo llame: la ND/NC se genera sin CAE y el recibo avisa si la factura tampoco tiene.
+- Fuera de alcance: facturar en DOL a ARCA, cuenta contable propia para diferencias de cambio
+  (usa Ventas), otras monedas, compras.
+
 ### Facturación Parcial de OC
 
 ```
@@ -529,6 +570,8 @@ OC con 3 líneas:
 | BankMovement (DEPOSIT) | Si pago por transferencia | Crea movimiento, incrementa balance bancario |
 | Check (THIRD_PARTY) | Si pago con cheque | Crea cheque en estado PORTFOLIO |
 | Asiento Contable | Siempre | Dr: Caja/Banco + Ret. Sufridas → Cr: Ctas por Cobrar |
+| ND por diferencia de cambio | Ítem USD con diferencia > 0 | Crea ND CONFIRMED con asiento, la cobra en el mismo recibo (ReceiptItem), ND → PAID |
+| NC por diferencia de cambio | Ítem USD con diferencia < 0 | Crea NC CONFIRMED con asiento, la imputa a la factura (SalesCreditNoteApplication), NC → PAID |
 
 ### Anular Recibo de Cobro
 
@@ -543,6 +586,7 @@ Es la vía para corregir un recibo confirmado (no hay edición): anular y cargar
 | Check.status | Cheques en PORTFOLIO | Pasan a VOIDED. Si alguno está depositado/endosado/etc. → error, se revierte primero desde Cheques |
 | Asiento Contable | Si tiene `journalEntryId` | DRAFT → se elimina. POSTED → contraasiento fechado hoy (`reverseJournalEntryForDocument`), original queda REVERSED |
 | SalesInvoice.status | Por cada factura del recibo | Recalcula con recibos CONFIRMED + NC aplicadas: PAID / PARTIAL_PAID / CONFIRMED |
+| ND/NC por diferencia de cambio | Si el recibo las generó | Con CAE → error, no se anula. Sin CAE → se quita la aplicación de la NC, contraasiento y pasan a CANCELLED |
 
 Los cálculos de "cobrado" por factura excluyen recibos `CANCELLED` (pendientes de cobro, cashflow,
 dashboard, detalle y PDF de facturas, PDF de recibo). Al confirmar un recibo, el estado de la factura

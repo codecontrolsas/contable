@@ -18,7 +18,7 @@ import {
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Plus, Trash2, AlertCircle, ArrowDownToLine } from 'lucide-react';
 import { toast } from 'sonner';
-import { createReceiptSchema, type CreateReceiptFormData, PAYMENT_METHOD_LABELS, WITHHOLDING_TAX_TYPE_LABELS } from '../../../../shared/validators';
+import { createReceiptSchema, type CreateReceiptFormData, type CreateReceiptFormInput, PAYMENT_METHOD_LABELS, WITHHOLDING_TAX_TYPE_LABELS } from '../../../../shared/validators';
 import { createReceipt, getPendingInvoices, getAvailableCashRegisters, getAvailableBankAccounts } from '../../actions.server';
 import { getContractorsForSelect } from '@/modules/company/features/contractors/list/actions.server';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -26,6 +26,8 @@ import { Skeleton } from '@/shared/components/ui/skeleton';
 import { Badge } from '@/shared/components/ui/badge';
 import { Alert, AlertDescription } from '@/shared/components/ui/alert';
 import { DateInput } from '@/shared/components/common/_DateInput';
+import { receiptTotal } from '../../../../shared/receipt-totals';
+import { _ForeignItemFields } from './_ForeignItemFields';
 
 interface CreateReceiptModalProps {
   onSuccess: () => void;
@@ -36,7 +38,7 @@ export function CreateReceiptModal({ onSuccess }: CreateReceiptModalProps) {
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const queryClient = useQueryClient();
 
-  const form = useForm<CreateReceiptFormData>({
+  const form = useForm<CreateReceiptFormInput, unknown, CreateReceiptFormData>({
     resolver: zodResolver(createReceiptSchema),
     defaultValues: {
       customerId: '',
@@ -110,9 +112,12 @@ export function CreateReceiptModal({ onSuccess }: CreateReceiptModalProps) {
       return;
     }
 
+    // Factura con referencia en dólares: se cancela en USD al TC de cobro (ver _ForeignItemFields)
+    const isForeign = invoice.currency !== 'ARS' && invoice.pendingForeign != null;
     appendItem({
       invoiceId,
       amount: invoice.pendingAmount.toString(),
+      ...(isForeign && { foreignAmount: String(invoice.pendingForeign), paymentRate: '', exchangeDifference: '0' }),
     });
   };
 
@@ -146,9 +151,10 @@ export function CreateReceiptModal({ onSuccess }: CreateReceiptModalProps) {
   const calculateTotals = () => {
     const items = form.watch('items');
     const payments = form.watch('payments');
-    const withholdings = form.watch('withholdings');
+    const withholdings = form.watch('withholdings') ?? [];
 
-    const totalItems = items.reduce((sum, item) => sum + Math.round(parseFloat(item.amount || '0') * 100), 0) / 100;
+    // Incluye las diferencias de cambio a favor de la empresa (se cancelan con una ND)
+    const totalItems = receiptTotal(items);
     const totalPayments = payments.reduce((sum, payment) => sum + Math.round(parseFloat(payment.amount || '0') * 100), 0) / 100;
     const totalWithholdings = withholdings.reduce((sum, w) => sum + Math.round(parseFloat(w.amount || '0') * 100), 0) / 100;
 
@@ -160,9 +166,9 @@ export function CreateReceiptModal({ onSuccess }: CreateReceiptModalProps) {
   const getRemainingForPayment = (currentIndex: number) => {
     const items = form.watch('items');
     const payments = form.watch('payments');
-    const withholdings = form.watch('withholdings');
+    const withholdings = form.watch('withholdings') ?? [];
 
-    const totalItemsCents = items.reduce((sum, item) => sum + Math.round(parseFloat(item.amount || '0') * 100), 0);
+    const totalItemsCents = Math.round(receiptTotal(items) * 100);
     const totalWithholdingsCents = withholdings.reduce((sum, w) => sum + Math.round(parseFloat(w.amount || '0') * 100), 0);
     const otherPaymentsCents = payments.reduce((sum, payment, idx) => {
       if (idx === currentIndex) return sum;
@@ -309,6 +315,7 @@ export function CreateReceiptModal({ onSuccess }: CreateReceiptModalProps) {
                         {pendingInvoices.map((invoice) => (
                           <SelectItem key={invoice.id} value={invoice.id}>
                             {invoice.fullNumber} - Pendiente: ${invoice.pendingAmount.toFixed(2)}
+                            {invoice.currency !== 'ARS' && invoice.pendingForeign != null && ` (${invoice.currency} ${invoice.pendingForeign.toFixed(2)})`}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -326,35 +333,39 @@ export function CreateReceiptModal({ onSuccess }: CreateReceiptModalProps) {
                           Pendiente: ${invoice?.pendingAmount.toFixed(2)}
                         </div>
                       </div>
-                      <FormField
-                        control={form.control}
-                        name={`items.${index}.amount`}
-                        render={({ field }) => (
-                          <FormItem className="w-64">
-                            <FormLabel className="text-xs">Monto</FormLabel>
-                            <div className="flex gap-1">
-                              <FormControl>
-                                <Input type="number" step="0.01" placeholder="0.00" {...field} />
-                              </FormControl>
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                className="px-2 text-xs"
-                                onClick={() => {
-                                  if (invoice) {
-                                    form.setValue(`items.${index}.amount`, invoice.pendingAmount.toFixed(2));
-                                  }
-                                }}
-                                title="Usar monto pendiente completo"
-                              >
-                                Total
-                              </Button>
-                            </div>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
+                      {invoice && invoice.currency !== 'ARS' && invoice.pendingForeign != null ? (
+                        <_ForeignItemFields form={form} index={index} invoice={invoice} />
+                      ) : (
+                        <FormField
+                          control={form.control}
+                          name={`items.${index}.amount`}
+                          render={({ field }) => (
+                            <FormItem className="w-64">
+                              <FormLabel className="text-xs">Monto</FormLabel>
+                              <div className="flex gap-1">
+                                <FormControl>
+                                  <Input type="number" step="0.01" placeholder="0.00" {...field} />
+                                </FormControl>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="px-2 text-xs"
+                                  onClick={() => {
+                                    if (invoice) {
+                                      form.setValue(`items.${index}.amount`, invoice.pendingAmount.toFixed(2));
+                                    }
+                                  }}
+                                  title="Usar monto pendiente completo"
+                                >
+                                  Total
+                                </Button>
+                              </div>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      )}
                       <Button
                         type="button"
                         variant="ghost"
@@ -781,7 +792,7 @@ export function CreateReceiptModal({ onSuccess }: CreateReceiptModalProps) {
               <CardContent>
                 <div className="space-y-2">
                   <div className="flex justify-between">
-                    <span>Total Facturas:</span>
+                    <span>Total a cobrar:</span>
                     <span className="font-medium">
                       ${totalItems.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </span>

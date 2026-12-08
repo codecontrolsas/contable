@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { paymentOrderPaymentSchema, receiptPaymentSchema } from './validators';
+import { createReceiptSchema, paymentOrderPaymentSchema, receiptPaymentSchema } from './validators';
 
 // Helpers para armar pagos válidos según el método, sin repetir campos en cada test
 const basePayment = { amount: '1000.00' };
@@ -156,5 +156,35 @@ describe('paymentOrderPaymentSchema - destino de fondos', () => {
     });
 
     expect(result.success).toBe(true);
+  });
+});
+
+describe('createReceiptSchema - total con diferencia de cambio', () => {
+  const base = {
+    customerId: '11111111-1111-4111-8111-111111111111',
+    date: new Date(2026, 11, 8),
+    withholdings: [],
+  };
+  const pesos = { invoiceId: '22222222-2222-4222-8222-222222222222', amount: '1000' };
+  const usd = {
+    invoiceId: '33333333-3333-4333-8333-333333333333',
+    amount: '272250',
+    foreignAmount: '272.25',
+    paymentRate: '1050',
+    exchangeDifference: '13612.5',
+  };
+  const cash = (amount: string) => ({ paymentMethod: 'ACCOUNT' as const, amount });
+
+  it('una factura en pesos y otra en USD: los pagos cubren lo imputado más la diferencia', () => {
+    expect(createReceiptSchema.safeParse({ ...base, items: [pesos, usd], payments: [cash('286862.5')] }).success).toBe(true);
+  });
+
+  it('rechaza pagos que no cubren la diferencia de cambio', () => {
+    expect(createReceiptSchema.safeParse({ ...base, items: [pesos, usd], payments: [cash('273250')] }).success).toBe(false);
+  });
+
+  it('solo pesos: sigue exigiendo pagos iguales a lo imputado', () => {
+    expect(createReceiptSchema.safeParse({ ...base, items: [pesos], payments: [cash('1000')] }).success).toBe(true);
+    expect(createReceiptSchema.safeParse({ ...base, items: [pesos], payments: [cash('999')] }).success).toBe(false);
   });
 });

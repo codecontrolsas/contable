@@ -52,6 +52,7 @@ export function CancelReceiptDialog({ receiptId, open, onOpenChange, onCancelled
               <ul className="list-disc space-y-1 pl-5">
                 <li>Se registra un egreso en la caja o un débito en el banco por el monto cobrado.</li>
                 <li>Las facturas vuelven a quedar con saldo pendiente.</li>
+                <li>Si generó notas por diferencia de cambio sin CAE, también se anulan.</li>
                 <li>Los cheques recibidos que siguen en cartera se anulan.</li>
                 <li>El asiento contable se anula con un contraasiento.</li>
               </ul>

@@ -16,8 +16,10 @@ const CHECK_STATUS_TEXT: Record<CheckStatus, string> = {
  * Al anular un recibo, una factura puede volver a quedar pendiente.
  */
 export function resolveInvoiceStatusByPaidAmount(total: number, paid: number): SalesInvoiceStatus {
-  if (paid >= total) return 'PAID';
-  if (paid > 0) return 'PARTIAL_PAID';
+  // En centavos: sumar importes Decimal en punto flotante puede quedar apenas por debajo del total
+  const paidCents = Math.round(paid * 100);
+  if (paidCents >= Math.round(total * 100)) return 'PAID';
+  if (paidCents > 0) return 'PARTIAL_PAID';
   return 'CONFIRMED';
 }
 
@@ -36,4 +38,19 @@ export function getCheckCancellationBlocker(
   return `No se puede anular el recibo: ${blocking.length === 1 ? 'el cheque' : 'los cheques'} ${detail} ya no ${
     blocking.length === 1 ? 'está' : 'están'
   } en cartera. Revertí esa operación desde Tesorería → Cheques antes de anular.`;
+}
+
+/**
+ * Las ND/NC por diferencia de cambio que generó el recibo se anulan con él, salvo que ya tengan
+ * CAE: un comprobante autorizado por ARCA no se puede borrar, hay que compensarlo con otro.
+ * Devuelve el mensaje de error, o null si no hay bloqueo.
+ */
+export function getGeneratedDocumentsBlocker(
+  documents: Array<{ fullNumber: string; voucherType: string; cae: string | null }>,
+): string | null {
+  const authorized = documents.find((doc) => doc.cae);
+  if (!authorized) return null;
+
+  const isCredit = authorized.voucherType.startsWith('NOTA_CREDITO');
+  return `No se puede anular: la ${isCredit ? 'Nota de Crédito' : 'Nota de Débito'} ${authorized.fullNumber} ya tiene CAE. Compensala primero con una ${isCredit ? 'Nota de Débito' : 'Nota de Crédito'}.`;
 }

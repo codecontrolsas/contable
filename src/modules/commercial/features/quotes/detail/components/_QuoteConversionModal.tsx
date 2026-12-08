@@ -42,6 +42,7 @@ export function _QuoteConversionModal({ quoteId, type, open, onOpenChange }: Pro
   const [pendingConversionData, setPendingConversionData] = useState<{
     leadData: { id: string; name: string; email: string | null; phone: string | null } | null;
     quoteId: string;
+    currency: string;
     invoiceLines: Array<{
       productId: string;
       description: string;
@@ -134,6 +135,7 @@ export function _QuoteConversionModal({ quoteId, type, open, onOpenChange }: Pro
           setPendingConversionData({
             leadData: result.leadData,
             quoteId: result.quoteId,
+            currency: result.currency,
             invoiceLines: result.invoiceLines,
             quoteLineQuantities: result.quoteLineQuantities,
           });
@@ -149,6 +151,7 @@ export function _QuoteConversionModal({ quoteId, type, open, onOpenChange }: Pro
           JSON.stringify({
             fromQuoteId: quoteId,
             customerId: result.customerId,
+            currency: result.currency,
             lines: result.invoiceLines,
             quoteLineQuantities: result.quoteLineQuantities,
           }),
@@ -200,6 +203,7 @@ export function _QuoteConversionModal({ quoteId, type, open, onOpenChange }: Pro
       JSON.stringify({
         fromQuoteId: quoteId,
         customerId,
+        currency: pendingConversionData.currency,
         lines: pendingConversionData.invoiceLines,
         quoteLineQuantities: pendingConversionData.quoteLineQuantities,
       }),
