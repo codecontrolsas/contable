@@ -161,6 +161,8 @@ Resolucion: Owner/Developer → acceso total. Otros → rol base + overrides ind
 | `Lead` | Lead de ventas | name, email, status, source |
 | `Contact` | Contacto | name, email, phone |
 | `Quote` | Cotizacion | number, status, total |
+| `QuoteAttachment` | PDF adjunto de un presupuesto | quoteId, fileName, fileKey, uploadedBy |
+| `ContractorAttachment` | Documento de un cliente | contractorId, companyId, fileName, fileKey, uploadedBy |
 
 ---
 

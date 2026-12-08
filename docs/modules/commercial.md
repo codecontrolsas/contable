@@ -165,6 +165,33 @@ SalesInvoice (FC)
     └── amount
 ```
 
+### Presupuestos y Documentos de Cliente
+
+```
+Quote (Presupuesto)
+│  status: DRAFT → SENT → ACCEPTED → COMPLETED  (REJECTED / EXPIRED)
+│  currency: ARS | USD | ...
+│
+├── QuoteLine[]             # invoicedQty / deliveredQty para conversión parcial
+└── QuoteAttachment[]       # PDFs enviados al cliente (versiones), solo PDF ≤ 10 MB
+
+Contractor (Cliente)
+└── ContractorAttachment[]  # Documentos del cliente (constancia, etc.), PDF/JPG/PNG ≤ 10 MB
+```
+
+- Los adjuntos se suben por `FormData` (campo `file`) y se validan en cliente y servidor con
+  `validateAttachmentFile()` (`shared/utils/attachments.ts`). Si el navegador no informa el MIME,
+  se deduce por la extensión.
+- Storage: `{empresa}/comercial/presupuestos/{número}/` y
+  `{empresa}/comercial/clientes/{cliente}/documentos/`.
+- Permisos: presupuestos `commercial.quotes` (ver `view`, subir/borrar `update`);
+  documentos de cliente `commercial.clients` (ver `view`, subir `update`, borrar `delete`).
+- `deleteQuote` (solo borradores) borra primero los archivos del storage; las filas caen por cascada.
+- La ficha del cliente muestra las pestañas **Cotizaciones** (`getClientQuotes`) y **Documentos**
+  (`getClientAttachments`). Sin permiso de presupuestos, la pestaña queda vacía.
+- "Nuevo presupuesto" desde la ficha navega a `/dashboard/company/commercial/quotes/new?customerId=…`
+  y precarga el cliente si está activo.
+
 ### Tesorería - Recibos de Cobro
 
 ```
@@ -735,6 +762,9 @@ Tanto Recibos como Órdenes de Pago soportan retenciones impositivas:
 | Sesiones de Caja | `modules/commercial/features/treasury/features/sessions/actions.server.ts` |
 | Movimientos de Stock | `modules/commercial/features/warehouses/features/movements/actions.server.ts` |
 | CC Cliente | `modules/commercial/features/clients/detail/actions.server.ts` |
+| Documentos de Cliente | `modules/commercial/features/clients/detail/attachment-actions.server.ts` |
+| Presupuestos | `modules/commercial/features/quotes/list/actions.server.ts` |
+| Adjuntos de Presupuesto | `modules/commercial/features/quotes/detail/attachment-actions.server.ts` |
 | CC Proveedor | `modules/commercial/features/suppliers/features/detail/actions.server.ts` |
 
 ### Integración Contable
