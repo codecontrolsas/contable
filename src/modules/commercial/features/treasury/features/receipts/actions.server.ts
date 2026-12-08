@@ -400,8 +400,8 @@ export async function confirmReceipt(receiptId: string) {
         const totalPaid = Number(existingPayments._sum.amount || 0) + Number(cnApplications._sum.amount || 0);
         const invoiceTotal = Number(invoice.total);
 
-        // Actualizar estado según si está totalmente pagada
-        const newStatus = totalPaid >= invoiceTotal ? 'PAID' : 'PARTIAL_PAID';
+        // Actualizar estado según si está totalmente pagada (comparación en centavos)
+        const newStatus = resolveInvoiceStatusByPaidAmount(invoiceTotal, totalPaid);
 
         await tx.salesInvoice.update({
           where: { id: item.invoiceId },

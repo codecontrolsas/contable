@@ -7,6 +7,7 @@ import { getActiveCompanyId } from '@/shared/lib/company';
 import { checkPermission } from '@/shared/lib/permissions';
 import { createInvoiceSchema } from '../shared/validators';
 import { computeInvoiceAmounts } from '../shared/invoice-calculations';
+import { generatedDocumentCancelBlocker } from '@/modules/commercial/shared/exchange-difference';
 import { revalidatePath } from 'next/cache';
 import { Prisma } from '@/generated/prisma/client';
 import type { DataTableSearchParams } from '@/shared/components/common/DataTable';
@@ -1052,6 +1053,7 @@ export async function cancelInvoice(id: string) {
     const invoice = await prisma.salesInvoice.findFirst({
       where: { id, companyId, status: { not: 'CANCELLED' } },
       include: {
+        generatedByReceipt: { select: { fullNumber: true } },
         lines: {
           include: {
             product: {
@@ -1065,6 +1067,10 @@ export async function cancelInvoice(id: string) {
     if (!invoice) {
       throw new Error('Factura no encontrada o ya está anulada');
     }
+
+    // ND/NC por diferencia de cambio: se anula con su recibo (que también revierte la imputación)
+    const generatedBlocker = generatedDocumentCancelBlocker(invoice.generatedByReceipt);
+    if (generatedBlocker) throw new Error(generatedBlocker);
 
     const wasConfirmed = invoice.status !== 'DRAFT';
 

@@ -42,7 +42,7 @@ import { logger } from '@/shared/lib/logger';
 import { Separator } from '@/shared/components/ui/separator';
 import type { VoucherType } from '@/generated/prisma/enums';
 import { DateInput } from '@/shared/components/common/_DateInput';
-import { quoteLineToInvoicePrice, toArs } from '@/modules/commercial/shared/exchange-difference';
+import { productPriceForInvoice, quoteLineToInvoicePrice, toArs } from '@/modules/commercial/shared/exchange-difference';
 import { _InvoiceCurrencyFields } from './_InvoiceCurrencyFields';
 
 type FormInput = z.infer<typeof invoiceFormSchema>;
@@ -761,7 +761,12 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
     const product = products.find((p) => p.id === productId);
     if (product) {
       form.setValue(`lines.${index}.description`, product.name);
-      form.setValue(`lines.${index}.unitPrice`, product.salePrice.toString());
+      // Los productos tienen precio en pesos: en una factura en dólares se convierte al TC de emisión
+      const rate = parseFloat(form.getValues('exchangeRate') ?? '');
+      form.setValue(
+        `lines.${index}.unitPrice`,
+        productPriceForInvoice(Number(product.salePrice), form.getValues('currency'), rate > 0 ? rate : null),
+      );
       form.setValue(`lines.${index}.vatRate`, isTypeC ? '0' : product.vatRate.toString());
     }
   };

@@ -4,9 +4,11 @@ import {
   differenceVoucherType,
   exchangeDifferenceDescription,
   planExchangeDocuments,
+  productPriceForInvoice,
   netToVatIncluded,
   pendingForeign,
   foreignReferenceLegend,
+  generatedDocumentCancelBlocker,
   quoteLineToInvoicePrice,
   splitDifferenceByVat,
   toArs,
@@ -180,5 +182,31 @@ describe('exchangeDifferenceDescription', () => {
         paymentRate: 1050,
       }),
     ).toBe('Diferencia de cambio s/ 0001-00000010 — USD 272,25 — TC $ 1.000,00 → $ 1.050,00');
+  });
+});
+
+describe('productPriceForInvoice', () => {
+  it('en pesos usa el precio de venta del producto', () => {
+    expect(productPriceForInvoice(150000, 'ARS', null)).toBe('150000');
+  });
+
+  it('en dólares convierte el precio en pesos al TC de emisión', () => {
+    expect(productPriceForInvoice(150000, 'USD', 1000)).toBe('150');
+  });
+
+  it('en dólares sin TC deja el precio vacío en vez de cargar pesos como dólares', () => {
+    expect(productPriceForInvoice(150000, 'USD', null)).toBe('');
+  });
+});
+
+describe('generatedDocumentCancelBlocker', () => {
+  it('una ND/NC generada por un recibo solo se anula anulando el recibo', () => {
+    expect(generatedDocumentCancelBlocker({ fullNumber: 'R-00012' })).toBe(
+      'Este comprobante lo generó el recibo R-00012 por diferencia de cambio. Para anularlo, anulá el recibo.',
+    );
+  });
+
+  it('un comprobante cargado a mano se puede anular', () => {
+    expect(generatedDocumentCancelBlocker(null)).toBeNull();
   });
 });

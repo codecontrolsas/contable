@@ -16,8 +16,10 @@ const CHECK_STATUS_TEXT: Record<CheckStatus, string> = {
  * Al anular un recibo, una factura puede volver a quedar pendiente.
  */
 export function resolveInvoiceStatusByPaidAmount(total: number, paid: number): SalesInvoiceStatus {
-  if (paid >= total) return 'PAID';
-  if (paid > 0) return 'PARTIAL_PAID';
+  // En centavos: sumar importes Decimal en punto flotante puede quedar apenas por debajo del total
+  const paidCents = Math.round(paid * 100);
+  if (paidCents >= Math.round(total * 100)) return 'PAID';
+  if (paidCents > 0) return 'PARTIAL_PAID';
   return 'CONFIRMED';
 }
 

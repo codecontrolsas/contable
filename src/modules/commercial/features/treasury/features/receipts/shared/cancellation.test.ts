@@ -70,3 +70,10 @@ describe('getGeneratedDocumentsBlocker', () => {
     );
   });
 });
+
+describe('resolveInvoiceStatusByPaidAmount - centavos', () => {
+  it('queda cobrada aunque la suma en punto flotante quede apenas por debajo del total', () => {
+    // 2558.39 + 927.18 = 3485.5699999... en punto flotante
+    expect(resolveInvoiceStatusByPaidAmount(3485.57, 2558.39 + 927.18)).toBe('PAID');
+  });
+});

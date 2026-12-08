@@ -149,3 +149,19 @@ export function exchangeDifferenceDescription(p: {
 }): string {
   return `Diferencia de cambio s/ ${p.invoiceNumber} — ${p.currency} ${formatNumber(p.foreignAmount)} — TC $ ${formatNumber(p.issueRate)} → $ ${formatNumber(p.paymentRate)}`;
 }
+
+/**
+ * Precio a precargar al elegir un producto (los productos tienen precio en pesos).
+ * En una factura en dólares se convierte al TC de emisión; sin TC se deja vacío.
+ */
+export function productPriceForInvoice(salePriceArs: number, currency: string, exchangeRate: number | null): string {
+  if (currency === 'ARS') return String(salePriceArs);
+  if (!exchangeRate || exchangeRate <= 0) return '';
+  return String(roundMoney(salePriceArs / exchangeRate));
+}
+
+/** Una ND/NC por diferencia de cambio se anula solo anulando el recibo que la generó */
+export function generatedDocumentCancelBlocker(generatedByReceipt: { fullNumber: string } | null): string | null {
+  if (!generatedByReceipt) return null;
+  return `Este comprobante lo generó el recibo ${generatedByReceipt.fullNumber} por diferencia de cambio. Para anularlo, anulá el recibo.`;
+}
