@@ -17,6 +17,7 @@ import {
   stateToPrismaParams,
 } from '@/shared/components/common/DataTable/helpers';
 import moment from 'moment';
+import { deleteStoredFileSafely } from '@/shared/lib/attachments.server';
 
 // ============================================
 // CALCULATION HELPERS
@@ -719,7 +720,12 @@ export async function deleteQuote(id: string) {
   try {
     const existing = await prisma.quote.findFirst({
       where: { id, companyId },
-      select: { id: true, status: true, number: true },
+      select: {
+        id: true,
+        status: true,
+        number: true,
+        attachments: { select: { fileKey: true } },
+      },
     });
 
     if (!existing) throw new Error('Presupuesto no encontrado');
@@ -727,7 +733,10 @@ export async function deleteQuote(id: string) {
       throw new Error('Solo se pueden eliminar presupuestos en estado Borrador');
     }
 
-    // Cascade will handle lines
+    // Los archivos adjuntos no se borran por cascada: se eliminan del storage primero
+    await Promise.all(existing.attachments.map((a) => deleteStoredFileSafely(a.fileKey)));
+
+    // Cascade will handle lines and attachment rows
     await prisma.quote.delete({ where: { id } });
 
     logger.info('Presupuesto eliminado', {

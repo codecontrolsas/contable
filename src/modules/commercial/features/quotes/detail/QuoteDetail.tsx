@@ -10,6 +10,8 @@ import moment from 'moment';
 import { QUOTE_STATUS_LABELS } from '../shared/validators';
 import { _QuoteStatusActions } from './components/_QuoteStatusActions';
 import { _QuotePDFButton } from './components/_QuotePDFButton';
+import { _QuoteAttachments } from './components/_QuoteAttachments';
+import { getQuoteAttachments } from './attachment-actions.server';
 
 type Quote = Awaited<ReturnType<typeof getQuoteById>>;
 
@@ -48,7 +50,10 @@ function getProgressColor(current: number, total: number) {
 }
 
 export async function QuoteDetail({ id }: QuoteDetailProps) {
-  const quote: Quote = await getQuoteById(id);
+  const [quote, attachments]: [Quote, Awaited<ReturnType<typeof getQuoteAttachments>>] = await Promise.all([
+    getQuoteById(id),
+    getQuoteAttachments(id),
+  ]);
   const showProgress = quote.status === 'ACCEPTED' || quote.status === 'COMPLETED';
 
   return (
@@ -285,6 +290,9 @@ export async function QuoteDetail({ id }: QuoteDetailProps) {
             </div>
           </div>
         </Card>
+
+        {/* Documentos adjuntos */}
+        <_QuoteAttachments quoteId={quote.id} attachments={attachments} />
 
         {/* Conditions */}
         {quote.conditions && (
