@@ -17,6 +17,8 @@ export const invoiceLineSchema = z.object({
     .regex(/^\d+(\.\d{1,2})?$/, 'Alícuota de IVA inválida'),
   discountPercent: z.string().optional(),
   discountAmount: z.string().optional(),
+  // Línea de presupuesto de la que viene (vacío si se cargó a mano)
+  quoteLineId: z.string().uuid().optional().or(z.literal('')),
 });
 
 // Schema para formulario de factura
@@ -97,6 +99,8 @@ export const createInvoiceSchema = z.object({
         discountAmount: z.string().optional()
           .transform((val) => (val ? parseFloat(val) : null))
           .pipe(z.number().nonnegative().nullable()),
+        quoteLineId: z.string().uuid().optional().or(z.literal(''))
+          .transform((val) => val || null),
       })
     )
     .min(1),

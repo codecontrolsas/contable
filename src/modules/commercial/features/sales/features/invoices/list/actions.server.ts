@@ -19,6 +19,7 @@ import {
 import { createJournalEntryForSalesInvoice } from '@/modules/accounting/features/integrations/commercial';
 import { isCreditNote, isDebitNote } from '@/modules/commercial/shared/voucher-utils';
 import { applySalesCreditNote } from '@/modules/commercial/shared/credit-note-compensation';
+import { applyQuoteInvoicing, assertQuoteLinesInvoiceable } from '@/modules/commercial/shared/quote-invoicing.server';
 
 // Obtener todas las facturas de venta
 export async function getInvoices() {
@@ -486,6 +487,13 @@ export async function createInvoice(data: unknown) {
     // Validar datos
     const validatedData = createInvoiceSchema.parse(data);
 
+    // Líneas traídas de presupuestos: mismo cliente, presupuesto aceptado y dentro de lo pendiente
+    await assertQuoteLinesInvoiceable(
+      prisma,
+      { companyId, customerId: validatedData.customerId },
+      validatedData.lines,
+    );
+
     // Verificar que el punto de venta existe y pertenece a la empresa
     const pointOfSale = await prisma.salesPointOfSale.findFirst({
       where: {
@@ -572,6 +580,7 @@ export async function createInvoice(data: unknown) {
         total: new Prisma.Decimal(lineAmounts.total),
         discountPercent: line.discountPercent != null ? new Prisma.Decimal(line.discountPercent) : null,
         discountAmount: lineAmounts.discountAmount != null ? new Prisma.Decimal(lineAmounts.discountAmount) : null,
+        quoteLineId: line.quoteLineId,
       };
     });
 
@@ -707,6 +716,11 @@ export async function confirmInvoice(id: string) {
       // NC restaura stock, Factura descuenta stock
       const isND = isDebitNote(invoice.voucherType);
       const isNC = isCreditNote(invoice.voucherType);
+
+      // Facturas desde presupuestos: se cuenta lo facturado (y se vuelve a validar lo pendiente)
+      if (!isND && !isNC) {
+        await applyQuoteInvoicing(tx, { companyId, customerId: invoice.customerId }, invoice.lines, 1);
+      }
 
       if (!isND) {
         for (const line of invoice.lines) {
@@ -950,6 +964,13 @@ export async function updateInvoice(id: string, data: unknown) {
   try {
     const validatedData = createInvoiceSchema.parse(data);
 
+    // Líneas traídas de presupuestos: mismo cliente, presupuesto aceptado y dentro de lo pendiente
+    await assertQuoteLinesInvoiceable(
+      prisma,
+      { companyId, customerId: validatedData.customerId },
+      validatedData.lines,
+    );
+
     // Verificar que la factura existe y está en borrador
     const invoice = await prisma.salesInvoice.findFirst({
       where: { id, companyId, status: 'DRAFT' },
@@ -982,6 +1003,7 @@ export async function updateInvoice(id: string, data: unknown) {
         total: new Prisma.Decimal(lineAmounts.total),
         discountPercent: line.discountPercent != null ? new Prisma.Decimal(line.discountPercent) : null,
         discountAmount: lineAmounts.discountAmount != null ? new Prisma.Decimal(lineAmounts.discountAmount) : null,
+        quoteLineId: line.quoteLineId,
       };
     });
 
@@ -1079,6 +1101,11 @@ export async function cancelInvoice(id: string) {
         where: { id },
         data: { status: 'CANCELLED' },
       });
+
+      // Devolver al presupuesto lo que esta factura había facturado
+      if (wasConfirmed && !isDebitNote(invoice.voucherType) && !isCreditNote(invoice.voucherType)) {
+        await applyQuoteInvoicing(tx, { companyId, customerId: invoice.customerId }, invoice.lines, -1);
+      }
 
       // Revertir stock si fue confirmada
       if (wasConfirmed) {
