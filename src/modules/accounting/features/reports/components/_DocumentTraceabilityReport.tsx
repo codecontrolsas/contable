@@ -1,7 +1,6 @@
 'use client';
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/components/ui/card';
-import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
 import { Button } from '@/shared/components/ui/button';
 import { Badge } from '@/shared/components/ui/badge';
@@ -19,6 +18,7 @@ import { Loader2, Download } from 'lucide-react';
 import moment from 'moment';
 import { exportToExcel, type ExcelColumn } from '@/shared/lib/excel-export';
 import { logger } from '@/shared/lib/logger';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 interface DocumentTraceabilityReportProps {
   companyId: string;
@@ -108,21 +108,19 @@ export function _DocumentTraceabilityReport({ companyId }: DocumentTraceabilityR
         <form onSubmit={handleSubmit} className="mb-6 flex items-end gap-4 flex-wrap">
           <div className="grid gap-2">
             <Label htmlFor="fromDate">Desde</Label>
-            <Input
+            <DateInput
               id="fromDate"
-              type="date"
               value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
+              onChange={(_, raw) => setFromDate(raw)}
               disabled={isLoading}
             />
           </div>
           <div className="grid gap-2">
             <Label htmlFor="toDate">Hasta</Label>
-            <Input
+            <DateInput
               id="toDate"
-              type="date"
               value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
+              onChange={(_, raw) => setToDate(raw)}
               disabled={isLoading}
             />
           </div>

@@ -100,6 +100,7 @@ export async function GET(
         }),
         ...(includes.has('receipts') && {
           receiptItems: {
+            where: { receipt: { status: { not: 'CANCELLED' } } },
             select: {
               amount: true,
               receipt: {

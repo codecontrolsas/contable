@@ -16,13 +16,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/shared/components/ui/dialog';
-import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
 
 import {
   getPendingDepreciationsSummary,
   postAllPendingDepreciations,
 } from '@/modules/equipment/features/depreciation/actions.server';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 interface Props {
   open: boolean;
@@ -73,11 +73,10 @@ export function _BulkDepreciationDialog({ open, onOpenChange }: Props) {
         <div className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="upToDate">Contabilizar hasta</Label>
-            <Input
+            <DateInput
               id="upToDate"
-              type="date"
               value={upToDate}
-              onChange={(e) => setUpToDate(e.target.value)}
+              onChange={(_, raw) => setUpToDate(raw)}
             />
           </div>
 

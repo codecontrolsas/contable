@@ -6,7 +6,6 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import moment from 'moment';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/shared/components/ui/form';
 import { Input } from '@/shared/components/ui/input';
@@ -15,6 +14,7 @@ import { Button } from '@/shared/components/ui/button';
 import { Skeleton } from '@/shared/components/ui/skeleton';
 import { updateCheckSchema, type UpdateCheckFormData } from '../../../../shared/validators';
 import { updateCheck, getCheckById } from '../../actions.server';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 interface Props {
   checkId: string;
@@ -156,12 +156,10 @@ export function _EditCheckModal({ checkId, open, onOpenChange }: Props) {
                     <FormItem>
                       <FormLabel>Fecha de emisión *</FormLabel>
                       <FormControl>
-                        <Input
-                          type="date"
-                          value={field.value ? moment(field.value).format('YYYY-MM-DD') : ''}
-                          onChange={(e) =>
-                            field.onChange(e.target.value ? new Date(e.target.value + 'T12:00:00') : null)
-                          }
+                        <DateInput
+                          ref={field.ref}
+                          value={field.value}
+                          onChange={(date) => field.onChange(date ?? null)}
                         />
                       </FormControl>
                       <FormMessage />
@@ -175,12 +173,10 @@ export function _EditCheckModal({ checkId, open, onOpenChange }: Props) {
                     <FormItem>
                       <FormLabel>Fecha de vencimiento *</FormLabel>
                       <FormControl>
-                        <Input
-                          type="date"
-                          value={field.value ? moment(field.value).format('YYYY-MM-DD') : ''}
-                          onChange={(e) =>
-                            field.onChange(e.target.value ? new Date(e.target.value + 'T12:00:00') : null)
-                          }
+                        <DateInput
+                          ref={field.ref}
+                          value={field.value}
+                          onChange={(date) => field.onChange(date ?? null)}
                         />
                       </FormControl>
                       <FormMessage />

@@ -31,6 +31,7 @@ import {
 import { depreciationConfigSchema, type DepreciationConfigInput } from '../validators';
 import { createVehicleDepreciation } from '../actions.server';
 import { generateDepreciationSchedule } from '../lib/calculations';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 interface Props {
   vehicleId: string;
@@ -173,10 +174,10 @@ export function _DepreciationConfigDialog({ vehicleId, vehiclePrice, open, onOpe
             {/* Fecha de Inicio */}
             <div className="space-y-2">
               <Label htmlFor="startDate">Fecha de Inicio</Label>
-              <Input
+              <DateInput
                 id="startDate"
-                type="date"
-                {...form.register('startDate')}
+                value={form.watch('startDate')}
+                onChange={(date) => date && form.setValue('startDate', date, { shouldDirty: true, shouldValidate: true })}
               />
               {form.formState.errors.startDate && (
                 <p className="text-xs text-destructive">

@@ -5,7 +5,6 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import moment from 'moment';
 import {
   Dialog,
   DialogContent,
@@ -32,6 +31,7 @@ import {
 import { Button } from '@/shared/components/ui/button';
 import { createCheckSchema, type CreateCheckFormData, CHECK_TYPE_LABELS } from '../../../../shared/validators';
 import { createCheck } from '../../actions.server';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 interface Props {
   open: boolean;
@@ -245,12 +245,10 @@ export function _CreateCheckModal({ open, onOpenChange }: Props) {
                   <FormItem>
                     <FormLabel>Fecha de Emisión</FormLabel>
                     <FormControl>
-                      <Input
-                        type="date"
-                        value={field.value ? moment(field.value).format('YYYY-MM-DD') : ''}
-                        onChange={(e) =>
-                          field.onChange(e.target.value ? new Date(e.target.value) : null)
-                        }
+                      <DateInput
+                        ref={field.ref}
+                        value={field.value}
+                        onChange={(date) => field.onChange(date ?? null)}
                       />
                     </FormControl>
                     <FormMessage />
@@ -266,12 +264,10 @@ export function _CreateCheckModal({ open, onOpenChange }: Props) {
                   <FormItem>
                     <FormLabel>Fecha de Vencimiento</FormLabel>
                     <FormControl>
-                      <Input
-                        type="date"
-                        value={field.value ? moment(field.value).format('YYYY-MM-DD') : ''}
-                        onChange={(e) =>
-                          field.onChange(e.target.value ? new Date(e.target.value) : null)
-                        }
+                      <DateInput
+                        ref={field.ref}
+                        value={field.value}
+                        onChange={(date) => field.onChange(date ?? null)}
                       />
                     </FormControl>
                     <FormMessage />

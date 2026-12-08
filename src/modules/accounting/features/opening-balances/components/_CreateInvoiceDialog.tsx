@@ -9,6 +9,7 @@ import { Loader2, Plus } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
+import { DateInput } from '@/shared/components/common/_DateInput';
 import {
   Dialog,
   DialogContent,
@@ -251,16 +252,24 @@ export function _CreateInvoiceDialog(props: Props) {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label>Fecha de Emisión</Label>
-              <Input
-                type="date"
-                {...form.register('issueDate' as never)}
+              <DateInput
+                value={isSales ? salesForm.watch('issueDate') : purchaseForm.watch('issueDate')}
+                onChange={(date) => {
+                  if (!date) return;
+                  if (isSales) salesForm.setValue('issueDate', date, { shouldValidate: true });
+                  else purchaseForm.setValue('issueDate', date, { shouldValidate: true });
+                }}
               />
             </div>
             <div className="space-y-2">
               <Label>Fecha de Vencimiento (opcional)</Label>
-              <Input
-                type="date"
-                {...form.register('dueDate' as never)}
+              <DateInput
+                value={isSales ? salesForm.watch('dueDate') : purchaseForm.watch('dueDate')}
+                onChange={(date) =>
+                  isSales
+                    ? salesForm.setValue('dueDate', date ?? null, { shouldValidate: true })
+                    : purchaseForm.setValue('dueDate', date ?? null, { shouldValidate: true })
+                }
               />
             </div>
           </div>

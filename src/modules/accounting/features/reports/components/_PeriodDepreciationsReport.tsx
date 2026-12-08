@@ -5,7 +5,6 @@ import { Loader2, Download } from 'lucide-react';
 import moment from 'moment';
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/components/ui/card';
-import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
 import { Button } from '@/shared/components/ui/button';
 import { exportToExcel, type ExcelColumn } from '@/shared/lib/excel-export';
@@ -13,6 +12,7 @@ import { logger } from '@/shared/lib/logger';
 
 import { getPeriodDepreciations } from '../actions.server';
 import { formatAmount } from '../../../shared/utils';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 interface Props {
   companyId: string;
@@ -92,20 +92,18 @@ export function _PeriodDepreciationsReport({ companyId }: Props) {
         <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-4 items-end">
           <div className="space-y-2">
             <Label htmlFor="deprFromDate">Desde</Label>
-            <Input
+            <DateInput
               id="deprFromDate"
-              type="date"
               value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
+              onChange={(_, raw) => setFromDate(raw)}
             />
           </div>
           <div className="space-y-2">
             <Label htmlFor="deprToDate">Hasta</Label>
-            <Input
+            <DateInput
               id="deprToDate"
-              type="date"
               value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
+              onChange={(_, raw) => setToDate(raw)}
             />
           </div>
           <div className="flex gap-2">

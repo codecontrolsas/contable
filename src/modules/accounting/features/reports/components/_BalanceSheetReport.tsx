@@ -1,7 +1,6 @@
 'use client';
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/components/ui/card';
-import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
 import { Button } from '@/shared/components/ui/button';
 import { getBalanceSheet } from '../actions.server';
@@ -11,6 +10,7 @@ import { Loader2, Download, AlertCircle } from 'lucide-react';
 import moment from 'moment';
 import { exportToExcel, ExcelColumn } from '@/shared/lib/excel-export';
 import { logger } from '@/shared/lib/logger';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 interface BalanceSheetReportProps {
   companyId: string;
@@ -141,11 +141,10 @@ export function _BalanceSheetReport({ companyId }: BalanceSheetReportProps) {
         <form onSubmit={handleSubmit} className="mb-6 flex items-end gap-4">
           <div className="grid gap-2">
             <Label htmlFor="asOfDate">A la fecha</Label>
-            <Input
+            <DateInput
               id="asOfDate"
-              type="date"
               value={asOfDate}
-              onChange={(e) => setAsOfDate(e.target.value)}
+              onChange={(_, raw) => setAsOfDate(raw)}
               disabled={isLoading}
             />
           </div>

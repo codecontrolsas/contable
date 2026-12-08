@@ -113,6 +113,32 @@ Usar los componentes de shadcn/ui `Form`:
 </Form>
 ```
 
+### Campos de Fecha: `DateInput` (obligatorio)
+
+Todo campo de fecha usa `DateInput` de `@/shared/components/common/_DateInput`. **Nunca** `<Input type="date">`.
+
+Un `<input type="date">` controlado no se puede tipear de corrido: React reescribe el valor en cada tecla y
+Chrome reinicia el segmento que se está editando. `DateInput` es no controlado mientras tiene el foco y
+centraliza la conversión texto ↔ `Date`.
+
+```tsx
+import { DateInput } from '@/shared/components/common/_DateInput';
+
+// Campo Date en React Hook Form
+<DateInput ref={field.ref} value={field.value} onChange={field.onChange} />
+// Campo Date nullable
+<DateInput value={field.value} onChange={(date) => field.onChange(date ?? null)} />
+// Estado/campo string 'YYYY-MM-DD' (filtros, reportes)
+<DateInput value={fromDate} onChange={(_, raw) => setFromDate(raw)} />
+// Fechas guardadas a medianoche UTC (asientos manuales, proyecciones de cashflow)
+<DateInput utc value={field.value} onChange={(date) => field.onChange(date ?? null)} />
+```
+
+- `value`: `Date`, texto `'YYYY-MM-DD'` (o ISO completo), `null` o `undefined`.
+- `onChange(date, raw)`: `date` es el día a las 12:00 locales (o 00:00 UTC con `utc`), `undefined` si el
+  campo está vacío o incompleto; `raw` es el texto del navegador.
+- Por defecto limita el año a 4 dígitos (`max="9999-12-31"`).
+
 ### Schemas en `validators.ts`
 
 Los schemas Zod van en el archivo `validators.ts` de cada feature o en `shared/validators.ts` si son compartidos.

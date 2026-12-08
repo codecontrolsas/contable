@@ -19,7 +19,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/shared/components/ui/dialog';
-import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
 import {
   Select,
@@ -45,6 +44,7 @@ import {
 } from './_EntitySearchCombobox';
 import { _EntityTypeSelector, type EntityType } from './_EntityTypeSelector';
 import type { DocumentsTab } from '../DocumentsOverview';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 // ============================================
 // SCHEMA
@@ -353,11 +353,10 @@ export function _UniversalUploadModal({ currentTab, companyId }: Props) {
               {selectedDocType.hasExpiration && (
                 <div className="space-y-2">
                   <Label htmlFor="expirationDate">Fecha de vencimiento *</Label>
-                  <Input
+                  <DateInput
                     id="expirationDate"
-                    type="date"
                     value={watch('expirationDate') || ''}
-                    onChange={(e) => setValue('expirationDate', e.target.value)}
+                    onChange={(_, raw) => setValue('expirationDate', raw)}
                     disabled={isUploading}
                   />
                 </div>

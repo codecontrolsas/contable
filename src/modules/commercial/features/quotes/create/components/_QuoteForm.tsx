@@ -36,10 +36,10 @@ import {
 } from '../../list/actions.server';
 import { quoteFormSchema } from '../../shared/validators';
 import { z } from 'zod';
-import moment from 'moment';
 import { useEffect, useState } from 'react';
 import { Card } from '@/shared/components/ui/card';
 import { Separator } from '@/shared/components/ui/separator';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 type FormInput = z.infer<typeof quoteFormSchema>;
 
@@ -806,14 +806,10 @@ export function QuoteForm({
                 <FormItem>
                   <FormLabel>Fecha de Emisión</FormLabel>
                   <FormControl>
-                    <Input
-                      type="date"
-                      value={moment(field.value).format('YYYY-MM-DD')}
-                      onChange={(e) =>
-                        field.onChange(
-                          new Date(e.target.value + 'T12:00:00'),
-                        )
-                      }
+                    <DateInput
+                      ref={field.ref}
+                      value={field.value}
+                      onChange={field.onChange}
                     />
                   </FormControl>
                   <FormMessage />
@@ -829,20 +825,10 @@ export function QuoteForm({
                 <FormItem>
                   <FormLabel>Fecha de Vencimiento (Opcional)</FormLabel>
                   <FormControl>
-                    <Input
-                      type="date"
-                      value={
-                        field.value
-                          ? moment(field.value).format('YYYY-MM-DD')
-                          : ''
-                      }
-                      onChange={(e) =>
-                        field.onChange(
-                          e.target.value
-                            ? new Date(e.target.value + 'T12:00:00')
-                            : undefined,
-                        )
-                      }
+                    <DateInput
+                      ref={field.ref}
+                      value={field.value}
+                      onChange={field.onChange}
                     />
                   </FormControl>
                   <FormMessage />

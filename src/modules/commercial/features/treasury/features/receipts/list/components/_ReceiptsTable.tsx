@@ -22,6 +22,7 @@ import { getColumns } from '../columns';
 import { ReceiptDetailModal } from './_ReceiptDetailModal';
 import { EditReceiptModal } from './_EditReceiptModal';
 import { CreateReceiptModal } from './_CreateReceiptModal';
+import { CancelReceiptDialog } from './_CancelReceiptDialog';
 import { usePermissions } from '@/shared/hooks/usePermissions';
 
 interface Props {
@@ -39,6 +40,7 @@ export function _ReceiptsTable({ data, totalRows, searchParams }: Props) {
   const [selectedReceiptId, setSelectedReceiptId] = useState<string | null>(null);
   const [isConfirming, setIsConfirming] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
   const { hasPermission } = usePermissions();
 
   const handleConfirm = async () => {
@@ -130,6 +132,10 @@ export function _ReceiptsTable({ data, totalRows, searchParams }: Props) {
           setSelectedReceiptId(receipt.id);
           setDeleteDialogOpen(true);
         },
+        onCancel: (receipt) => {
+          setSelectedReceiptId(receipt.id);
+          setCancelDialogOpen(true);
+        },
         canEdit,
         canApprove,
         canDelete,
@@ -192,6 +198,16 @@ export function _ReceiptsTable({ data, totalRows, searchParams }: Props) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <CancelReceiptDialog
+        receiptId={selectedReceiptId}
+        open={cancelDialogOpen}
+        onOpenChange={setCancelDialogOpen}
+        onCancelled={() => {
+          setSelectedReceiptId(null);
+          router.refresh();
+        }}
+      />
 
       {/* Modal de Detalle */}
       <ReceiptDetailModal

@@ -30,6 +30,7 @@ import { createJournalEntry } from '../actions.server';
 import { getAccounts } from '../../accounts/actions.server';
 import { useState, useEffect } from 'react';
 import { formatAmount } from '../../../shared/utils';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 interface CreateEntryModalProps {
   onClose: () => void;
@@ -137,11 +138,11 @@ export function _CreateEntryModal({ onClose }: CreateEntryModalProps) {
               <Label htmlFor="date">
                 Fecha <span className="text-destructive">*</span>
               </Label>
-              <Input
+              <DateInput
                 id="date"
-                type="date"
-                value={form.watch('date')?.toISOString().split('T')[0]}
-                onChange={(e) => form.setValue('date', new Date(e.target.value))}
+                utc
+                value={form.watch('date')}
+                onChange={(date) => date && form.setValue('date', date, { shouldValidate: true })}
                 disabled={isLoading}
               />
               {form.formState.errors.date && (

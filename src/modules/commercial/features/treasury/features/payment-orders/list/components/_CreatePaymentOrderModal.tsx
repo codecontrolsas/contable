@@ -29,6 +29,7 @@ import { Separator } from '@/shared/components/ui/separator';
 import moment from 'moment';
 import { formatCurrency, formatDate } from '@/shared/utils/formatters';
 import { _DocumentSearchSelect } from './_DocumentSearchSelect';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 type ActiveCard = Awaited<ReturnType<typeof getActiveCardsForPayment>>[number];
 
@@ -558,10 +559,10 @@ export function CreatePaymentOrderModal({
                     <FormItem>
                       <FormLabel>Fecha *</FormLabel>
                       <FormControl>
-                        <Input
-                          type="date"
-                          value={moment(field.value).format('YYYY-MM-DD')}
-                          onChange={(e) => field.onChange(new Date(e.target.value + 'T12:00:00'))}
+                        <DateInput
+                          ref={field.ref}
+                          value={field.value}
+                          onChange={field.onChange}
                         />
                       </FormControl>
                       <FormMessage />
@@ -914,12 +915,10 @@ export function CreatePaymentOrderModal({
                                   <FormItem>
                                     <FormLabel className="text-xs">Fecha de emisión</FormLabel>
                                     <FormControl>
-                                      <Input
-                                        type="date"
-                                        value={field.value ? moment(field.value).format('YYYY-MM-DD') : ''}
-                                        onChange={(e) =>
-                                          field.onChange(e.target.value ? new Date(e.target.value + 'T12:00:00') : null)
-                                        }
+                                      <DateInput
+                                        ref={field.ref}
+                                        value={field.value}
+                                        onChange={(date) => field.onChange(date ?? null)}
                                       />
                                     </FormControl>
                                     <FormMessage />
@@ -933,12 +932,10 @@ export function CreatePaymentOrderModal({
                                   <FormItem>
                                     <FormLabel className="text-xs">Vencimiento *</FormLabel>
                                     <FormControl>
-                                      <Input
-                                        type="date"
-                                        value={field.value ? moment(field.value).format('YYYY-MM-DD') : ''}
-                                        onChange={(e) =>
-                                          field.onChange(e.target.value ? new Date(e.target.value + 'T12:00:00') : null)
-                                        }
+                                      <DateInput
+                                        ref={field.ref}
+                                        value={field.value}
+                                        onChange={(date) => field.onChange(date ?? null)}
                                       />
                                     </FormControl>
                                     <FormMessage />

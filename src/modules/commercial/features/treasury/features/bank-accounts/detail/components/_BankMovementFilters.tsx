@@ -3,7 +3,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
 import {
   Select,
   SelectContent,
@@ -13,6 +12,7 @@ import {
 } from '@/shared/components/ui/select';
 import { X } from 'lucide-react';
 import { BANK_MOVEMENT_TYPE_LABELS } from '../../../../shared/validators';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 export function _BankMovementFilters() {
   const router = useRouter();
@@ -105,11 +105,10 @@ export function _BankMovementFilters() {
       {/* Date From */}
       <div className="space-y-1">
         <label className="text-sm font-medium">Desde</label>
-        <Input
-          type="date"
+        <DateInput
           className="w-[160px] h-9"
           value={dateFrom}
-          onChange={(e) => setDateFrom(e.target.value)}
+          onChange={(_, raw) => setDateFrom(raw)}
           onBlur={handleDateFromBlur}
         />
       </div>
@@ -117,11 +116,10 @@ export function _BankMovementFilters() {
       {/* Date To */}
       <div className="space-y-1">
         <label className="text-sm font-medium">Hasta</label>
-        <Input
-          type="date"
+        <DateInput
           className="w-[160px] h-9"
           value={dateTo}
-          onChange={(e) => setDateTo(e.target.value)}
+          onChange={(_, raw) => setDateTo(raw)}
           onBlur={handleDateToBlur}
         />
       </div>

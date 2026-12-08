@@ -62,6 +62,7 @@ import {
   useContractors,
   useEquipmentOwners,
 } from '@/shared/hooks';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 const currentYear = new Date().getFullYear();
 
@@ -661,7 +662,7 @@ export function _EquipmentForm({ defaultValues, vehicleId, mode = 'create' }: Pr
                       <FormItem>
                         <FormLabel>Fecha Inicio</FormLabel>
                         <FormControl>
-                          <Input type="date" {...field} />
+                          <DateInput ref={field.ref} name={field.name} value={field.value} onChange={(_, raw) => field.onChange(raw)} onBlur={field.onBlur} />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
@@ -675,7 +676,7 @@ export function _EquipmentForm({ defaultValues, vehicleId, mode = 'create' }: Pr
                       <FormItem>
                         <FormLabel>Fecha Vencimiento</FormLabel>
                         <FormControl>
-                          <Input type="date" {...field} />
+                          <DateInput ref={field.ref} name={field.name} value={field.value} onChange={(_, raw) => field.onChange(raw)} onBlur={field.onBlur} />
                         </FormControl>
                         <FormMessage />
                       </FormItem>

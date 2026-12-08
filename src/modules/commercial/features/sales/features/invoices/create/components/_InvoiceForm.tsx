@@ -41,6 +41,7 @@ import { Card } from '@/shared/components/ui/card';
 import { logger } from '@/shared/lib/logger';
 import { Separator } from '@/shared/components/ui/separator';
 import type { VoucherType } from '@/generated/prisma/enums';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 type FormInput = z.infer<typeof invoiceFormSchema>;
 
@@ -925,10 +926,10 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
                 <FormItem>
                   <FormLabel>Fecha de Emisión</FormLabel>
                   <FormControl>
-                    <Input
-                      type="date"
-                      value={moment(field.value).format('YYYY-MM-DD')}
-                      onChange={(e) => field.onChange(new Date(e.target.value + 'T12:00:00'))}
+                    <DateInput
+                      ref={field.ref}
+                      value={field.value}
+                      onChange={field.onChange}
                     />
                   </FormControl>
                   <FormMessage />
@@ -943,10 +944,10 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
                 <FormItem>
                   <FormLabel>Fecha de Vencimiento (Opcional)</FormLabel>
                   <FormControl>
-                    <Input
-                      type="date"
-                      value={field.value ? moment(field.value).format('YYYY-MM-DD') : ''}
-                      onChange={(e) => field.onChange(e.target.value ? new Date(e.target.value + 'T12:00:00') : undefined)}
+                    <DateInput
+                      ref={field.ref}
+                      value={field.value}
+                      onChange={field.onChange}
                     />
                   </FormControl>
                   <FormMessage />

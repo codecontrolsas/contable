@@ -27,6 +27,7 @@ import {
 } from '../../shared/validators';
 import { useState } from 'react';
 import moment from 'moment';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 interface InstallmentManagerProps {
   form: UseFormReturn<PurchaseOrderFormInput>;
@@ -94,10 +95,9 @@ export function _InstallmentManager({ form, orderTotal }: InstallmentManagerProp
           </div>
           <div>
             <label className="text-sm text-muted-foreground">Fecha primera cuota</label>
-            <Input
-              type="date"
+            <DateInput
               value={genStartDate}
-              onChange={(e) => setGenStartDate(e.target.value)}
+              onChange={(_, raw) => setGenStartDate(raw)}
             />
           </div>
           <div>
@@ -141,10 +141,10 @@ export function _InstallmentManager({ form, orderTotal }: InstallmentManagerProp
                   <FormItem>
                     {index === 0 && <FormLabel>Fecha Vencimiento</FormLabel>}
                     <FormControl>
-                      <Input
-                        type="date"
-                        value={dateField.value ? moment(dateField.value).format('YYYY-MM-DD') : ''}
-                        onChange={(e) => dateField.onChange(e.target.value ? new Date(e.target.value + 'T12:00:00') : null)}
+                      <DateInput
+                        ref={dateField.ref}
+                        value={dateField.value}
+                        onChange={(date) => dateField.onChange(date ?? null)}
                       />
                     </FormControl>
                     <FormMessage />

@@ -45,6 +45,7 @@ import {
 } from '../../../shared/validators';
 import { PARTNER_MOVEMENT_TYPE_LABELS } from '../../../shared/types';
 import { createPartnerMovement } from '../actions.server';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 interface PartnerMovementDialogProps {
   partnerId: string;
@@ -116,7 +117,7 @@ export function _PartnerMovementDialog({ partnerId }: PartnerMovementDialogProps
                   <FormItem>
                     <FormLabel>Fecha *</FormLabel>
                     <FormControl>
-                      <Input type="date" {...field} />
+                      <DateInput ref={field.ref} name={field.name} value={field.value} onChange={(_, raw) => field.onChange(raw)} onBlur={field.onBlur} />
                     </FormControl>
                     <FormMessage />
                   </FormItem>

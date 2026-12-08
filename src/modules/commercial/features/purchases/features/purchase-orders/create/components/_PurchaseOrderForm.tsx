@@ -37,7 +37,7 @@ import {
 } from '../../shared/validators';
 import type { SupplierSelectItem, ProductSelectItem } from '../../list/actions.server';
 import { formatCurrency } from '@/shared/utils/formatters';
-import moment from 'moment';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 function _LineTotals({
   form,
@@ -220,10 +220,10 @@ export function _PurchaseOrderForm({
                 <FormItem>
                   <FormLabel>Fecha de Emisión</FormLabel>
                   <FormControl>
-                    <Input
-                      type="date"
-                      value={field.value ? moment(field.value).format('YYYY-MM-DD') : ''}
-                      onChange={(e) => field.onChange(e.target.value ? new Date(e.target.value + 'T12:00:00') : null)}
+                    <DateInput
+                      ref={field.ref}
+                      value={field.value}
+                      onChange={(date) => field.onChange(date ?? null)}
                     />
                   </FormControl>
                   <FormMessage />
@@ -241,10 +241,10 @@ export function _PurchaseOrderForm({
                   <FormItem>
                     <FormLabel>Fecha de Entrega Esperada (opcional)</FormLabel>
                     <FormControl>
-                      <Input
-                        type="date"
-                        value={field.value ? moment(field.value).format('YYYY-MM-DD') : ''}
-                        onChange={(e) => field.onChange(e.target.value ? new Date(e.target.value + 'T12:00:00') : null)}
+                      <DateInput
+                        ref={field.ref}
+                        value={field.value}
+                        onChange={(date) => field.onChange(date ?? null)}
                       />
                     </FormControl>
                     <FormMessage />

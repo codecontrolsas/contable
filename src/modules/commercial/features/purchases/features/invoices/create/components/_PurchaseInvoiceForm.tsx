@@ -43,6 +43,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Card } from '@/shared/components/ui/card';
 import { Separator } from '@/shared/components/ui/separator';
 import type { SupplierSelectItem, ProductSelectItem } from '../../list/actions.server';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 const formatCurrency = (value: number) =>
   `$${value.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -523,10 +524,10 @@ export function _PurchaseInvoiceForm({
                 <FormItem>
                   <FormLabel>Fecha de Emisión *</FormLabel>
                   <FormControl>
-                    <Input
-                      type="date"
-                      value={moment(field.value).format('YYYY-MM-DD')}
-                      onChange={(e) => field.onChange(new Date(e.target.value + 'T12:00:00'))}
+                    <DateInput
+                      ref={field.ref}
+                      value={field.value}
+                      onChange={field.onChange}
                     />
                   </FormControl>
                   <FormMessage />
@@ -542,10 +543,10 @@ export function _PurchaseInvoiceForm({
                 <FormItem>
                   <FormLabel>Fecha de Vencimiento</FormLabel>
                   <FormControl>
-                    <Input
-                      type="date"
-                      value={field.value ? moment(field.value).format('YYYY-MM-DD') : ''}
-                      onChange={(e) => field.onChange(e.target.value ? new Date(e.target.value + 'T12:00:00') : undefined)}
+                    <DateInput
+                      ref={field.ref}
+                      value={field.value}
+                      onChange={field.onChange}
                     />
                   </FormControl>
                   <FormMessage />

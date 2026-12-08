@@ -4,7 +4,6 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
-import moment from 'moment';
 
 import { Button } from '@/shared/components/ui/button';
 import {
@@ -25,6 +24,7 @@ import {
   FormMessage,
 } from '@/shared/components/ui/form';
 import { Input } from '@/shared/components/ui/input';
+import { DateInput } from '@/shared/components/common/_DateInput';
 import {
   Select,
   SelectContent,
@@ -134,10 +134,12 @@ export function _CreateBankMovementDialog({ open, onOpenChange, bankAccountId, o
                   <FormItem>
                     <FormLabel>Fecha *</FormLabel>
                     <FormControl>
-                      <Input
-                        type="date"
-                        value={field.value ? moment(field.value).format('YYYY-MM-DD') : ''}
-                        onChange={(e) => field.onChange(e.target.value ? new Date(e.target.value + 'T12:00:00') : undefined)}
+                      <DateInput
+                        ref={field.ref}
+                        name={field.name}
+                        value={field.value}
+                        onChange={field.onChange}
+                        onBlur={field.onBlur}
                       />
                     </FormControl>
                     <FormMessage />

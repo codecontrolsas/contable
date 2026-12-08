@@ -6,7 +6,6 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Plus, Settings } from 'lucide-react';
-import moment from 'moment';
 
 import {
   Dialog,
@@ -38,6 +37,7 @@ import { expenseFormSchema, type ExpenseFormInput } from '../../validators';
 import { createExpense, updateExpense, getExpenseById, getExpenseCategories } from '../../actions.server';
 import { getSuppliersForSelect } from '@/modules/commercial/features/purchases/features/invoices/list/actions.server';
 import { _CategoryManagementModal } from '../../components/_CategoryManagementModal';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 interface CreateExpenseModalProps {
   expenseId?: string;
@@ -173,13 +173,10 @@ export function _CreateExpenseModal({ expenseId, open: controlledOpen, onOpenCha
                 <FormItem>
                   <FormLabel>Fecha *</FormLabel>
                   <FormControl>
-                    <Input
-                      type="date"
-                      value={field.value ? moment(field.value).format('YYYY-MM-DD') : ''}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        field.onChange(val ? new Date(val + 'T12:00:00') : null);
-                      }}
+                    <DateInput
+                      ref={field.ref}
+                      value={field.value}
+                      onChange={(date) => field.onChange(date ?? null)}
                     />
                   </FormControl>
                   <FormMessage />
@@ -196,13 +193,10 @@ export function _CreateExpenseModal({ expenseId, open: controlledOpen, onOpenCha
               <FormItem>
                 <FormLabel>Fecha de Vencimiento (opcional)</FormLabel>
                 <FormControl>
-                  <Input
-                    type="date"
-                    value={field.value ? moment(field.value).format('YYYY-MM-DD') : ''}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      field.onChange(val ? new Date(val + 'T12:00:00') : null);
-                    }}
+                  <DateInput
+                    ref={field.ref}
+                    value={field.value}
+                    onChange={(date) => field.onChange(date ?? null)}
                   />
                 </FormControl>
                 <FormMessage />

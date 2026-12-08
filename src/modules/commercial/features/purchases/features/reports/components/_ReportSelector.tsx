@@ -10,9 +10,9 @@ import {
   SelectValue,
 } from '@/shared/components/ui/select';
 import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
 import { FileText } from 'lucide-react';
 import moment from 'moment';
+import { DateInput } from '@/shared/components/common/_DateInput';
 
 type ReportType = 'period' | 'supplier' | 'product' | 'vat';
 
@@ -99,20 +99,18 @@ export function _ReportSelector({ onGenerate, loading, suppliers = [] }: Props) 
           {/* Fecha Desde */}
           <div className="space-y-2">
             <label className="text-sm font-medium">Desde</label>
-            <Input
-              type="date"
-              value={moment(startDate).format('YYYY-MM-DD')}
-              onChange={(e) => setStartDate(new Date(e.target.value + 'T12:00:00'))}
+            <DateInput
+              value={startDate}
+              onChange={(date) => date && setStartDate(date)}
             />
           </div>
 
           {/* Fecha Hasta */}
           <div className="space-y-2">
             <label className="text-sm font-medium">Hasta</label>
-            <Input
-              type="date"
-              value={moment(endDate).format('YYYY-MM-DD')}
-              onChange={(e) => setEndDate(new Date(e.target.value + 'T12:00:00'))}
+            <DateInput
+              value={endDate}
+              onChange={(date) => date && setEndDate(date)}
             />
           </div>
 

@@ -267,7 +267,7 @@ export async function getCashflowData(
           dueDate: true,
           total: true,
           customer: { select: { name: true } },
-          receiptItems: { select: { amount: true } },
+          receiptItems: { where: { receipt: { status: { not: 'CANCELLED' } } }, select: { amount: true } },
           creditNoteApplicationsReceived: {
             select: { amount: true, creditNoteId: true },
           },
