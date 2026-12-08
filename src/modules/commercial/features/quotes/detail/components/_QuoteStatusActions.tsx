@@ -37,11 +37,14 @@ import {
 interface QuoteStatusActionsProps {
   quoteId: string;
   status: string;
+  /** Finalizado a mano (puede tener ítems sin facturar) */
+  closedManually?: boolean;
 }
 
 export function _QuoteStatusActions({
   quoteId,
   status,
+  closedManually = false,
 }: QuoteStatusActionsProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -299,7 +302,11 @@ export function _QuoteStatusActions({
       {status === 'COMPLETED' && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <CheckCircle2 className="h-4 w-4 text-blue-600" />
-          <span>Presupuesto completado. Todas las líneas fueron facturadas.</span>
+          <span>
+            {closedManually
+              ? 'Presupuesto finalizado.'
+              : 'Presupuesto completado. Todas las líneas fueron facturadas.'}
+          </span>
         </div>
       )}
 

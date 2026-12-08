@@ -10,6 +10,7 @@ import moment from 'moment';
 import { QUOTE_STATUS_LABELS } from '../shared/validators';
 import { _QuoteStatusActions } from './components/_QuoteStatusActions';
 import { _QuotePDFButton } from './components/_QuotePDFButton';
+import { _FinalizeQuoteButton, _QuoteVersionDialog, _QuoteVersionHistory } from '../versions';
 
 type Quote = Awaited<ReturnType<typeof getQuoteById>>;
 
@@ -86,7 +87,25 @@ export async function QuoteDetail({ id }: QuoteDetailProps) {
             <_QuoteStatusActions
               quoteId={quote.id}
               status={quote.status}
+              closedManually={quote.closedManually}
             />
+            {(quote.status === 'ACCEPTED' || quote.status === 'COMPLETED') && (
+              <PermissionGuard module="commercial.quotes" action="update">
+                <_QuoteVersionDialog
+                  quoteId={quote.id}
+                  currency={quote.currency}
+                  lines={quote.lines.map((line) => ({
+                    id: line.id,
+                    description: line.description || line.product.name,
+                    billingMode: line.billingMode,
+                    quantity: line.quantity,
+                    invoicedQty: line.invoicedQty,
+                    unitPrice: line.unitPrice,
+                  }))}
+                />
+                {quote.status === 'ACCEPTED' && <_FinalizeQuoteButton quoteId={quote.id} />}
+              </PermissionGuard>
+            )}
           </div>
         </div>
 
@@ -307,6 +326,9 @@ export async function QuoteDetail({ id }: QuoteDetailProps) {
             </div>
           </div>
         </Card>
+
+        {/* Historial de versiones */}
+        {quote.version > 1 && <_QuoteVersionHistory quoteId={quote.id} currency={quote.currency} />}
 
         {/* Conditions */}
         {quote.conditions && (
