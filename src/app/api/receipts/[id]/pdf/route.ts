@@ -73,6 +73,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
                 issueDate: true,
                 total: true,
                 receiptItems: {
+                  where: { receipt: { status: { not: 'CANCELLED' } } },
                   select: {
                     amount: true,
                   },

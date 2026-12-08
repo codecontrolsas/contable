@@ -169,7 +169,7 @@ SalesInvoice (FC)
 
 ```
 Receipt (Recibo)
-│  status: DRAFT → CONFIRMED
+│  status: DRAFT → CONFIRMED → CANCELLED (anulación)
 │  customerId
 │
 ├── ReceiptItem[]               # Facturas que se pagan
@@ -358,7 +358,8 @@ DRAFT ──→ CONFIRMED ──→ PAID
 ### Recibo / Orden de Pago
 
 ```
-DRAFT ──→ CONFIRMED (no se cancela)
+Recibo:        DRAFT ──→ CONFIRMED ──→ CANCELLED (cancelReceipt, revierte caja/banco/cheques/asiento)
+Orden de Pago: DRAFT ──→ CONFIRMED (no se cancela)
 ```
 
 ### Gasto (Expense)
@@ -495,6 +496,24 @@ OC con 3 líneas:
 | BankMovement (DEPOSIT) | Si pago por transferencia | Crea movimiento, incrementa balance bancario |
 | Check (THIRD_PARTY) | Si pago con cheque | Crea cheque en estado PORTFOLIO |
 | Asiento Contable | Siempre | Dr: Caja/Banco + Ret. Sufridas → Cr: Ctas por Cobrar |
+
+### Anular Recibo de Cobro
+
+`cancelReceipt(receiptId)` — permiso `commercial.treasury.receipts` / `approve`. Solo recibos `CONFIRMED`.
+Es la vía para corregir un recibo confirmado (no hay edición): anular y cargar uno nuevo.
+
+| Efecto | Condición | Detalle |
+|--------|-----------|---------|
+| Receipt.status | Siempre | Pasa a CANCELLED (queda como rastro) |
+| CashMovement (EXPENSE) | Si el pago tenía caja | Contramovimiento en la sesión **abierta** de la caja, decrementa expectedBalance. Sin sesión abierta → error |
+| BankMovement (WITHDRAWAL) | Por cada DEPOSIT del recibo | Contramovimiento con `receiptId`, decrementa balance bancario |
+| Check.status | Cheques en PORTFOLIO | Pasan a VOIDED. Si alguno está depositado/endosado/etc. → error, se revierte primero desde Cheques |
+| Asiento Contable | Si tiene `journalEntryId` | DRAFT → se elimina. POSTED → contraasiento fechado hoy (`reverseJournalEntryForDocument`), original queda REVERSED |
+| SalesInvoice.status | Por cada factura del recibo | Recalcula con recibos CONFIRMED + NC aplicadas: PAID / PARTIAL_PAID / CONFIRMED |
+
+Los cálculos de "cobrado" por factura excluyen recibos `CANCELLED` (pendientes de cobro, cashflow,
+dashboard, detalle y PDF de facturas, PDF de recibo). Al confirmar un recibo, el estado de la factura
+se calcula solo con recibos `CONFIRMED`.
 
 ### Confirmar Orden de Pago
 
@@ -693,6 +712,7 @@ Tanto Recibos como Órdenes de Pago soportan retenciones impositivas:
 | Confirmar NC Venta | +qty | CONFIRMED | — | — | — | Si |
 | Confirmar ND Venta | — | CONFIRMED | — | — | — | Si |
 | Confirmar Recibo | — | PAID/PARTIAL | — | — | +balance | Si |
+| Anular Recibo | — | Recalcula | — | — | -balance | Contraasiento |
 | Confirmar OP | — | PAID/PARTIAL | — | — | -balance | Si |
 
 *\* Solo si no hay remitos confirmados*

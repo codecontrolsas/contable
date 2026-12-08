@@ -285,6 +285,7 @@ export async function getInvoiceById(id: string) {
           },
         },
         receiptItems: {
+          where: { receipt: { status: { not: 'CANCELLED' } } },
           select: {
             amount: true,
             receipt: {

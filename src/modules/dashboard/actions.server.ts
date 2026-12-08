@@ -625,7 +625,7 @@ export async function getTopClientDebts(limit = 10) {
         total: true,
         customerId: true,
         customer: { select: { name: true, taxId: true } },
-        receiptItems: { select: { amount: true } },
+        receiptItems: { where: { receipt: { status: { not: 'CANCELLED' } } }, select: { amount: true } },
       },
     });
 

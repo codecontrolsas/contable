@@ -508,7 +508,7 @@ export const PAYMENT_METHOD_LABELS = {
 export const RECEIPT_STATUS_LABELS = {
   DRAFT: 'Borrador',
   CONFIRMED: 'Confirmado',
-  CANCELLED: 'Cancelado',
+  CANCELLED: 'Anulado',
 } as const;
 
 export const RECEIPT_STATUS_BADGES = {

@@ -17,7 +17,11 @@ import { CREDIT_NOTE_TYPES, isCreditNote } from '@/modules/commercial/shared/vou
 import type { CreateReceiptFormData } from '../../shared/validators';
 import { FUNDS_MOVING_PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from '../../shared/validators';
 import type { PendingInvoice, ReceiptListItem, ReceiptWithDetails } from '../../shared/types';
-import { createJournalEntryForReceipt } from '@/modules/accounting/features/integrations/commercial';
+import {
+  createJournalEntryForReceipt,
+  reverseJournalEntryForDocument,
+} from '@/modules/accounting/features/integrations/commercial';
+import { getCheckCancellationBlocker, resolveInvoiceStatusByPaidAmount } from './shared/cancellation';
 import { checkPermission } from '@/shared/lib/permissions';
 
 /**
@@ -48,6 +52,7 @@ export async function getPendingInvoices(customerId: string): Promise<PendingInv
         total: true,
         status: true,
         receiptItems: {
+          where: { receipt: { status: { not: 'CANCELLED' } } },
           select: {
             amount: true,
           },
@@ -265,8 +270,9 @@ export async function confirmReceipt(receiptId: string) {
         const invoice = item.invoice;
 
         // Calcular total pagado (recibos + NC aplicadas)
+        // Sólo recibos confirmados (este ya lo está): ni borradores ni anulados cuentan como cobro
         const existingPayments = await tx.receiptItem.aggregate({
-          where: { invoiceId: item.invoiceId },
+          where: { invoiceId: item.invoiceId, receipt: { status: 'CONFIRMED' } },
           _sum: { amount: true },
         });
 
@@ -441,6 +447,192 @@ export async function confirmReceipt(receiptId: string) {
       throw error;
     }
     throw new Error('Error al confirmar recibo');
+  }
+}
+
+/**
+ * Anula un recibo confirmado, deshaciendo todo lo que generó su confirmación:
+ * contramovimientos de caja y banco, cheques en cartera anulados, asiento anulado
+ * (o eliminado si seguía en borrador) y facturas devueltas a su saldo pendiente.
+ * El recibo queda en CANCELLED como rastro; para corregirlo se carga uno nuevo.
+ */
+export async function cancelReceipt(receiptId: string) {
+  await checkPermission('commercial.treasury.receipts', 'approve', { redirect: true });
+  const userId = await getCurrentUserId();
+  if (!userId) throw new Error('No autenticado');
+
+  const companyId = await getActiveCompanyId();
+  if (!companyId) throw new Error('No hay empresa activa');
+
+  try {
+    const receipt = await prisma.receipt.findFirst({
+      where: { id: receiptId, companyId, status: 'CONFIRMED' },
+      select: {
+        id: true,
+        fullNumber: true,
+        journalEntryId: true,
+        items: { select: { invoiceId: true } },
+        payments: {
+          select: {
+            id: true,
+            amount: true,
+            cashRegisterId: true,
+            cashRegister: { select: { name: true } },
+          },
+        },
+        bankMovements: {
+          where: { type: 'DEPOSIT' },
+          select: { id: true, bankAccountId: true, amount: true },
+        },
+      },
+    });
+
+    if (!receipt) {
+      throw new Error('Recibo no encontrado o no está confirmado');
+    }
+
+    const checks = await prisma.check.findMany({
+      where: { companyId, receiptPaymentId: { in: receipt.payments.map((p) => p.id) } },
+      select: { id: true, checkNumber: true, status: true },
+    });
+
+    const checkBlocker = getCheckCancellationBlocker(checks);
+    if (checkBlocker) throw new Error(checkBlocker);
+
+    const now = new Date();
+    const cancelDescription = `Anulación de cobro ${receipt.fullNumber}`;
+
+    await prisma.$transaction(async (tx) => {
+      // 1. Marcar anulado primero: así los recálculos de facturas ya no lo cuentan
+      await tx.receipt.update({
+        where: { id: receipt.id },
+        data: { status: 'CANCELLED' },
+      });
+
+      // 2. Contramovimientos de caja, en la sesión abierta de cada caja
+      for (const payment of receipt.payments) {
+        if (!payment.cashRegisterId) continue;
+
+        const activeSession = await tx.cashRegisterSession.findFirst({
+          where: { cashRegisterId: payment.cashRegisterId, status: 'OPEN' },
+          select: { id: true },
+        });
+
+        if (!activeSession) {
+          throw new Error(
+            `Para anular el recibo, abrí una sesión en la caja "${payment.cashRegister?.name ?? 'del cobro'}": el egreso de la anulación se registra en la sesión abierta.`
+          );
+        }
+
+        await tx.cashMovement.create({
+          data: {
+            companyId,
+            cashRegisterId: payment.cashRegisterId,
+            sessionId: activeSession.id,
+            type: 'EXPENSE',
+            amount: payment.amount,
+            date: now,
+            description: cancelDescription,
+            reference: receipt.fullNumber,
+            createdBy: userId,
+          },
+        });
+
+        await tx.cashRegisterSession.update({
+          where: { id: activeSession.id },
+          data: { expectedBalance: { decrement: payment.amount } },
+        });
+      }
+
+      // 3. Contramovimientos bancarios de los depósitos que generó el recibo
+      for (const movement of receipt.bankMovements) {
+        await tx.bankMovement.create({
+          data: {
+            companyId,
+            bankAccountId: movement.bankAccountId,
+            type: 'WITHDRAWAL',
+            amount: movement.amount,
+            date: now,
+            description: cancelDescription,
+            reference: receipt.fullNumber,
+            receiptId: receipt.id,
+            reconciled: true,
+            reconciledAt: now,
+            reconciledBy: userId,
+            createdBy: userId,
+          },
+        });
+
+        await tx.bankAccount.update({
+          where: { id: movement.bankAccountId },
+          data: { balance: { decrement: movement.amount } },
+        });
+      }
+
+      // 4. Cheques recibidos que siguen en cartera: se anulan
+      const portfolioCheckIds = checks.filter((c) => c.status === 'PORTFOLIO').map((c) => c.id);
+      if (portfolioCheckIds.length > 0) {
+        await tx.check.updateMany({
+          where: { id: { in: portfolioCheckIds } },
+          data: { status: 'VOIDED' },
+        });
+      }
+
+      // 5. Asiento contable
+      if (receipt.journalEntryId) {
+        const result = await reverseJournalEntryForDocument(
+          {
+            entryId: receipt.journalEntryId,
+            companyId,
+            userId,
+            description: `Anulación de recibo de cobro ${receipt.fullNumber}`,
+          },
+          tx
+        );
+        if (result.action === 'deleted') {
+          await tx.receipt.update({ where: { id: receipt.id }, data: { journalEntryId: null } });
+        }
+      }
+
+      // 6. Recalcular estado de las facturas cobradas
+      const invoiceIds = [...new Set(receipt.items.map((item) => item.invoiceId))];
+      for (const invoiceId of invoiceIds) {
+        const [invoice, receiptsPaid, cnApplied] = await Promise.all([
+          tx.salesInvoice.findUnique({ where: { id: invoiceId }, select: { total: true, status: true } }),
+          tx.receiptItem.aggregate({
+            where: { invoiceId, receipt: { status: 'CONFIRMED' } },
+            _sum: { amount: true },
+          }),
+          tx.salesCreditNoteApplication.aggregate({
+            where: { invoiceId },
+            _sum: { amount: true },
+          }),
+        ]);
+
+        if (!invoice || invoice.status === 'CANCELLED') continue;
+
+        const paid = Number(receiptsPaid._sum.amount || 0) + Number(cnApplied._sum.amount || 0);
+        await tx.salesInvoice.update({
+          where: { id: invoiceId },
+          data: { status: resolveInvoiceStatusByPaidAmount(Number(invoice.total), paid) },
+        });
+      }
+    });
+
+    logger.info('Recibo de cobro anulado', {
+      data: { receiptId, fullNumber: receipt.fullNumber, companyId, userId },
+    });
+
+    revalidatePath('/dashboard/commercial/treasury/receipts');
+    revalidatePath('/dashboard/commercial/invoices');
+
+    return { success: true };
+  } catch (error) {
+    logger.error('Error al anular recibo', { data: { error, receiptId } });
+    if (error instanceof Error) {
+      throw error;
+    }
+    throw new Error('Error al anular recibo');
   }
 }
 

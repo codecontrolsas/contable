@@ -34,6 +34,7 @@ import { prisma } from '@/shared/lib/prisma';
 import { logger } from '@/shared/lib/logger';
 import { isCreditNote } from '@/modules/commercial/shared/voucher-utils';
 import { resolveReceiptPaymentAccountId } from './payment-accounts';
+import { buildReversalLines } from './reversal';
 
 // Tipo para el cliente de transacción de Prisma
 type PrismaTransactionClient = Omit<
@@ -674,6 +675,100 @@ export async function createJournalEntryForReceipt(
     });
     throw error;
   }
+}
+
+// ============================================
+// ANULACIÓN: Asiento de un comprobante
+// ============================================
+
+export type DocumentEntryReversalResult =
+  | { action: 'deleted' }
+  | { action: 'reversed'; reversalEntryId: string }
+  | { action: 'none' };
+
+/**
+ * Deja sin efecto el asiento generado por un comprobante que se anula.
+ *
+ * - Borrador: se elimina, nunca impactó en los libros.
+ * - Registrado: se genera un contraasiento fechado hoy y el original pasa a REVERSED.
+ * - Ya anulado: no hace nada.
+ *
+ * Corre dentro de la transacción del comprobante: si el período está cerrado, falla todo.
+ */
+export async function reverseJournalEntryForDocument(
+  input: { entryId: string; companyId: string; userId: string; description: string },
+  tx: PrismaTransactionClient
+): Promise<DocumentEntryReversalResult> {
+  const { entryId, companyId, userId, description } = input;
+
+  const entry = await tx.journalEntry.findFirst({
+    where: { id: entryId, companyId },
+    select: {
+      id: true,
+      status: true,
+      lines: {
+        select: {
+          accountId: true,
+          debit: true,
+          credit: true,
+          description: true,
+          customerId: true,
+          supplierId: true,
+          costCenterId: true,
+          currency: true,
+          originalAmount: true,
+          exchangeRate: true,
+        },
+      },
+    },
+  });
+
+  if (!entry || entry.status === 'REVERSED') {
+    return { action: 'none' };
+  }
+
+  if (entry.status === 'DRAFT') {
+    await tx.journalEntry.delete({ where: { id: entry.id } });
+    return { action: 'deleted' };
+  }
+
+  const lines = buildReversalLines(
+    entry.lines.map((line) => ({
+      accountId: line.accountId,
+      debit: Number(line.debit),
+      credit: Number(line.credit),
+      description: line.description,
+      customerId: line.customerId,
+      supplierId: line.supplierId,
+      costCenterId: line.costCenterId,
+      currency: line.currency,
+      originalAmount: line.originalAmount != null ? Number(line.originalAmount) : null,
+      exchangeRate: line.exchangeRate != null ? Number(line.exchangeRate) : null,
+    })),
+    description
+  );
+
+  const now = new Date();
+  const reversalEntryId = await createJournalEntry({ companyId, date: now, description, lines }, tx);
+  if (!reversalEntryId) {
+    throw new Error('No se pudo generar el contraasiento');
+  }
+
+  await tx.journalEntry.update({
+    where: { id: reversalEntryId },
+    data: { status: 'POSTED', postDate: now, createdBy: userId, originalEntryId: entry.id },
+  });
+
+  await tx.journalEntry.update({
+    where: { id: entry.id },
+    data: { status: 'REVERSED', reversalEntryId, reversedBy: userId, reversedAt: now },
+  });
+
+  logger.info('Asiento de comprobante anulado con contraasiento', {
+    data: { entryId: entry.id, reversalEntryId, companyId },
+  });
+
+  return { action: 'reversed', reversalEntryId };
 }
 
 // ============================================

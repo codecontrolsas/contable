@@ -371,10 +371,52 @@ export function _TreasuryGuide() {
             <Badge variant="secondary">Borrador</Badge>
             <span>→</span>
             <Badge>Confirmado</Badge>
+            <span>→</span>
+            <Badge variant="destructive">Anulado</Badge>
           </div>
           <p className="text-sm text-muted-foreground mt-1">
             Al confirmar, se actualiza el saldo de las facturas y se genera el
             asiento contable.
+          </p>
+
+          <p className="mt-3">
+            <strong>Corregir un recibo confirmado (anular y rehacer):</strong>
+          </p>
+          <p className="text-sm text-muted-foreground">
+            Si te equivocaste en un recibo ya confirmado (por ejemplo, lo
+            imputaste a una caja cuando era a una cuenta bancaria), no se edita:
+            se anula y se carga uno nuevo con los datos correctos.
+          </p>
+          <ol className="list-decimal pl-6 space-y-2 text-muted-foreground">
+            <li>
+              En <strong>Tesorería → Recibos</strong>, abrí el menú del recibo y
+              elegí <strong>Anular Recibo</strong>
+            </li>
+            <li>
+              Al confirmar, el sistema deshace todo lo que generó el recibo:
+              <ul className="list-disc pl-6 mt-1 space-y-1">
+                <li>
+                  Registra un egreso en la caja o un débito en la cuenta bancaria
+                  por el monto cobrado (con la descripción &quot;Anulación de
+                  cobro&quot;)
+                </li>
+                <li>Las facturas vuelven a quedar con saldo pendiente</li>
+                <li>Los cheques recibidos que siguen en cartera se anulan</li>
+                <li>
+                  El asiento contable se anula con un contraasiento fechado el día
+                  de la anulación
+                </li>
+              </ul>
+            </li>
+            <li>
+              Creá un nuevo recibo con los datos correctos y confirmalo
+            </li>
+          </ol>
+          <p className="text-sm text-muted-foreground mt-1">
+            Para anular necesitás el mismo permiso que para confirmar recibos.
+            Si el cobro fue en efectivo, la caja tiene que tener una sesión
+            abierta. Si algún cheque del recibo ya fue depositado o endosado,
+            primero revertí esa operación desde <strong>Tesorería → Cheques</strong>.
           </p>
         </CardContent>
       </Card>
