@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { receiptTotal } from './receipt-totals';
 
 // ====================================
 // CASH REGISTER SCHEMAS
@@ -340,6 +341,10 @@ export const receiptItemSchema = z.object({
     .min(1, 'El monto es requerido')
     .regex(/^\d+(\.\d{1,2})?$/, 'Monto inválido (máximo 2 decimales)')
     .refine((val) => parseFloat(val) > 0, 'El monto debe ser mayor a 0'),
+  // Solo facturas con moneda de referencia (USD): el servidor recalcula amount y diferencia
+  foreignAmount: z.string().optional(),
+  paymentRate: z.string().optional(),
+  exchangeDifference: z.string().optional(),
 });
 
 // Campos base de una forma de pago (compartidos por recibos y órdenes de pago)
@@ -467,7 +472,8 @@ export const createReceiptSchema = z
       if (data.payments.length === 0 && data.withholdings.length === 0) return true;
       // Con pagos/retenciones, validar que el total sea igual al de facturas
       // Usar multiplicación por 100 y redondeo para evitar errores de punto flotante con montos grandes
-      const totalItems = data.items.reduce((sum, item) => sum + Math.round(parseFloat(item.amount) * 100), 0);
+      // Facturas en USD: la diferencia de cambio a favor de la empresa también se cobra (va a una ND)
+      const totalItems = Math.round(receiptTotal(data.items) * 100);
       const totalPayments = data.payments.reduce((sum, payment) => sum + Math.round(parseFloat(payment.amount) * 100), 0);
       const totalWithholdings = data.withholdings.reduce((sum, w) => sum + Math.round(parseFloat(w.amount) * 100), 0);
       return totalItems === totalPayments + totalWithholdings;
@@ -485,6 +491,7 @@ export const createReceiptSchema = z
 export type ReceiptItemFormData = z.infer<typeof receiptItemSchema>;
 export type ReceiptPaymentFormData = z.infer<typeof receiptPaymentSchema>;
 export type CreateReceiptFormData = z.infer<typeof createReceiptSchema>;
+export type CreateReceiptFormInput = z.input<typeof createReceiptSchema>;
 
 // ====================================
 // LABELS Y MAPPERS - RECEIPTS

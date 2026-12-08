@@ -199,6 +199,13 @@ export interface PendingInvoice {
   paidAmount: number;
   pendingAmount: number;
   status: string;
+  /** Moneda de referencia: con USD se cobra al TC del día y la diferencia va a una ND/NC */
+  currency: string;
+  exchangeRate: number | null;
+  foreignTotal: number | null;
+  pendingForeign: number | null;
+  hasCae: boolean;
+  afipEnabled: boolean;
 }
 
 // Tipo para recibo con items y pagos

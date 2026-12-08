@@ -15,7 +15,10 @@ import {
 } from '@/shared/components/common/DataTable/helpers';
 import { CREDIT_NOTE_TYPES, isCreditNote } from '@/modules/commercial/shared/voucher-utils';
 import type { CreateReceiptFormData } from '../../shared/validators';
-import { FUNDS_MOVING_PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from '../../shared/validators';
+import { createReceiptSchema, FUNDS_MOVING_PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from '../../shared/validators';
+import { receiptTotal, resolveReceiptItem, type ReceiptInvoiceBalance } from '../../shared/receipt-totals';
+import { pendingForeign, roundMoney } from '@/modules/commercial/shared/exchange-difference';
+import { computeInvoiceBalance, type InvoiceBalanceInput } from './shared/invoice-balance';
 import type { PendingInvoice, ReceiptListItem, ReceiptWithDetails } from '../../shared/types';
 import {
   createJournalEntryForReceipt,
@@ -23,6 +26,42 @@ import {
 } from '@/modules/accounting/features/integrations/commercial';
 import { getCheckCancellationBlocker, resolveInvoiceStatusByPaidAmount } from './shared/cancellation';
 import { checkPermission } from '@/shared/lib/permissions';
+
+// Campos para calcular el saldo de una factura (cobros + NC) y su moneda de referencia
+const INVOICE_BALANCE_SELECT = {
+  total: true,
+  currency: true,
+  exchangeRate: true,
+  foreignTotal: true,
+  receiptItems: {
+    where: { receipt: { status: { not: 'CANCELLED' as const } } },
+    select: { amount: true },
+  },
+  creditNoteApplicationsReceived: { select: { amount: true, creditNoteId: true } },
+  creditDebitNotes: { select: { id: true, voucherType: true, total: true, status: true } },
+} satisfies Prisma.SalesInvoiceSelect;
+
+function toReceiptInvoiceBalance(
+  invoice: InvoiceBalanceInput & {
+    fullNumber: string;
+    currency: string;
+    exchangeRate: Prisma.Decimal | null;
+    foreignTotal: Prisma.Decimal | null;
+  },
+): ReceiptInvoiceBalance {
+  const { total, pendingAmount } = computeInvoiceBalance(invoice);
+  return {
+    fullNumber: invoice.fullNumber,
+    currency: invoice.currency,
+    total,
+    pendingAmount: roundMoney(pendingAmount),
+    exchangeRate: invoice.exchangeRate != null ? Number(invoice.exchangeRate) : null,
+    foreignTotal: invoice.foreignTotal != null ? Number(invoice.foreignTotal) : null,
+  };
+}
+
+const formatPesos = (value: number) =>
+  '$' + value.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /**
  * Obtiene las facturas pendientes de cobro de un cliente
@@ -49,61 +88,38 @@ export async function getPendingInvoices(customerId: string): Promise<PendingInv
         id: true,
         fullNumber: true,
         issueDate: true,
-        total: true,
         status: true,
-        receiptItems: {
-          where: { receipt: { status: { not: 'CANCELLED' } } },
-          select: {
-            amount: true,
-          },
-        },
-        creditNoteApplicationsReceived: {
-          select: {
-            amount: true,
-            creditNoteId: true,
-          },
-        },
-        creditDebitNotes: {
-          select: {
-            id: true,
-            voucherType: true,
-            total: true,
-            status: true,
-          },
-        },
+        cae: true,
+        pointOfSale: { select: { afipEnabled: true } },
+        ...INVOICE_BALANCE_SELECT,
       },
       orderBy: { issueDate: 'asc' },
     });
 
     return invoices.map((invoice) => {
-      const receiptsPaid = invoice.receiptItems.reduce((sum, item) => sum + Number(item.amount), 0);
-      const cnAppliedExplicit = invoice.creditNoteApplicationsReceived.reduce((sum, app) => sum + Number(app.amount), 0);
-      // Fallback: NC vinculadas por originalInvoiceId sin registro explícito
-      const explicitCNIds = new Set(
-        invoice.creditNoteApplicationsReceived.map((app) => app.creditNoteId)
-      );
-      const cnLinkedRaw = invoice.creditDebitNotes
-        .filter(
-          (doc) =>
-            isCreditNote(doc.voucherType) &&
-            doc.status !== 'DRAFT' &&
-            doc.status !== 'CANCELLED' &&
-            !explicitCNIds.has(doc.id)
-        )
-        .reduce((sum, doc) => sum + Number(doc.total), 0);
-      const maxFallbackCN = Math.max(0, Number(invoice.total) - receiptsPaid - cnAppliedExplicit);
-      const cnLinked = Math.min(cnLinkedRaw, maxFallbackCN);
-      const cnApplied = cnAppliedExplicit + cnLinked;
-      const total = Number(invoice.total);
-      const paidAmount = receiptsPaid + cnApplied;
+      const balance = toReceiptInvoiceBalance(invoice);
       return {
         id: invoice.id,
         fullNumber: invoice.fullNumber,
         issueDate: invoice.issueDate,
-        total,
-        paidAmount,
-        pendingAmount: total - paidAmount,
+        total: balance.total,
+        paidAmount: roundMoney(balance.total - balance.pendingAmount),
+        pendingAmount: balance.pendingAmount,
         status: invoice.status,
+        currency: balance.currency,
+        exchangeRate: balance.exchangeRate,
+        foreignTotal: balance.foreignTotal,
+        pendingForeign:
+          balance.exchangeRate != null && balance.foreignTotal != null
+            ? pendingForeign({
+                total: balance.total,
+                pendingArs: balance.pendingAmount,
+                foreignTotal: balance.foreignTotal,
+                exchangeRate: balance.exchangeRate,
+              })
+            : null,
+        hasCae: !!invoice.cae,
+        afipEnabled: invoice.pointOfSale.afipEnabled,
       };
     });
   } catch (error) {
@@ -115,7 +131,7 @@ export async function getPendingInvoices(customerId: string): Promise<PendingInv
 /**
  * Crea un nuevo recibo de cobro (borrador)
  */
-export async function createReceipt(data: CreateReceiptFormData) {
+export async function createReceipt(rawData: CreateReceiptFormData) {
   await checkPermission('commercial.treasury.receipts', 'create', { redirect: true });
   const userId = await getCurrentUserId();
   if (!userId) throw new Error('No autenticado');
@@ -134,8 +150,35 @@ export async function createReceipt(data: CreateReceiptFormData) {
     const nextNumber = (lastReceipt?.number ?? 0) + 1;
     const fullNumber = `R-${String(nextNumber).padStart(5, '0')}`;
 
-    // Calcular total
-    const totalAmount = data.items.reduce((sum, item) => sum + parseFloat(item.amount), 0);
+    const parsed = createReceiptSchema.safeParse(rawData);
+    if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? 'Datos del recibo inválidos');
+    const data = parsed.data;
+
+    // Facturas en USD: el importe y la diferencia de cambio se recalculan acá, no se toman del navegador
+    const invoices = await prisma.salesInvoice.findMany({
+      where: { id: { in: data.items.map((item) => item.invoiceId) }, companyId, customerId: data.customerId },
+      select: { id: true, fullNumber: true, ...INVOICE_BALANCE_SELECT },
+    });
+    const items = data.items.map((item) => {
+      const invoice = invoices.find((inv) => inv.id === item.invoiceId);
+      if (!invoice) throw new Error('Una de las facturas no pertenece al cliente');
+      return { invoiceId: item.invoiceId, ...resolveReceiptItem(toReceiptInvoiceBalance(invoice), item) };
+    });
+
+    // Lo que paga el cliente: lo imputado + diferencias a favor de la empresa (van a una ND al confirmar)
+    const totalAmount = receiptTotal(
+      items.map((item) => ({ amount: String(item.amount), exchangeDifference: item.exchangeDifference })),
+    );
+    if (data.payments.length > 0 || data.withholdings.length > 0) {
+      const covered = roundMoney(
+        [...data.payments, ...data.withholdings].reduce((sum, p) => sum + parseFloat(p.amount), 0),
+      );
+      if (covered !== totalAmount) {
+        throw new Error(
+          `Los pagos y retenciones (${formatPesos(covered)}) deben sumar el total a cobrar (${formatPesos(totalAmount)})`,
+        );
+      }
+    }
 
     // Crear recibo con items y pagos en transacción
     const receipt = await prisma.$transaction(async (tx) => {
@@ -156,10 +199,13 @@ export async function createReceipt(data: CreateReceiptFormData) {
 
       // Crear items
       await tx.receiptItem.createMany({
-        data: data.items.map((item) => ({
+        data: items.map((item) => ({
           receiptId: newReceipt.id,
           invoiceId: item.invoiceId,
           amount: new Prisma.Decimal(item.amount),
+          exchangeRate: item.exchangeRate != null ? new Prisma.Decimal(item.exchangeRate) : null,
+          foreignAmount: item.foreignAmount != null ? new Prisma.Decimal(item.foreignAmount) : null,
+          exchangeDifference: item.exchangeDifference != null ? new Prisma.Decimal(item.exchangeDifference) : null,
         })),
       });
 
