@@ -51,6 +51,8 @@ export const invoiceFormSchema = z.object({
   path: ['exchangeRate'],
 });
 
+export type InvoiceFormInput = z.infer<typeof invoiceFormSchema>;
+
 // Schema para creación con transformación
 export const createInvoiceSchema = z.object({
   customerId: z.string().uuid('Cliente inválido'),

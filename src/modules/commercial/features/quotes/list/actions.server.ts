@@ -1069,6 +1069,7 @@ export async function convertQuoteToInvoiceData(
         needsCustomerCreation: true as const,
         leadData: quote.lead,
         quoteId: quote.id,
+        currency: quote.currency,
         invoiceLines: selectedLines.map((sel) => {
           const line = quote.lines.find((l) => l.id === sel.lineId)!;
           return {
@@ -1089,6 +1090,7 @@ export async function convertQuoteToInvoiceData(
       needsCustomerCreation: false as const,
       customerId: quote.contractorId,
       quoteId: quote.id,
+      currency: quote.currency,
       invoiceLines: selectedLines.map((sel) => {
         const line = quote.lines.find((l) => l.id === sel.lineId)!;
         return {

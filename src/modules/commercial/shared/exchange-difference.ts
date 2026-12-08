@@ -21,6 +21,14 @@ export function netToVatIncluded(net: number, vatRate: number): number {
   return roundMoney(net * (1 + vatRate / 100));
 }
 
+/**
+ * Precio de un presupuesto (siempre neto) al pasarlo a una factura:
+ * en Factura B el formulario espera el precio con IVA incluido.
+ */
+export function quoteLineToInvoicePrice(netPrice: number, vatRate: number, voucherType: string): number {
+  return voucherType.includes('_B') ? netToVatIncluded(netPrice, vatRate) : netPrice;
+}
+
 /** Saldo pendiente de una factura expresado en la moneda de referencia */
 export function pendingForeign(p: {
   total: number;
@@ -98,4 +106,17 @@ export function splitDifferenceByVat(p: {
     const net = roundMoney(total / (1 + vatRate / 100));
     return { vatRate, net, vatAmount: roundMoney(total - net), total };
   });
+}
+
+const formatNumber = (value: number) =>
+  value.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Leyenda para facturas con moneda de referencia (detalle y PDF), o null si es en pesos */
+export function foreignReferenceLegend(invoice: {
+  currency: string;
+  foreignTotal: number | null;
+  exchangeRate: number | null;
+}): string | null {
+  if (invoice.currency === 'ARS' || invoice.foreignTotal == null || invoice.exchangeRate == null) return null;
+  return `Equivalente a ${invoice.currency} ${formatNumber(invoice.foreignTotal)} — TC $ ${formatNumber(invoice.exchangeRate)}`;
 }

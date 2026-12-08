@@ -7,6 +7,7 @@ import type { PdfTemplateConfig } from '@/shared/utils/pdf-themes';
 import { FALLBACK_THEME_CONFIG } from '@/shared/utils/pdf-themes';
 import { customerTaxConditionLabels } from '@/shared/utils/mappers';
 import { VOUCHER_TYPE_LABELS } from '../../features/invoices/shared/validators';
+import { foreignReferenceLegend } from '@/modules/commercial/shared/exchange-difference';
 
 // Tipo inferido de getInvoiceById
 type InvoiceData = {
@@ -37,6 +38,9 @@ type InvoiceData = {
   };
   discountTotal?: any;
   totalBeforeDiscount?: any;
+  currency?: string;
+  exchangeRate?: any;
+  foreignTotal?: any;
   globalDiscountPercent?: any;
   globalDiscountAmount?: any;
   lines: Array<{
@@ -199,6 +203,12 @@ export function mapInvoiceDataForPDF(
       vatByRate: invoiceType === 'A' ? groupVATByRate(invoice.lines) : undefined,
       totalBeforeDiscount: invoice.totalBeforeDiscount ? Number(invoice.totalBeforeDiscount) : undefined,
       discountTotal: invoice.discountTotal ? Number(invoice.discountTotal) : undefined,
+      foreignReference:
+        foreignReferenceLegend({
+          currency: invoice.currency ?? 'ARS',
+          foreignTotal: invoice.foreignTotal != null ? Number(invoice.foreignTotal) : null,
+          exchangeRate: invoice.exchangeRate != null ? Number(invoice.exchangeRate) : null,
+        }) ?? undefined,
     },
 
     notes: invoice.notes || undefined,

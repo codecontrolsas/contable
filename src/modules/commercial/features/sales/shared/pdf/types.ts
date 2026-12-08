@@ -71,6 +71,8 @@ export interface InvoicePDFData {
     total: number;
     totalBeforeDiscount?: number;
     discountTotal?: number;
+    /** Leyenda de moneda de referencia, ej. "Equivalente a USD 272,25 — TC $ 1.050,00" */
+    foreignReference?: string;
     vatByRate?: Array<{
       rate: number;
       base: number;

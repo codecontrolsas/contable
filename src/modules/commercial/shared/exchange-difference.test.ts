@@ -4,6 +4,8 @@ import {
   differenceVoucherType,
   netToVatIncluded,
   pendingForeign,
+  foreignReferenceLegend,
+  quoteLineToInvoicePrice,
   splitDifferenceByVat,
   toArs,
 } from './exchange-difference';
@@ -123,5 +125,28 @@ describe('splitDifferenceByVat', () => {
       expect(Math.round((p.net + p.vatAmount) * 100) / 100).toBe(p.total);
       expect(Math.abs(p.vatAmount - (p.net * p.vatRate) / 100)).toBeLessThanOrEqual(0.01);
     }
+  });
+});
+
+describe('quoteLineToInvoicePrice', () => {
+  it('en Factura B el precio neto del presupuesto pasa a IVA incluido', () => {
+    expect(quoteLineToInvoicePrice(225, 21, 'FACTURA_B')).toBe(272.25);
+  });
+
+  it('en A y C se mantiene el neto', () => {
+    expect(quoteLineToInvoicePrice(225, 21, 'FACTURA_A')).toBe(225);
+    expect(quoteLineToInvoicePrice(225, 21, 'FACTURA_C')).toBe(225);
+  });
+});
+
+describe('foreignReferenceLegend', () => {
+  it('arma la leyenda de una factura en dólares', () => {
+    expect(foreignReferenceLegend({ currency: 'USD', foreignTotal: 272.25, exchangeRate: 1050.5 })).toBe(
+      'Equivalente a USD 272,25 — TC $ 1.050,50',
+    );
+  });
+
+  it('no hay leyenda para facturas en pesos', () => {
+    expect(foreignReferenceLegend({ currency: 'ARS', foreignTotal: null, exchangeRate: null })).toBeNull();
   });
 });

@@ -12,6 +12,7 @@ import { _DocumentAttachment } from '@/modules/commercial/shared/components/_Doc
 import { _InvoiceLinkedDocuments } from './components/_InvoiceLinkedDocuments';
 import { _LinkInvoiceToProjection } from './components/_LinkInvoiceToProjection';
 import { _InvoicePDFButton } from './components/_InvoicePDFButton';
+import { foreignReferenceLegend } from '@/modules/commercial/shared/exchange-difference';
 
 type Invoice = Awaited<ReturnType<typeof getInvoiceById>>;
 
@@ -26,6 +27,7 @@ export async function InvoiceDetail({ id }: InvoiceDetailProps) {
   // El precio ingresado ya incluye IVA; el subtotal con IVA equivale al total.
   const isTypeB = invoice.voucherType.includes('_B');
   const grossSubtotal = Number(invoice.subtotal) + Number(invoice.vatAmount);
+  const foreignLegend = foreignReferenceLegend(invoice);
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -291,6 +293,11 @@ export async function InvoiceDetail({ id }: InvoiceDetailProps) {
                 ${Number(invoice.total).toLocaleString('es-AR', { minimumFractionDigits: 2 })}
               </span>
             </div>
+            {foreignLegend && (
+              <p className="text-right text-sm text-muted-foreground" data-testid="invoice-foreign-reference">
+                {foreignLegend}
+              </p>
+            )}
             {isTypeB && (
               <div className="mt-2 border-t pt-2">
                 <p className="text-xs italic text-muted-foreground">

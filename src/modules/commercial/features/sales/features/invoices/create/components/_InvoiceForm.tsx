@@ -42,11 +42,13 @@ import { logger } from '@/shared/lib/logger';
 import { Separator } from '@/shared/components/ui/separator';
 import type { VoucherType } from '@/generated/prisma/enums';
 import { DateInput } from '@/shared/components/common/_DateInput';
+import { quoteLineToInvoicePrice, toArs } from '@/modules/commercial/shared/exchange-difference';
+import { _InvoiceCurrencyFields } from './_InvoiceCurrencyFields';
 
 type FormInput = z.infer<typeof invoiceFormSchema>;
 
-const formatCurrency = (value: number) =>
-  `$${value.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const formatCurrency = (value: number, currency: 'ARS' | 'USD' = 'ARS') =>
+  `${currency === 'USD' ? 'US$' : '$'}${value.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 // _LineTotals removido — cálculos integrados en _InvoiceLineRow
 
@@ -72,6 +74,8 @@ function _InvoiceLineRow({
   isTypeB,
 }: InvoiceLineRowProps) {
   const line = useWatch({ control: form.control, name: `lines.${index}` });
+  const lineCurrency = useWatch({ control: form.control, name: 'currency' });
+  const fmt = (value: number) => formatCurrency(value, lineCurrency);
 
   const qty = parseFloat(line?.quantity ?? '0');
   const price = parseFloat(line?.unitPrice ?? '0');
@@ -245,13 +249,13 @@ function _InvoiceLineRow({
           />
 
           {/* Subtotal (calculado) */}
-          <span className="text-sm font-mono text-right tabular-nums">{formatCurrency(neto)}</span>
+          <span className="text-sm font-mono text-right tabular-nums">{fmt(neto)}</span>
 
           {/* IVA (calculado) */}
-          <span className="text-sm font-mono text-right tabular-nums">{formatCurrency(iva)}</span>
+          <span className="text-sm font-mono text-right tabular-nums">{fmt(iva)}</span>
 
           {/* Total (calculado) */}
-          <span className="text-sm font-mono text-right font-semibold tabular-nums">{formatCurrency(total)}</span>
+          <span className="text-sm font-mono text-right font-semibold tabular-nums">{fmt(total)}</span>
 
           {/* Eliminar */}
           <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={onRemove}>
@@ -276,7 +280,7 @@ function _InvoiceLineRow({
           />
           {discountValue > 0 && (
             <span className="text-xs font-mono text-orange-600 self-center text-right">
-              Dto: -{formatCurrency(discountValue)}
+              Dto: -{fmt(discountValue)}
             </span>
           )}
         </div>
@@ -352,7 +356,7 @@ function _InvoiceLineRow({
             name={`lines.${index}.unitPrice`}
             render={({ field }) => (
               <FormItem>
-                <FormLabel className="text-xs">Precio Unit.</FormLabel>
+                <FormLabel className="text-xs">Precio Unit.{lineCurrency === 'USD' ? ' (USD)' : ''}</FormLabel>
                 <FormControl>
                   <Input {...field} type="text" inputMode="decimal" placeholder="0.00" />
                 </FormControl>
@@ -409,10 +413,10 @@ function _InvoiceLineRow({
         </div>
 
         <div className="flex flex-wrap justify-end gap-3 text-sm font-mono pt-1">
-          {discountValue > 0 && <span className="text-orange-600">Dto: -{formatCurrency(discountValue)}</span>}
-          <span className="text-muted-foreground">Neto: {formatCurrency(neto)}</span>
-          <span className="text-muted-foreground">IVA: {formatCurrency(iva)}</span>
-          <span className="font-semibold">Total: {formatCurrency(total)}</span>
+          {discountValue > 0 && <span className="text-orange-600">Dto: -{fmt(discountValue)}</span>}
+          <span className="text-muted-foreground">Neto: {fmt(neto)}</span>
+          <span className="text-muted-foreground">IVA: {fmt(iva)}</span>
+          <span className="font-semibold">Total: {fmt(total)}</span>
         </div>
       </div>
     </div>
@@ -492,6 +496,8 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
     fromQuoteId: string;
     quoteLineQuantities: Array<{ lineId: string; quantity: number }>;
   } | null>(null);
+  // Precios netos del presupuesto y último precio aplicado, para re-aplicarlos si cambia la letra (B = IVA incluido)
+  const quoteNetPricesRef = useRef<Array<{ net: number; vatRate: number; applied: string }>>([]);
 
   // Load pre-filled data from sessionStorage when coming from a quote conversion
   useEffect(() => {
@@ -505,6 +511,7 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
       const data = JSON.parse(raw) as {
         fromQuoteId: string;
         customerId: string;
+        currency?: string;
         lines: Array<{
           productId: string;
           description: string;
@@ -528,6 +535,9 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
         form.setValue('customerId', data.customerId);
       }
 
+      // Moneda del presupuesto (solo Pesos o Dólares)
+      form.setValue('currency', data.currency === 'USD' ? 'USD' : 'ARS');
+
       // Set lines
       if (data.lines.length > 0) {
         // Clear existing lines first
@@ -536,13 +546,19 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
           remove(i);
         }
 
-        // Add quote lines
-        for (const line of data.lines) {
+        // Add quote lines (el presupuesto guarda precios netos; en Factura B van con IVA incluido)
+        const voucherType = form.getValues('voucherType') ?? '';
+        quoteNetPricesRef.current = data.lines.map((line) => {
+          const net = parseFloat(line.unitPrice);
+          const vatRate = parseFloat(line.vatRate);
+          return { net, vatRate, applied: String(quoteLineToInvoicePrice(net, vatRate, voucherType)) };
+        });
+        for (const [i, line] of data.lines.entries()) {
           append({
             productId: line.productId,
             description: line.description,
             quantity: line.quantity,
-            unitPrice: line.unitPrice,
+            unitPrice: quoteNetPricesRef.current[i].applied,
             vatRate: line.vatRate,
             discountPercent: line.discountPercent || undefined,
             discountAmount: line.discountAmount || undefined,
@@ -681,6 +697,21 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
   const isTypeC = watchedVoucherType?.endsWith('_C') || false;
   // Factura B: importes con IVA incluido (Régimen de Transparencia Fiscal - Ley 27.743)
   const isTypeB = watchedVoucherType?.endsWith('_B') || false;
+  const watchedCurrency = form.watch('currency');
+  const watchedRate = parseFloat(form.watch('exchangeRate') ?? '');
+  const money = (value: number) => formatCurrency(value, watchedCurrency);
+
+  // Líneas traídas de un presupuesto: si cambia la letra, re-aplicar el precio (neto ↔ IVA incluido)
+  // salvo que el usuario lo haya modificado a mano
+  useEffect(() => {
+    const voucherType = form.getValues('voucherType') ?? '';
+    quoteNetPricesRef.current.forEach((quoteLine, idx) => {
+      if (form.getValues(`lines.${idx}.unitPrice`) !== quoteLine.applied) return;
+      const price = String(quoteLineToInvoicePrice(quoteLine.net, quoteLine.vatRate, voucherType));
+      quoteLine.applied = price;
+      form.setValue(`lines.${idx}.unitPrice`, price);
+    });
+  }, [isTypeB]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!isTypeC) return;
@@ -956,6 +987,8 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
                 </FormItem>
               )}
             />
+
+            <_InvoiceCurrencyFields form={form} />
           </div>
         </Card>
 
@@ -975,7 +1008,7 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
               <div className="hidden lg:grid lg:grid-cols-[minmax(240px,2fr)_90px_110px_100px_90px_110px_110px_110px_36px] gap-3 px-2 pb-2 border-b text-xs font-medium text-muted-foreground uppercase tracking-wider">
                 <span>Producto / Descripción</span>
                 <span className="text-right">Cant.</span>
-                <span className="text-right">P. Unit.</span>
+                <span className="text-right">P. Unit.{watchedCurrency === 'USD' ? ' (USD)' : ''}</span>
                 <span className="text-right">Dto.</span>
                 <span className="text-right">IVA %</span>
                 <span className="text-right">Subtotal</span>
@@ -1115,18 +1148,18 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
                 <>
                   <div className="flex justify-between">
                     <span>Subtotal (antes dto):</span>
-                    <span className="font-mono">{formatCurrency(totals.subtotalBeforeDiscount)}</span>
+                    <span className="font-mono">{money(totals.subtotalBeforeDiscount)}</span>
                   </div>
                   {totals.lineDiscounts > 0 && (
                     <div className="flex justify-between text-orange-600">
                       <span>Descuento líneas:</span>
-                      <span className="font-mono">-{formatCurrency(totals.lineDiscounts)}</span>
+                      <span className="font-mono">-{money(totals.lineDiscounts)}</span>
                     </div>
                   )}
                   {totals.globalDiscount > 0 && (
                     <div className="flex justify-between text-orange-600">
                       <span>Descuento global:</span>
-                      <span className="font-mono">-{formatCurrency(totals.globalDiscount)}</span>
+                      <span className="font-mono">-{money(totals.globalDiscount)}</span>
                     </div>
                   )}
                 </>
@@ -1135,26 +1168,34 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
                 <div className="flex justify-between">
                   <span>Subtotal:</span>
                   <span className="font-mono">
-                    {formatCurrency(totals.subtotal + totals.vatAmount)}
+                    {money(totals.subtotal + totals.vatAmount)}
                   </span>
                 </div>
               ) : (
                 <>
                   <div className="flex justify-between">
                     <span>Base Imponible:</span>
-                    <span className="font-mono">{formatCurrency(totals.subtotal)}</span>
+                    <span className="font-mono">{money(totals.subtotal)}</span>
                   </div>
                   <div className="flex justify-between">
                     <span>IVA:</span>
-                    <span className="font-mono">{formatCurrency(totals.vatAmount)}</span>
+                    <span className="font-mono">{money(totals.vatAmount)}</span>
                   </div>
                 </>
               )}
               <Separator />
               <div className="flex justify-between text-lg font-semibold">
                 <span>Total:</span>
-                <span className="font-mono">{formatCurrency(totals.total)}</span>
+                <span className="font-mono">{money(totals.total)}</span>
               </div>
+              {watchedCurrency === 'USD' && (
+                <div className="flex justify-between text-sm text-muted-foreground" data-testid="invoice-ars-equivalent">
+                  <span>Se factura en pesos (aprox.):</span>
+                  <span className="font-mono">
+                    {watchedRate > 0 ? formatCurrency(toArs(totals.total, watchedRate)) : 'falta el tipo de cambio'}
+                  </span>
+                </div>
+              )}
               {isTypeB && (
                 <div className="mt-2 border-t pt-2">
                   <p className="text-xs italic text-muted-foreground">
@@ -1162,7 +1203,7 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
                   </p>
                   <div className="flex justify-between text-sm">
                     <span className="text-muted-foreground">IVA Contenido:</span>
-                    <span className="font-mono">{formatCurrency(totals.vatAmount)}</span>
+                    <span className="font-mono">{money(totals.vatAmount)}</span>
                   </div>
                 </div>
               )}
