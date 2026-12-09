@@ -44,6 +44,8 @@ export interface QuotePDFData {
   // Líneas de productos
   lines: Array<{
     description: string;
+    /** Línea a consumo: sin cantidad ni importe (se factura según se consume) */
+    isConsumption: boolean;
     quantity: number;
     unitOfMeasure: string;
     unitPrice: number;

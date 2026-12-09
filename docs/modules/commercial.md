@@ -107,7 +107,7 @@ commercial/
 │
 ├── expenses/                       # Gastos
 ├── leads/                          # Leads comerciales
-├── quotes/                         # Presupuestos
+├── quotes/                         # Presupuestos (list, create, edit, detail, versions)
 ├── contacts/                       # Contactos
 └── overview/                       # Dashboard comercial
 ```
@@ -500,6 +500,29 @@ La factura se emite **en pesos** (a ARCA siempre `PES`, cotización 1) con una m
 - Fuera de alcance: facturar en DOL a ARCA, cuenta contable propia para diferencias de cambio
   (usa Ventas), otras monedas, compras.
 
+### Presupuestos: Líneas a Consumo, Versiones y Pendientes al Facturar
+
+- **Tipos de línea** (`QuoteLine.billingMode`): `FIXED` (cantidad vendida, ej. 12 meses de abono) y
+  `CONSUMPTION` (a consumo, sin cantidad: `quantity = 0`, importes 0, no suma al total; solo descuento porcentual).
+  Totales: `quotes/shared/quote-calculations.ts` (`computeQuoteAmounts`).
+- **Vencimiento**: solo vencen los presupuestos `SENT`; uno `ACCEPTED` sigue facturable.
+- **Facturar**: cada `SalesInvoiceLine` guarda `quoteLineId`. El formulario de factura muestra el panel
+  *Pendiente de presupuestos aceptados* (`getCustomerPendingQuoteLines`) y el botón *Facturar* del presupuesto usa el
+  mismo vínculo. Reglas puras en `commercial/shared/quote-invoicing.ts`:
+  - pendiente = cantidad − facturado (a consumo: sin tope);
+  - el descuento en importe de una línea fija se prorratea por la cantidad facturada; el global no pasa a la factura;
+  - la línea debe ser de la misma empresa y cliente, de un presupuesto `ACCEPTED` y no superar lo pendiente.
+- **Conteo** (`commercial/shared/quote-invoicing.server.ts`): `createInvoice`/`updateInvoice` validan;
+  `confirmInvoice` (solo facturas) vuelve a validar y suma `invoicedQty`; `cancelInvoice` de una factura confirmada lo
+  resta. Estado del presupuesto: `ACCEPTED → COMPLETED` cuando no tiene líneas a consumo y todo está facturado;
+  vuelve a `ACCEPTED` si se anula una factura, salvo que se haya finalizado a mano (`closedManually`).
+  Facturas viejas sin `quoteLineId` no tocan presupuestos.
+- **Versiones** (`quotes/versions/`): `createQuoteVersion` (ACCEPTED/COMPLETED, permiso `update`) guarda un
+  `QuoteVersion` con el snapshot de líneas y totales, suma cantidad / cambia precio de líneas existentes, recalcula
+  totales, `version + 1`, borra `closedManually` y deja `ACCEPTED` (o `COMPLETED` si no queda nada pendiente).
+  `finalizeQuote` pasa un `ACCEPTED` a `COMPLETED` con `closedManually = true`. `getQuoteVersions` arma el historial.
+- Futuro: precios con vigencia por fecha (desde/hasta la próxima actualización).
+
 ### Facturación Parcial de OC
 
 ```
@@ -560,6 +583,7 @@ OC con 3 líneas:
 | Stock +qty | Si es NC | Restaura stock (devolución del cliente) |
 | Asiento Contable | Siempre | Dr: Ctas por Cobrar → Cr: Ventas + IVA DF |
 | Auto-compensación NC | Si es NC | Aplica NC contra facturas pendientes |
+| Presupuesto +invoicedQty | Si es factura con líneas `quoteLineId` | Revalida pendiente y estado; recalcula estado del presupuesto |
 
 ### Confirmar Recibo de Cobro
 

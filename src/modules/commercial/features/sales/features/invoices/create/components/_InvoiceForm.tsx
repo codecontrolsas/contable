@@ -4,7 +4,7 @@ import { useForm, useFieldArray, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/shared/components/ui/button';
 import {
   Form,
@@ -31,7 +31,6 @@ import {
 import { Plus, Trash2, BadgePercent } from 'lucide-react';
 import { getDiscountPresetsForSelect } from '@/modules/company/features/discount-presets/list/actions.server';
 import { createInvoice, updateInvoice, getAllowedVoucherTypesForCustomer, getCustomerInvoicesForSelect } from '../../list/actions.server';
-import { updateQuoteAfterInvoice } from '@/modules/commercial/features/quotes/list/actions.server';
 import { isCreditNote, isDebitNote } from '@/modules/commercial/shared/voucher-utils';
 import { invoiceFormSchema, VOUCHER_TYPE_LABELS } from '../../shared/validators';
 import { z } from 'zod';
@@ -44,6 +43,8 @@ import type { VoucherType } from '@/generated/prisma/enums';
 import { DateInput } from '@/shared/components/common/_DateInput';
 import { productPriceForInvoice, quoteLineToInvoicePrice, toArs } from '@/modules/commercial/shared/exchange-difference';
 import { _InvoiceCurrencyFields } from './_InvoiceCurrencyFields';
+import { _QuotePendingPanel } from './_QuotePendingPanel';
+import { pendingLineToInvoiceLine, type PendingQuoteLine } from '../../shared/quote-line-to-invoice';
 
 type FormInput = z.infer<typeof invoiceFormSchema>;
 
@@ -61,6 +62,8 @@ interface InvoiceLineRowProps {
   onRemove: () => void;
   isTypeC: boolean;
   isTypeB: boolean;
+  /** Número del presupuesto del que viene la línea, si se conoce */
+  quoteLineLabel?: string;
 }
 
 function _InvoiceLineRow({
@@ -72,6 +75,7 @@ function _InvoiceLineRow({
   onRemove,
   isTypeC,
   isTypeB,
+  quoteLineLabel,
 }: InvoiceLineRowProps) {
   const line = useWatch({ control: form.control, name: `lines.${index}` });
   const lineCurrency = useWatch({ control: form.control, name: 'currency' });
@@ -265,19 +269,29 @@ function _InvoiceLineRow({
 
         {/* Segunda fila: descripción editable */}
         <div className="grid grid-cols-[minmax(240px,2fr)_1fr] gap-3">
-          <FormField
-            control={form.control}
-            name={`lines.${index}.description`}
-            render={({ field }) => (
-              <FormControl>
-                <Input
-                  {...field}
-                  placeholder="Descripción del producto o servicio"
-                  className="h-7 text-xs text-muted-foreground border-dashed"
-                />
-              </FormControl>
+          <div className="flex items-center gap-2">
+            <FormField
+              control={form.control}
+              name={`lines.${index}.description`}
+              render={({ field }) => (
+                <FormControl>
+                  <Input
+                    {...field}
+                    placeholder="Descripción del producto o servicio"
+                    className="h-7 text-xs text-muted-foreground border-dashed"
+                  />
+                </FormControl>
+              )}
+            />
+            {line?.quoteLineId && (
+              <span
+                className="shrink-0 rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                data-testid={`invoice-line-from-quote-${index}`}
+              >
+                {quoteLineLabel ?? 'De presupuesto'}
+              </span>
             )}
-          />
+          </div>
           {discountValue > 0 && (
             <span className="text-xs font-mono text-orange-600 self-center text-right">
               Dto: -{fmt(discountValue)}
@@ -450,6 +464,7 @@ interface InvoiceFormProps {
 
 export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create', invoiceId, initialData, fromQuoteId }: InvoiceFormProps) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const isEdit = mode === 'edit';
   const [totals, setTotals] = useState({
     subtotalBeforeDiscount: 0,
@@ -491,11 +506,8 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
     name: 'lines',
   });
 
-  // Quote conversion data stored in ref for post-creation update
-  const quoteConversionRef = useRef<{
-    fromQuoteId: string;
-    quoteLineQuantities: Array<{ lineId: string; quantity: number }>;
-  } | null>(null);
+  // Presupuesto del que viene cada línea (para mostrarlo en la fila)
+  const [quoteLineLabels, setQuoteLineLabels] = useState<Record<string, string>>({});
   // Precios netos del presupuesto y último precio aplicado, para re-aplicarlos si cambia la letra (B = IVA incluido)
   const quoteNetPricesRef = useRef<Array<{ net: number; vatRate: number; applied: string }>>([]);
 
@@ -520,14 +532,8 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
           vatRate: string;
           discountPercent: string;
           discountAmount: string;
+          quoteLineId?: string;
         }>;
-        quoteLineQuantities: Array<{ lineId: string; quantity: number }>;
-      };
-
-      // Store quote data for post-creation
-      quoteConversionRef.current = {
-        fromQuoteId: data.fromQuoteId,
-        quoteLineQuantities: data.quoteLineQuantities,
       };
 
       // Set customer
@@ -562,6 +568,7 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
             vatRate: line.vatRate,
             discountPercent: line.discountPercent || undefined,
             discountAmount: line.discountAmount || undefined,
+            quoteLineId: line.quoteLineId ?? '',
           });
         }
       }
@@ -698,6 +705,7 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
   // Factura B: importes con IVA incluido (Régimen de Transparencia Fiscal - Ley 27.743)
   const isTypeB = watchedVoucherType?.endsWith('_B') || false;
   const watchedCurrency = form.watch('currency');
+  const watchedLines = useWatch({ control: form.control, name: 'lines' });
   const watchedRate = parseFloat(form.watch('exchangeRate') ?? '');
   const money = (value: number) => formatCurrency(value, watchedCurrency);
 
@@ -745,6 +753,27 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
     fetchInvoices();
   }, [showOriginalInvoice, watchedCustomerId]);
 
+  // Agregar un ítem pendiente de un presupuesto aceptado
+  const handleAddFromQuote = (quoteLine: PendingQuoteLine) => {
+    const currentLines = form.getValues('lines');
+    if (currentLines.length === 0 && (quoteLine.currency === 'ARS' || quoteLine.currency === 'USD')) {
+      form.setValue('currency', quoteLine.currency);
+    }
+    const voucherType = form.getValues('voucherType') ?? '';
+    const invoiceLine = pendingLineToInvoiceLine(quoteLine, voucherType);
+    // Recordar el precio neto para re-aplicarlo si cambia la letra (B = IVA incluido)
+    quoteNetPricesRef.current[currentLines.length] = {
+      net: quoteLine.unitPrice,
+      vatRate: quoteLine.vatRate,
+      applied: invoiceLine.unitPrice,
+    };
+    append({ ...invoiceLine, vatRate: isTypeC ? '0' : invoiceLine.vatRate });
+    setQuoteLineLabels((prev) => ({
+      ...prev,
+      [quoteLine.quoteLineId]: `Presupuesto ${quoteLine.quoteNumber}`,
+    }));
+  };
+
   const handleAddLine = () => {
     append({
       productId: '',
@@ -780,28 +809,12 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
 
       if (isEdit && invoiceId) {
         await updateInvoice(invoiceId, data);
+        queryClient.invalidateQueries({ queryKey: ['pending-quote-lines'] });
         toast.success('Factura actualizada correctamente');
         router.push(`/dashboard/commercial/invoices/${invoiceId}`);
       } else {
         await createInvoice(data);
-
-        // Si viene de un presupuesto, actualizar las cantidades facturadas
-        if (quoteConversionRef.current) {
-          try {
-            await updateQuoteAfterInvoice(
-              quoteConversionRef.current.fromQuoteId,
-              quoteConversionRef.current.quoteLineQuantities.map((lq) => ({
-                lineId: lq.lineId,
-                invoicedQty: lq.quantity,
-              })),
-            );
-          } catch (quoteError) {
-            logger.error('Error al actualizar presupuesto después de facturar', {
-              data: { error: quoteError },
-            });
-            toast.warning('La factura se creó pero no se pudo actualizar el presupuesto');
-          }
-        }
+        queryClient.invalidateQueries({ queryKey: ['pending-quote-lines'] });
 
         toast.success('Factura creada correctamente');
         router.push('/dashboard/commercial/invoices');
@@ -997,6 +1010,17 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
           </div>
         </Card>
 
+        {/* Ítems pendientes de presupuestos aceptados (solo facturas) */}
+        {watchedCustomerId && !showOriginalInvoice && (
+          <_QuotePendingPanel
+            customerId={watchedCustomerId}
+            invoiceCurrency={watchedCurrency === 'USD' ? 'USD' : 'ARS'}
+            invoiceHasLines={(watchedLines?.length ?? 0) > 0}
+            invoiceQuoteLineIds={(watchedLines ?? []).map((l) => l?.quoteLineId ?? '').filter(Boolean)}
+            onAdd={handleAddFromQuote}
+          />
+        )}
+
         {/* Detalle de Productos/Servicios */}
         <Card className="p-6">
           <div className="flex items-center justify-between mb-4">
@@ -1034,6 +1058,7 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
                     onRemove={() => remove(index)}
                     isTypeC={isTypeC}
                     isTypeB={isTypeB}
+                    quoteLineLabel={quoteLineLabels[watchedLines?.[index]?.quoteLineId ?? '']}
                   />
                 ))}
               </div>

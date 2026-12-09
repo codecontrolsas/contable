@@ -35,6 +35,8 @@ import {
   updateQuote,
 } from '../../list/actions.server';
 import { quoteFormSchema } from '../../shared/validators';
+import { computeQuoteAmounts } from '../../shared/quote-calculations';
+import { _QuoteLineBillingModeField, _QuoteLineQuantityInput } from './_QuoteLineBillingModeField';
 import { z } from 'zod';
 import { useEffect, useState } from 'react';
 import { Card } from '@/shared/components/ui/card';
@@ -68,8 +70,11 @@ function _QuoteLineRow({
   onRemove,
 }: QuoteLineRowProps) {
   const line = useWatch({ control: form.control, name: `lines.${index}` });
+  const isConsumption = line?.billingMode === 'CONSUMPTION';
+  // Líneas a consumo: no tienen cantidad ni importe en el presupuesto
+  const showAmount = (value: number) => (isConsumption ? '—' : formatCurrency(value));
 
-  const qty = parseFloat(line?.quantity ?? '0');
+  const qty = isConsumption ? 0 : parseFloat(line?.quantity ?? '0');
   const price = parseFloat(line?.unitPrice ?? '0');
   const dtoPercent = parseFloat(line?.discountPercent ?? '0');
   const dtoAmount = parseFloat(line?.discountAmount ?? '0');
@@ -123,20 +128,11 @@ function _QuoteLineRow({
           />
 
           {/* Cantidad */}
-          <FormField
-            control={form.control}
-            name={`lines.${index}.quantity`}
-            render={({ field }) => (
-              <FormControl>
-                <Input
-                  {...field}
-                  type="text"
-                  inputMode="decimal"
-                  placeholder="1"
-                  className="h-9 text-sm text-right font-mono"
-                />
-              </FormControl>
-            )}
+          <_QuoteLineQuantityInput
+            form={form}
+            index={index}
+            isConsumption={isConsumption}
+            className="h-9 text-sm text-right font-mono"
           />
 
           {/* Precio Unit. */}
@@ -251,17 +247,17 @@ function _QuoteLineRow({
 
           {/* Subtotal (calculado) */}
           <span className="text-sm font-mono text-right tabular-nums">
-            {formatCurrency(neto)}
+            {showAmount(neto)}
           </span>
 
           {/* IVA (calculado) */}
           <span className="text-sm font-mono text-right tabular-nums">
-            {formatCurrency(iva)}
+            {showAmount(iva)}
           </span>
 
           {/* Total (calculado) */}
           <span className="text-sm font-mono text-right font-semibold tabular-nums">
-            {formatCurrency(total)}
+            {showAmount(total)}
           </span>
 
           {/* Eliminar */}
@@ -276,8 +272,8 @@ function _QuoteLineRow({
           </Button>
         </div>
 
-        {/* Segunda fila: descripción */}
-        <div className="grid grid-cols-[minmax(240px,2fr)_1fr] gap-3">
+        {/* Segunda fila: descripción y tipo de línea */}
+        <div className="grid grid-cols-[minmax(240px,2fr)_120px_1fr] gap-3">
           <FormField
             control={form.control}
             name={`lines.${index}.description`}
@@ -291,6 +287,7 @@ function _QuoteLineRow({
               </FormControl>
             )}
           />
+          <_QuoteLineBillingModeField form={form} index={index} />
           {discountValue > 0 && (
             <span className="text-xs font-mono text-orange-600 self-center text-right">
               Dto: -{formatCurrency(discountValue)}
@@ -357,23 +354,14 @@ function _QuoteLineRow({
         />
 
         <div className="grid grid-cols-2 gap-3">
-          <FormField
-            control={form.control}
-            name={`lines.${index}.quantity`}
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel className="text-xs">Cantidad</FormLabel>
-                <FormControl>
-                  <Input
-                    {...field}
-                    type="text"
-                    inputMode="decimal"
-                    placeholder="1"
-                  />
-                </FormControl>
-              </FormItem>
-            )}
-          />
+          <FormItem>
+            <FormLabel className="text-xs">Tipo</FormLabel>
+            <_QuoteLineBillingModeField form={form} index={index} className="h-9" />
+          </FormItem>
+          <FormItem>
+            <FormLabel className="text-xs">Cantidad</FormLabel>
+            <_QuoteLineQuantityInput form={form} index={index} isConsumption={isConsumption} />
+          </FormItem>
           <FormField
             control={form.control}
             name={`lines.${index}.unitPrice`}
@@ -451,12 +439,12 @@ function _QuoteLineRow({
             </span>
           )}
           <span className="text-muted-foreground">
-            Neto: {formatCurrency(neto)}
+            Neto: {showAmount(neto)}
           </span>
           <span className="text-muted-foreground">
-            IVA: {formatCurrency(iva)}
+            IVA: {showAmount(iva)}
           </span>
-          <span className="font-semibold">Total: {formatCurrency(total)}</span>
+          <span className="font-semibold">Total: {showAmount(total)}</span>
         </div>
       </div>
     </div>
@@ -548,96 +536,41 @@ export function QuoteForm({
     name: 'recipientType',
   });
 
-  // Recalcular totales cuando cambien las líneas o descuentos globales
+  // Recalcular totales cuando cambien las líneas o descuentos globales (las líneas a consumo no suman)
   useEffect(() => {
+    const toNumber = (value: string | undefined) => {
+      const n = parseFloat(value ?? '');
+      return isNaN(n) ? 0 : n;
+    };
+    const toNullable = (value: string | undefined) => {
+      const n = parseFloat(value ?? '');
+      return isNaN(n) ? null : n;
+    };
     const subscription = form.watch((value) => {
-      if (value.lines) {
-        let subtotalBeforeDiscount = 0;
-        let totalLineDiscounts = 0;
-        let vatAmount = 0;
-
-        const lineDetails = value.lines.map((line) => {
-          const qty = parseFloat(line?.quantity ?? '0');
-          const price = parseFloat(line?.unitPrice ?? '0');
-          const vat = parseFloat(line?.vatRate ?? '0');
-          const dtoPercent = parseFloat(line?.discountPercent ?? '0');
-          const dtoAmount = parseFloat(line?.discountAmount ?? '0');
-
-          const baseAmount =
-            isNaN(qty) || isNaN(price)
-              ? 0
-              : Math.round(qty * price * 100) / 100;
-
-          let discountValue = 0;
-          if (!isNaN(dtoPercent) && dtoPercent > 0) {
-            discountValue =
-              Math.round(baseAmount * (dtoPercent / 100) * 100) / 100;
-          } else if (!isNaN(dtoAmount) && dtoAmount > 0) {
-            discountValue =
-              Math.round(Math.min(dtoAmount, baseAmount) * 100) / 100;
-          }
-
-          const lineSubtotal =
-            Math.round((baseAmount - discountValue) * 100) / 100;
-
-          subtotalBeforeDiscount += baseAmount;
-          totalLineDiscounts += discountValue;
-
-          return { lineSubtotal, vat: isNaN(vat) ? 0 : vat };
-        });
-
-        const sumLineSubtotals =
-          Math.round(
-            lineDetails.reduce((s, l) => s + l.lineSubtotal, 0) * 100,
-          ) / 100;
-
-        // Descuento global
-        const globalDtoPercent = parseFloat(
-          value.globalDiscountPercent ?? '0',
-        );
-        const globalDtoAmount = parseFloat(
-          value.globalDiscountAmount ?? '0',
-        );
-        let globalDiscount = 0;
-        if (!isNaN(globalDtoPercent) && globalDtoPercent > 0) {
-          globalDiscount =
-            Math.round(
-              sumLineSubtotals * (globalDtoPercent / 100) * 100,
-            ) / 100;
-        } else if (!isNaN(globalDtoAmount) && globalDtoAmount > 0) {
-          globalDiscount =
-            Math.round(
-              Math.min(globalDtoAmount, sumLineSubtotals) * 100,
-            ) / 100;
-        }
-
-        // Distribuir descuento global proporcionalmente para calcular IVA
-        lineDetails.forEach((line) => {
-          const weight =
-            sumLineSubtotals > 0
-              ? line.lineSubtotal / sumLineSubtotals
-              : 0;
-          const lineGlobalDiscount = globalDiscount * weight;
-          const adjustedSubtotal = Math.max(
-            line.lineSubtotal - lineGlobalDiscount,
-            0,
-          );
-          vatAmount += adjustedSubtotal * (line.vat / 100);
-        });
-
-        const subtotal =
-          Math.round((sumLineSubtotals - globalDiscount) * 100) / 100;
-
-        setTotals({
-          subtotalBeforeDiscount:
-            Math.round(subtotalBeforeDiscount * 100) / 100,
-          lineDiscounts: Math.round(totalLineDiscounts * 100) / 100,
-          globalDiscount: Math.round(globalDiscount * 100) / 100,
-          subtotal: Math.round(subtotal * 100) / 100,
-          vatAmount: Math.round(vatAmount * 100) / 100,
-          total: Math.round((subtotal + vatAmount) * 100) / 100,
-        });
-      }
+      if (!value.lines) return;
+      const amounts = computeQuoteAmounts({
+        lines: value.lines.map((line) => ({
+          billingMode: line?.billingMode === 'CONSUMPTION' ? 'CONSUMPTION' : 'FIXED',
+          quantity: toNumber(line?.quantity),
+          unitPrice: toNumber(line?.unitPrice),
+          vatRate: toNumber(line?.vatRate),
+          discountPercent: toNullable(line?.discountPercent),
+          discountAmount: toNullable(line?.discountAmount),
+        })),
+        globalDiscountPercent: toNullable(value.globalDiscountPercent),
+        globalDiscountAmount: toNullable(value.globalDiscountAmount),
+      });
+      const round2 = (n: number) => Math.round(n * 100) / 100;
+      const subtotalBeforeDiscount = round2(amounts.lines.reduce((acc, l) => acc + l.baseAmount, 0));
+      const lineDiscounts = round2(amounts.lines.reduce((acc, l) => acc + l.discountValue, 0));
+      setTotals({
+        subtotalBeforeDiscount,
+        lineDiscounts,
+        globalDiscount: round2(amounts.discountTotal - lineDiscounts),
+        subtotal: amounts.subtotal,
+        vatAmount: amounts.vatAmount,
+        total: amounts.total,
+      });
     });
 
     return () => subscription.unsubscribe();
@@ -647,6 +580,7 @@ export function QuoteForm({
     append({
       productId: '',
       description: '',
+      billingMode: 'FIXED',
       quantity: '1',
       unitPrice: '0',
       vatRate: '21',

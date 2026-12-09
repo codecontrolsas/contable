@@ -10,6 +10,7 @@ import moment from 'moment';
 import { QuoteStatusBadge } from '../shared/QuoteStatusBadge';
 import { _QuoteStatusActions } from './components/_QuoteStatusActions';
 import { _QuotePDFButton } from './components/_QuotePDFButton';
+import { _FinalizeQuoteButton, _QuoteVersionDialog, _QuoteVersionHistory } from '../versions';
 import { _QuoteAttachments } from './components/_QuoteAttachments';
 import { getQuoteAttachments } from './attachment-actions.server';
 
@@ -47,6 +48,11 @@ export async function QuoteDetail({ id }: QuoteDetailProps) {
               <div className="flex items-center gap-3">
                 <h2 className="text-2xl font-bold tracking-tight">
                   Presupuesto {quote.number}
+                  {quote.version > 1 && (
+                    <span className="ml-2 text-base font-normal text-muted-foreground" data-testid="quote-version">
+                      v{quote.version}
+                    </span>
+                  )}
                 </h2>
                 <QuoteStatusBadge status={quote.status} />
               </div>
@@ -66,7 +72,25 @@ export async function QuoteDetail({ id }: QuoteDetailProps) {
             <_QuoteStatusActions
               quoteId={quote.id}
               status={quote.status}
+              closedManually={quote.closedManually}
             />
+            {(quote.status === 'ACCEPTED' || quote.status === 'COMPLETED') && (
+              <PermissionGuard module="commercial.quotes" action="update">
+                <_QuoteVersionDialog
+                  quoteId={quote.id}
+                  currency={quote.currency}
+                  lines={quote.lines.map((line) => ({
+                    id: line.id,
+                    description: line.description || line.product.name,
+                    billingMode: line.billingMode,
+                    quantity: line.quantity,
+                    invoicedQty: line.invoicedQty,
+                    unitPrice: line.unitPrice,
+                  }))}
+                />
+                {quote.status === 'ACCEPTED' && <_FinalizeQuoteButton quoteId={quote.id} />}
+              </PermissionGuard>
+            )}
           </div>
         </div>
 
@@ -176,7 +200,13 @@ export async function QuoteDetail({ id }: QuoteDetailProps) {
                       </div>
                     </td>
                     <td className="py-3 text-right font-mono">
-                      {line.quantity.toFixed(3)} {line.product.unitOfMeasure}
+                      {line.billingMode === 'CONSUMPTION' ? (
+                        <span className="font-sans text-xs text-muted-foreground">Según consumo</span>
+                      ) : (
+                        <>
+                          {line.quantity.toFixed(3)} {line.product.unitOfMeasure}
+                        </>
+                      )}
                     </td>
                     <td className="py-3 text-right font-mono">
                       {formatARS(line.unitPrice)}
@@ -192,25 +222,36 @@ export async function QuoteDetail({ id }: QuoteDetailProps) {
                       {line.vatRate.toFixed(2)}%
                     </td>
                     <td className="py-3 text-right font-mono">
-                      {formatARS(line.subtotal)}
+                      {line.billingMode === 'CONSUMPTION' ? '—' : formatARS(line.subtotal)}
                     </td>
                     <td className="py-3 text-right font-mono">
-                      {formatARS(line.vatAmount)}
+                      {line.billingMode === 'CONSUMPTION' ? '—' : formatARS(line.vatAmount)}
                     </td>
                     <td className="py-3 text-right font-mono font-semibold">
-                      {formatARS(line.total)}
+                      {line.billingMode === 'CONSUMPTION' ? '—' : formatARS(line.total)}
                     </td>
                     {showProgress && (
                       <>
                         <td className="py-3 text-right font-mono">
-                          <span className={getProgressColor(line.deliveredQty, line.quantity)}>
-                            {line.deliveredQty.toFixed(0)} / {line.quantity.toFixed(0)}
-                          </span>
+                          {line.billingMode === 'CONSUMPTION' ? (
+                            '—'
+                          ) : (
+                            <span className={getProgressColor(line.deliveredQty, line.quantity)}>
+                              {line.deliveredQty.toFixed(0)} / {line.quantity.toFixed(0)}
+                            </span>
+                          )}
                         </td>
                         <td className="py-3 text-right font-mono">
-                          <span className={getProgressColor(line.invoicedQty, line.quantity)}>
-                            {line.invoicedQty.toFixed(0)} / {line.quantity.toFixed(0)}
-                          </span>
+                          {line.billingMode === 'CONSUMPTION' ? (
+                            <span data-testid={`quote-line-consumed-${line.id}`}>
+                              Facturado: {line.invoicedQty.toLocaleString('es-AR', { maximumFractionDigits: 3 })}{' '}
+                              {line.product.unitOfMeasure}
+                            </span>
+                          ) : (
+                            <span className={getProgressColor(line.invoicedQty, line.quantity)}>
+                              {line.invoicedQty.toFixed(0)} / {line.quantity.toFixed(0)}
+                            </span>
+                          )}
                         </td>
                       </>
                     )}
@@ -270,6 +311,9 @@ export async function QuoteDetail({ id }: QuoteDetailProps) {
             </div>
           </div>
         </Card>
+
+        {/* Historial de versiones */}
+        {quote.version > 1 && <_QuoteVersionHistory quoteId={quote.id} currency={quote.currency} />}
 
         {/* Documentos adjuntos */}
         <_QuoteAttachments quoteId={quote.id} attachments={attachments} />

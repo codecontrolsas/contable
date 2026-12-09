@@ -44,7 +44,8 @@ export async function EditQuote({ id }: EditQuoteProps) {
     lines: quote.lines.map((line) => ({
       productId: line.product.id,
       description: line.description,
-      quantity: line.quantity.toString(),
+      billingMode: line.billingMode,
+      quantity: line.billingMode === 'CONSUMPTION' ? '' : line.quantity.toString(),
       unitPrice: line.unitPrice.toString(),
       vatRate: line.vatRate.toString(),
       discountPercent: line.discountPercent?.toString() ?? '',

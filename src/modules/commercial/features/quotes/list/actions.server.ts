@@ -6,6 +6,8 @@ import { logger } from '@/shared/lib/logger';
 import { getActiveCompanyId } from '@/shared/lib/company';
 import { checkPermission } from '@/shared/lib/permissions';
 import { createQuoteSchema } from '../shared/validators';
+import { computeQuoteAmounts } from '../shared/quote-calculations';
+import { pendingToInvoice, prorateDiscountAmount } from '@/modules/commercial/shared/quote-invoicing';
 import { revalidatePath } from 'next/cache';
 import { Prisma } from '@/generated/prisma/client';
 import type { DataTableSearchParams } from '@/shared/components/common/DataTable';
@@ -20,89 +22,6 @@ import moment from 'moment';
 import { deleteStoredFileSafely } from '@/shared/lib/attachments.server';
 
 // ============================================
-// CALCULATION HELPERS
-// ============================================
-
-function calculateLineAmounts(
-  quantity: number,
-  unitPrice: number,
-  vatRate: number,
-  discountPercent: number | null,
-  discountAmount: number | null,
-): {
-  baseAmount: number;
-  discountValue: number;
-  subtotal: number;
-  vatAmount: number;
-  total: number;
-} {
-  const baseAmount = quantity * unitPrice;
-
-  let discountValue = 0;
-  if (discountPercent != null && discountPercent > 0) {
-    discountValue = baseAmount * (discountPercent / 100);
-  } else if (discountAmount != null && discountAmount > 0) {
-    discountValue = Math.min(discountAmount, baseAmount);
-  }
-
-  const subtotal = baseAmount - discountValue;
-  const vatAmount = subtotal * (vatRate / 100);
-  const total = subtotal + vatAmount;
-
-  return {
-    baseAmount: Math.round(baseAmount * 100) / 100,
-    discountValue: Math.round(discountValue * 100) / 100,
-    subtotal: Math.round(subtotal * 100) / 100,
-    vatAmount: Math.round(vatAmount * 100) / 100,
-    total: Math.round(total * 100) / 100,
-  };
-}
-
-function calculateGlobalDiscount(
-  sumLineSubtotals: number,
-  globalDiscountPercent: number | null,
-  globalDiscountAmount: number | null,
-): number {
-  if (globalDiscountPercent != null && globalDiscountPercent > 0) {
-    return Math.round(sumLineSubtotals * (globalDiscountPercent / 100) * 100) / 100;
-  }
-  if (globalDiscountAmount != null && globalDiscountAmount > 0) {
-    return Math.round(Math.min(globalDiscountAmount, sumLineSubtotals) * 100) / 100;
-  }
-  return 0;
-}
-
-function calculateQuoteTotalsWithGlobalDiscount(
-  linesData: Array<{ subtotal: number; vatRate: number }>,
-  globalDiscount: number,
-): { quoteSubtotal: number; quoteVatAmount: number } {
-  const sumLineSubtotals = linesData.reduce((acc, l) => acc + l.subtotal, 0);
-
-  if (globalDiscount <= 0 || sumLineSubtotals <= 0) {
-    return {
-      quoteSubtotal: sumLineSubtotals,
-      quoteVatAmount: linesData.reduce(
-        (acc, l) => acc + l.subtotal * (l.vatRate / 100),
-        0,
-      ),
-    };
-  }
-
-  let quoteVatAmount = 0;
-  for (const line of linesData) {
-    const weight = line.subtotal / sumLineSubtotals;
-    const lineGlobalDiscount = globalDiscount * weight;
-    const discountedBase = line.subtotal - lineGlobalDiscount;
-    quoteVatAmount += discountedBase * (line.vatRate / 100);
-  }
-
-  return {
-    quoteSubtotal: Math.round((sumLineSubtotals - globalDiscount) * 100) / 100,
-    quoteVatAmount: Math.round(quoteVatAmount * 100) / 100,
-  };
-}
-
-// ============================================
 // AUTO-EXPIRE OVERDUE QUOTES
 // ============================================
 
@@ -113,7 +32,7 @@ async function checkExpiredQuotes(companyId: string) {
     const result = await prisma.quote.updateMany({
       where: {
         companyId,
-        status: { in: ['SENT', 'ACCEPTED'] },
+        status: 'SENT', // Solo vence la oferta: un presupuesto aceptado no vence
         expirationDate: { lt: now, not: null },
       },
       data: {
@@ -323,7 +242,7 @@ export async function getQuoteById(id: string) {
     if (
       quote.expirationDate &&
       moment(quote.expirationDate).isBefore(moment(), 'day') &&
-      (quote.status === 'SENT' || quote.status === 'ACCEPTED')
+      quote.status === 'SENT'
     ) {
       await prisma.quote.update({
         where: { id },
@@ -443,29 +362,32 @@ export async function createQuote(data: unknown) {
     // Obtener próximo número
     const nextNumber = await getNextQuoteNumber();
 
-    // Calcular totales de líneas
-    let totalLineDiscounts = 0;
+    // Calcular totales (las líneas a consumo no suman)
+    const amounts = computeQuoteAmounts({
+      lines: validatedData.lines.map((line) => ({
+        billingMode: line.billingMode,
+        quantity: line.quantity,
+        unitPrice: line.unitPrice,
+        vatRate: line.vatRate,
+        discountPercent: line.discountPercent,
+        discountAmount: line.discountAmount,
+      })),
+      globalDiscountPercent: validatedData.globalDiscountPercent,
+      globalDiscountAmount: validatedData.globalDiscountAmount,
+    });
 
-    const linesData = validatedData.lines.map((line) => {
-      const amounts = calculateLineAmounts(
-        line.quantity,
-        line.unitPrice,
-        line.vatRate,
-        line.discountPercent,
-        line.discountAmount,
-      );
-
-      totalLineDiscounts += amounts.discountValue;
-
+    const linesData = validatedData.lines.map((line, i) => {
+      const lineAmounts = amounts.lines[i];
       return {
         productId: line.productId,
         description: line.description,
+        billingMode: line.billingMode,
         quantity: new Prisma.Decimal(line.quantity),
         unitPrice: new Prisma.Decimal(line.unitPrice),
         vatRate: new Prisma.Decimal(line.vatRate),
-        vatAmount: new Prisma.Decimal(amounts.vatAmount),
-        subtotal: new Prisma.Decimal(amounts.subtotal),
-        total: new Prisma.Decimal(amounts.total),
+        vatAmount: new Prisma.Decimal(lineAmounts.vatAmount),
+        subtotal: new Prisma.Decimal(lineAmounts.subtotal),
+        total: new Prisma.Decimal(lineAmounts.total),
         discountPercent:
           line.discountPercent != null
             ? new Prisma.Decimal(line.discountPercent)
@@ -477,29 +399,11 @@ export async function createQuote(data: unknown) {
       };
     });
 
-    const sumLineSubtotals = linesData.reduce(
-      (acc, l) => acc + Number(l.subtotal),
-      0,
-    );
-
-    const globalDiscount = calculateGlobalDiscount(
-      sumLineSubtotals,
-      validatedData.globalDiscountPercent,
-      validatedData.globalDiscountAmount,
-    );
-
-    const { quoteSubtotal, quoteVatAmount } =
-      calculateQuoteTotalsWithGlobalDiscount(
-        validatedData.lines.map((line, i) => ({
-          subtotal: Number(linesData[i].subtotal),
-          vatRate: line.vatRate,
-        })),
-        globalDiscount,
-      );
-
-    const quoteTotal = quoteSubtotal + quoteVatAmount;
-    const totalBeforeDiscount = sumLineSubtotals;
-    const discountTotal = totalLineDiscounts + globalDiscount;
+    const quoteSubtotal = amounts.subtotal;
+    const quoteVatAmount = amounts.vatAmount;
+    const quoteTotal = amounts.total;
+    const totalBeforeDiscount = amounts.totalBeforeDiscount;
+    const discountTotal = amounts.discountTotal;
 
     // Crear presupuesto en transacción
     const quote = await prisma.$transaction(async (tx) => {
@@ -603,29 +507,32 @@ export async function updateQuote(id: string, data: unknown) {
       if (!lead) throw new Error('Lead no encontrado');
     }
 
-    // Calcular totales de líneas
-    let totalLineDiscounts = 0;
+    // Calcular totales (las líneas a consumo no suman)
+    const amounts = computeQuoteAmounts({
+      lines: validatedData.lines.map((line) => ({
+        billingMode: line.billingMode,
+        quantity: line.quantity,
+        unitPrice: line.unitPrice,
+        vatRate: line.vatRate,
+        discountPercent: line.discountPercent,
+        discountAmount: line.discountAmount,
+      })),
+      globalDiscountPercent: validatedData.globalDiscountPercent,
+      globalDiscountAmount: validatedData.globalDiscountAmount,
+    });
 
-    const linesData = validatedData.lines.map((line) => {
-      const amounts = calculateLineAmounts(
-        line.quantity,
-        line.unitPrice,
-        line.vatRate,
-        line.discountPercent,
-        line.discountAmount,
-      );
-
-      totalLineDiscounts += amounts.discountValue;
-
+    const linesData = validatedData.lines.map((line, i) => {
+      const lineAmounts = amounts.lines[i];
       return {
         productId: line.productId,
         description: line.description,
+        billingMode: line.billingMode,
         quantity: new Prisma.Decimal(line.quantity),
         unitPrice: new Prisma.Decimal(line.unitPrice),
         vatRate: new Prisma.Decimal(line.vatRate),
-        vatAmount: new Prisma.Decimal(amounts.vatAmount),
-        subtotal: new Prisma.Decimal(amounts.subtotal),
-        total: new Prisma.Decimal(amounts.total),
+        vatAmount: new Prisma.Decimal(lineAmounts.vatAmount),
+        subtotal: new Prisma.Decimal(lineAmounts.subtotal),
+        total: new Prisma.Decimal(lineAmounts.total),
         discountPercent:
           line.discountPercent != null
             ? new Prisma.Decimal(line.discountPercent)
@@ -637,29 +544,11 @@ export async function updateQuote(id: string, data: unknown) {
       };
     });
 
-    const sumLineSubtotals = linesData.reduce(
-      (acc, l) => acc + Number(l.subtotal),
-      0,
-    );
-
-    const globalDiscount = calculateGlobalDiscount(
-      sumLineSubtotals,
-      validatedData.globalDiscountPercent,
-      validatedData.globalDiscountAmount,
-    );
-
-    const { quoteSubtotal, quoteVatAmount } =
-      calculateQuoteTotalsWithGlobalDiscount(
-        validatedData.lines.map((line, i) => ({
-          subtotal: Number(linesData[i].subtotal),
-          vatRate: line.vatRate,
-        })),
-        globalDiscount,
-      );
-
-    const quoteTotal = quoteSubtotal + quoteVatAmount;
-    const totalBeforeDiscount = sumLineSubtotals;
-    const discountTotal = totalLineDiscounts + globalDiscount;
+    const quoteSubtotal = amounts.subtotal;
+    const quoteVatAmount = amounts.vatAmount;
+    const quoteTotal = amounts.total;
+    const totalBeforeDiscount = amounts.totalBeforeDiscount;
+    const discountTotal = amounts.discountTotal;
 
     // Actualizar en transacción: borrar líneas existentes y recrear
     await prisma.$transaction(async (tx) => {
@@ -890,6 +779,7 @@ export async function duplicateQuote(id: string) {
             create: original.lines.map((line) => ({
               productId: line.productId,
               description: line.description,
+              billingMode: line.billingMode,
               quantity: line.quantity,
               unitPrice: line.unitPrice,
               vatRate: line.vatRate,
@@ -952,6 +842,7 @@ export async function getQuoteLinesForConversion(quoteId: string) {
             vatRate: true,
             discountPercent: true,
             discountAmount: true,
+            billingMode: true,
             deliveredQty: true,
             invoicedQty: true,
             product: {
@@ -986,10 +877,13 @@ export async function getQuoteLinesForConversion(quoteId: string) {
           vatRate: Number(line.vatRate),
           discountPercent: line.discountPercent ? Number(line.discountPercent) : null,
           discountAmount: line.discountAmount ? Number(line.discountAmount) : null,
+          billingMode: line.billingMode,
           deliveredQty,
           invoicedQty,
           remainingToDeliver: Math.max(0, quantity - deliveredQty),
-          remainingToInvoice: Math.max(0, quantity - invoicedQty),
+          // A consumo no tiene tope: se informa como pendiente infinito
+          remainingToInvoice:
+            pendingToInvoice({ billingMode: line.billingMode, quantity, invoicedQty }) ?? Number.POSITIVE_INFINITY,
           product: line.product,
         };
       }),
@@ -1041,6 +935,7 @@ export async function convertQuoteToInvoiceData(
             vatRate: true,
             discountPercent: true,
             discountAmount: true,
+            billingMode: true,
             invoicedQty: true,
             product: {
               select: {
@@ -1064,13 +959,40 @@ export async function convertQuoteToInvoiceData(
       const line = quote.lines.find((l) => l.id === sel.lineId);
       if (!line) throw new Error(`Línea ${sel.lineId} no encontrada`);
 
-      const remaining = Number(line.quantity) - Number(line.invoicedQty);
-      if (sel.quantity > remaining) {
+      const remaining = pendingToInvoice({
+        billingMode: line.billingMode,
+        quantity: Number(line.quantity),
+        invoicedQty: Number(line.invoicedQty),
+      });
+      if (remaining != null && Math.round(sel.quantity * 1000) > Math.round(remaining * 1000)) {
         throw new Error(
           `La cantidad para "${line.product.name}" excede el pendiente de facturar (${remaining})`,
         );
       }
     }
+
+    // Línea de factura vinculada a la línea del presupuesto (el descuento en importe se prorratea)
+    const toInvoiceLine = (sel: { lineId: string; quantity: number }) => {
+      const line = quote.lines.find((l) => l.id === sel.lineId)!;
+      const discountAmount =
+        line.billingMode === 'FIXED'
+          ? prorateDiscountAmount(
+              line.discountAmount != null ? Number(line.discountAmount) : null,
+              sel.quantity,
+              Number(line.quantity),
+            )
+          : null;
+      return {
+        quoteLineId: line.id,
+        productId: line.productId,
+        description: line.description,
+        quantity: String(sel.quantity),
+        unitPrice: String(Number(line.unitPrice)),
+        vatRate: String(Number(line.vatRate)),
+        discountPercent: line.discountPercent ? String(Number(line.discountPercent)) : '',
+        discountAmount: discountAmount != null ? String(discountAmount) : '',
+      };
+    };
 
     // Si tiene lead pero no contractor, necesita crear cliente
     if (quote.leadId && !quote.contractorId) {
@@ -1079,18 +1001,7 @@ export async function convertQuoteToInvoiceData(
         leadData: quote.lead,
         quoteId: quote.id,
         currency: quote.currency,
-        invoiceLines: selectedLines.map((sel) => {
-          const line = quote.lines.find((l) => l.id === sel.lineId)!;
-          return {
-            productId: line.productId,
-            description: line.description,
-            quantity: String(sel.quantity),
-            unitPrice: String(Number(line.unitPrice)),
-            vatRate: String(Number(line.vatRate)),
-            discountPercent: line.discountPercent ? String(Number(line.discountPercent)) : '',
-            discountAmount: line.discountAmount ? String(Number(line.discountAmount)) : '',
-          };
-        }),
+        invoiceLines: selectedLines.map((sel) => toInvoiceLine(sel)),
         quoteLineQuantities: selectedLines,
       };
     }
@@ -1100,91 +1011,11 @@ export async function convertQuoteToInvoiceData(
       customerId: quote.contractorId,
       quoteId: quote.id,
       currency: quote.currency,
-      invoiceLines: selectedLines.map((sel) => {
-        const line = quote.lines.find((l) => l.id === sel.lineId)!;
-        return {
-          productId: line.productId,
-          description: line.description,
-          quantity: String(sel.quantity),
-          unitPrice: String(Number(line.unitPrice)),
-          vatRate: String(Number(line.vatRate)),
-          discountPercent: line.discountPercent ? String(Number(line.discountPercent)) : '',
-          discountAmount: line.discountAmount ? String(Number(line.discountAmount)) : '',
-        };
-      }),
+      invoiceLines: selectedLines.map((sel) => toInvoiceLine(sel)),
       quoteLineQuantities: selectedLines,
     };
   } catch (error) {
     logger.error('Error al convertir presupuesto a factura', {
-      data: { quoteId, companyId, error },
-    });
-    throw error;
-  }
-}
-
-// Actualizar presupuesto después de crear factura
-export async function updateQuoteAfterInvoice(
-  quoteId: string,
-  lineUpdates: Array<{ lineId: string; invoicedQty: number }>,
-) {
-  await checkPermission('commercial.quotes', 'update', { redirect: true });
-  const companyId = await getActiveCompanyId();
-  if (!companyId) throw new Error('No hay empresa activa');
-
-  try {
-    await prisma.$transaction(async (tx) => {
-      // Verificar que el presupuesto pertenece a la empresa
-      const quote = await tx.quote.findFirst({
-        where: { id: quoteId, companyId },
-        select: {
-          id: true,
-          lines: { select: { id: true, quantity: true, invoicedQty: true } },
-        },
-      });
-
-      if (!quote) throw new Error('Presupuesto no encontrado');
-
-      // Actualizar invoicedQty en cada línea
-      for (const update of lineUpdates) {
-        const line = quote.lines.find((l) => l.id === update.lineId);
-        if (!line) continue;
-
-        const newInvoicedQty = Number(line.invoicedQty) + update.invoicedQty;
-
-        await tx.quoteLine.update({
-          where: { id: update.lineId },
-          data: { invoicedQty: new Prisma.Decimal(newInvoicedQty) },
-        });
-      }
-
-      // Recargar líneas para verificar si todo está facturado
-      const updatedLines = await tx.quoteLine.findMany({
-        where: { quoteId },
-        select: { quantity: true, invoicedQty: true },
-      });
-
-      const allFullyInvoiced = updatedLines.every(
-        (l) => Number(l.invoicedQty) >= Number(l.quantity),
-      );
-
-      if (allFullyInvoiced) {
-        await tx.quote.update({
-          where: { id: quoteId },
-          data: { status: 'COMPLETED' },
-        });
-
-        logger.info('Presupuesto completado automáticamente', {
-          data: { quoteId, companyId },
-        });
-      }
-    });
-
-    revalidatePath('/dashboard/commercial/quotes');
-    revalidatePath(`/dashboard/commercial/quotes/${quoteId}`);
-
-    return { success: true };
-  } catch (error) {
-    logger.error('Error al actualizar presupuesto después de facturar', {
       data: { quoteId, companyId, error },
     });
     throw error;

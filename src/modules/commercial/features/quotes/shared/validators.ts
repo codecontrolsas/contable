@@ -1,13 +1,22 @@
 import { z } from 'zod';
 
 // Client-side line schema
+export const QUOTE_LINE_BILLING_MODES = ['FIXED', 'CONSUMPTION'] as const;
+
+export const QUOTE_LINE_BILLING_MODE_LABELS: Record<(typeof QUOTE_LINE_BILLING_MODES)[number], string> = {
+  FIXED: 'Fija',
+  CONSUMPTION: 'A consumo',
+};
+
+const CONSUMPTION_DISCOUNT_MESSAGE = 'Las líneas a consumo solo admiten descuento porcentual';
+const QUANTITY_REQUIRED_MESSAGE = 'La cantidad es requerida';
+
 export const quoteLineSchema = z.object({
   productId: z.string().uuid('Producto inválido'),
   description: z.string().min(1, 'La descripción es requerida'),
-  quantity: z
-    .string()
-    .min(1, 'La cantidad es requerida')
-    .regex(/^\d+(\.\d{1,3})?$/, 'Cantidad inválida'),
+  billingMode: z.enum(QUOTE_LINE_BILLING_MODES),
+  // Las líneas a consumo no tienen cantidad
+  quantity: z.string(),
   unitPrice: z
     .string()
     .min(1, 'El precio es requerido')
@@ -15,6 +24,18 @@ export const quoteLineSchema = z.object({
   vatRate: z.string().regex(/^\d+(\.\d{1,2})?$/, 'Alícuota de IVA inválida'),
   discountPercent: z.string().optional(),
   discountAmount: z.string().optional(),
+}).superRefine((line, ctx) => {
+  if (line.billingMode === 'CONSUMPTION') {
+    if (line.discountAmount && parseFloat(line.discountAmount) > 0) {
+      ctx.addIssue({ code: 'custom', message: CONSUMPTION_DISCOUNT_MESSAGE, path: ['discountAmount'] });
+    }
+    return;
+  }
+  if (!line.quantity) {
+    ctx.addIssue({ code: 'custom', message: QUANTITY_REQUIRED_MESSAGE, path: ['quantity'] });
+  } else if (!/^\d+(\.\d{1,3})?$/.test(line.quantity) || parseFloat(line.quantity) <= 0) {
+    ctx.addIssue({ code: 'custom', message: 'Cantidad inválida', path: ['quantity'] });
+  }
 });
 
 // Client-side form schema
@@ -57,10 +78,11 @@ export const createQuoteSchema = z.object({
       z.object({
         productId: z.string().uuid(),
         description: z.string().min(1),
+        billingMode: z.enum(QUOTE_LINE_BILLING_MODES).default('FIXED'),
         quantity: z
           .string()
-          .transform((val) => parseFloat(val))
-          .pipe(z.number().positive()),
+          .transform((val) => (val ? parseFloat(val) : 0))
+          .pipe(z.number().nonnegative()),
         unitPrice: z
           .string()
           .transform((val) => parseFloat(val))
@@ -79,7 +101,18 @@ export const createQuoteSchema = z.object({
           .optional()
           .transform((val) => (val ? parseFloat(val) : null))
           .pipe(z.number().nonnegative().nullable()),
-      }),
+      })
+        .superRefine((line, ctx) => {
+          if (line.billingMode === 'CONSUMPTION') {
+            if (line.discountAmount != null && line.discountAmount > 0) {
+              ctx.addIssue({ code: 'custom', message: CONSUMPTION_DISCOUNT_MESSAGE, path: ['discountAmount'] });
+            }
+          } else if (!(line.quantity > 0)) {
+            ctx.addIssue({ code: 'custom', message: QUANTITY_REQUIRED_MESSAGE, path: ['quantity'] });
+          }
+        })
+        // En líneas a consumo la cantidad se guarda en 0
+        .transform((line) => (line.billingMode === 'CONSUMPTION' ? { ...line, quantity: 0 } : line)),
     )
     .min(1),
 });

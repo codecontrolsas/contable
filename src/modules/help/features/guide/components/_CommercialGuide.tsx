@@ -30,6 +30,7 @@ import {
   CardTitle,
 } from '@/shared/components/ui/card';
 import { Separator } from '@/shared/components/ui/separator';
+import { _QuotesGuideSection } from './_QuotesGuideSection';
 
 export function _CommercialGuide() {
   return (
@@ -274,6 +275,9 @@ export function _CommercialGuide() {
         </CardContent>
       </Card>
 
+      {/* Presupuestos */}
+      <_QuotesGuideSection />
+
       {/* Facturas de Venta */}
       <Card>
         <CardHeader>
@@ -373,6 +377,17 @@ export function _CommercialGuide() {
             <strong>&quot;Equivalente a USD … — TC …&quot;</strong>. Al facturar un
             presupuesto en dólares, la factura toma esa moneda; si es Factura B,
             los precios del presupuesto (sin IVA) pasan solos a precio con IVA.
+          </p>
+
+          <p className="mt-3 text-sm text-muted-foreground">
+            <strong>Pendiente de presupuestos aceptados:</strong> al elegir el
+            cliente, si tiene presupuestos aceptados con ítems sin facturar,
+            aparece un panel con cada ítem (&quot;Pendiente 8 de 12&quot; o
+            &quot;A consumo&quot;). Con <strong>Agregar</strong> se suma a la
+            factura con el precio del presupuesto; en los ítems a consumo cargás
+            la cantidad consumida. Podés combinar ítems de varios presupuestos
+            de la misma moneda. Lo facturado se descuenta del presupuesto recién
+            al <strong>confirmar</strong> la factura.
           </p>
 
           <p className="mt-3 text-sm text-muted-foreground">
