@@ -719,7 +719,13 @@ export async function confirmInvoice(id: string) {
 
       // Facturas desde presupuestos: se cuenta lo facturado (y se vuelve a validar lo pendiente)
       if (!isND && !isNC) {
-        await applyQuoteInvoicing(tx, { companyId, customerId: invoice.customerId, currency: invoice.currency }, invoice.lines, 1);
+        await applyQuoteInvoicing(
+          tx,
+          { companyId, customerId: invoice.customerId, currency: invoice.currency },
+          invoice.lines,
+          1,
+          { draftSavedAt: invoice.updatedAt },
+        );
       }
 
       if (!isND) {

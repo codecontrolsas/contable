@@ -6,6 +6,7 @@ import {
   invoicedQtyCountError,
   nextQuoteStatusAfterInvoicing,
   quoteLineInvoiceError,
+  staleDraftError,
   type QuoteLineBillingState,
 } from './quote-invoicing';
 
@@ -37,6 +38,17 @@ const toBillingState = (line: {
   quantity: Number(line.quantity),
   invoicedQty: Number(line.invoicedQty),
 });
+
+/**
+ * Bloquea las filas de los presupuestos (en orden de id, para no cruzarse) hasta el fin de la
+ * transacción. Facturar, anular y crear una versión toman este bloqueo antes de tocar líneas,
+ * así no se intercalan y el estado se decide con datos actuales.
+ */
+export async function lockQuotes(tx: Tx, quoteIds: string[]): Promise<void> {
+  const ids = [...new Set(quoteIds)].sort();
+  if (ids.length === 0) return;
+  await tx.$queryRaw`SELECT id FROM quotes WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
+}
 
 /**
  * Verifica que las líneas de presupuesto de una factura se puedan facturar:
@@ -87,12 +99,32 @@ export async function applyQuoteInvoicing(
   ctx: Ctx,
   lines: InvoiceLineRef[],
   direction: 1 | -1,
+  opts: { draftSavedAt?: Date } = {},
 ): Promise<void> {
-  if (direction === 1) {
-    await assertQuoteLinesInvoiceable(tx, ctx, lines);
-  }
   const grouped = groupByQuoteLine(lines);
   if (grouped.size === 0) return;
+
+  const linked = await tx.quoteLine.findMany({
+    where: { id: { in: [...grouped.keys()] } },
+    select: { quoteId: true },
+  });
+  const linkedQuoteIds = linked.map((l) => l.quoteId);
+  await lockQuotes(tx, linkedQuoteIds);
+
+  if (direction === 1) {
+    await assertQuoteLinesInvoiceable(tx, ctx, lines);
+    if (opts.draftSavedAt) {
+      const versions = await tx.quoteVersion.findMany({
+        where: { quoteId: { in: linkedQuoteIds }, createdAt: { gt: opts.draftSavedAt } },
+        select: { createdAt: true, quote: { select: { number: true } } },
+      });
+      const stale = staleDraftError(
+        opts.draftSavedAt,
+        versions.map((v) => ({ quoteNumber: v.quote.number, createdAt: v.createdAt })),
+      );
+      if (stale) throw new Error(stale);
+    }
+  }
 
   const quoteIds = new Set<string>();
   for (const [quoteLineId, { quantity }] of grouped) {

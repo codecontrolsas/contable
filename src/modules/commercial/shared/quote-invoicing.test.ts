@@ -5,6 +5,7 @@ import {
   nextQuoteStatusAfterInvoicing,
   pendingToInvoice,
   prorateDiscountAmount,
+  staleDraftError,
   quoteLineInvoiceError,
   type QuoteLineBillingState,
 } from './quote-invoicing';
@@ -148,5 +149,24 @@ describe('invoicedQtyCountError', () => {
   });
   it('allows any consumption count', () => {
     expect(invoicedQtyCountError({ ...consumption(500), quoteNumber: 'PRE-0007' })).toBeNull();
+  });
+});
+
+describe('staleDraftError', () => {
+  const savedAt = new Date('2026-12-08T10:00:00Z');
+  it('rejects a draft saved before a new version of its quote', () => {
+    expect(
+      staleDraftError(savedAt, [{ quoteNumber: 'PRE-0007', createdAt: new Date('2026-12-08T11:00:00Z') }]),
+    ).toBe(
+      'El presupuesto PRE-0007 tiene una versión nueva desde que se guardó este borrador: revisá los precios y guardá el borrador antes de confirmar',
+    );
+  });
+  it('allows a draft saved after the last version', () => {
+    expect(
+      staleDraftError(savedAt, [{ quoteNumber: 'PRE-0007', createdAt: new Date('2026-12-08T09:00:00Z') }]),
+    ).toBeNull();
+  });
+  it('allows a draft when the quote has no versions', () => {
+    expect(staleDraftError(savedAt, [])).toBeNull();
   });
 });

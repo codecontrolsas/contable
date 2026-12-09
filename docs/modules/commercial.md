@@ -510,11 +510,16 @@ La factura se emite **en pesos** (a ARCA siempre `PES`, cotización 1) con una m
   *Pendiente de presupuestos aceptados* (`getCustomerPendingQuoteLines`) y el botón *Facturar* del presupuesto usa el
   mismo vínculo. Reglas puras en `commercial/shared/quote-invoicing.ts`:
   - pendiente = cantidad − facturado (a consumo: sin tope);
-  - el descuento en importe de una línea fija se prorratea por la cantidad facturada; el global no pasa a la factura;
-  - la línea debe ser de la misma empresa y cliente, de un presupuesto `ACCEPTED` y no superar lo pendiente.
+  - el descuento en importe de una línea fija se prorratea sobre lo acumulado (incluido lo ya facturado), así la suma
+    de las facturas da exactamente el descuento; el global no pasa a la factura;
+  - la línea debe ser de la misma empresa y cliente (otra empresa se informa como no encontrada), del mismo producto,
+    de un presupuesto `ACCEPTED` en la moneda de la factura y no superar lo pendiente.
 - **Conteo** (`commercial/shared/quote-invoicing.server.ts`): `createInvoice`/`updateInvoice` validan;
   `confirmInvoice` (solo facturas) vuelve a validar y suma `invoicedQty`; `cancelInvoice` de una factura confirmada lo
-  resta. Estado del presupuesto: `ACCEPTED → COMPLETED` cuando no tiene líneas a consumo y todo está facturado;
+  resta. Al confirmar, un borrador guardado (`updatedAt`) antes de una `QuoteVersion` del presupuesto se rechaza
+  hasta que se guarde de nuevo. Confirmar, anular y `createQuoteVersion` bloquean primero las filas de `quotes`
+  (`lockQuotes`, `SELECT … FOR UPDATE` en orden de id) y recién después leen o cuentan, así no se intercalan.
+  Estado del presupuesto: `ACCEPTED → COMPLETED` cuando no tiene líneas a consumo y todo está facturado;
   vuelve a `ACCEPTED` si se anula una factura, salvo que se haya finalizado a mano (`closedManually`).
   Facturas viejas sin `quoteLineId` no tocan presupuestos.
 - **Versiones** (`quotes/versions/`): `createQuoteVersion` (ACCEPTED/COMPLETED, permiso `update`) guarda un

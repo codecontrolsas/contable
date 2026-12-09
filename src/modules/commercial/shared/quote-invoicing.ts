@@ -103,3 +103,16 @@ export function invoicedQtyCountError(line: QuoteLineBillingState & { quoteNumbe
   }
   return null;
 }
+
+/**
+ * Un borrador guardado antes de una versión nueva de su presupuesto tiene precios viejos:
+ * hay que revisarlo y guardarlo de nuevo antes de confirmar.
+ */
+export function staleDraftError(
+  draftSavedAt: Date,
+  versions: Array<{ quoteNumber: string; createdAt: Date }>,
+): string | null {
+  const newer = versions.find((v) => v.createdAt.getTime() > draftSavedAt.getTime());
+  if (!newer) return null;
+  return `El presupuesto ${newer.quoteNumber} tiene una versión nueva desde que se guardó este borrador: revisá los precios y guardá el borrador antes de confirmar`;
+}
