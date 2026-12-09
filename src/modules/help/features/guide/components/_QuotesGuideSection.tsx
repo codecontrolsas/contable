@@ -55,14 +55,15 @@ export function _QuotesGuideSection() {
           <strong>Nueva versión</strong> permite agregar cantidad a una línea fija (por ejemplo, 12 meses más para
           renovar el abono) y cambiar el precio de cualquier línea, con un motivo opcional. La nueva versión queda
           aceptada directamente; el precio nuevo rige para lo que se facture desde ese momento (las facturas ya
-          emitidas no cambian). La versión anterior queda en el <strong>Historial de versiones</strong> del
+          emitidas no cambian). Un borrador de factura armado antes de la versión no se puede confirmar hasta que
+          revises sus precios y lo guardes de nuevo. La versión anterior queda en el <strong>Historial de versiones</strong> del
           detalle, con qué cambió. Si tenés el PDF actualizado, adjuntalo en los documentos del cliente.
         </p>
 
         <p>
           <strong>Finalizar:</strong> cierra un presupuesto Aceptado aunque queden ítems pendientes (por ejemplo,
           cuando termina el contrato). Sus líneas dejan de ofrecerse al facturar y un borrador que las tenga no se
-          puede confirmar. Para reabrirlo, creá una nueva versión.
+          puede confirmar. Para reabrirlo, creá una nueva versión que agregue cantidad o cambie algún precio.
         </p>
 
         <p className="text-sm text-muted-foreground">

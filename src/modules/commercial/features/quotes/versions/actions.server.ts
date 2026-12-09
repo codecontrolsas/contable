@@ -9,6 +9,7 @@ import { getActiveCompanyId } from '@/shared/lib/company';
 import { getCurrentUserId } from '@/shared/lib/current-user';
 import { checkPermission } from '@/shared/lib/permissions';
 import { nextQuoteStatusAfterInvoicing } from '@/modules/commercial/shared/quote-invoicing';
+import { lockQuotes } from '@/modules/commercial/shared/quote-invoicing.server';
 import { computeQuoteAmounts } from '../shared/quote-calculations';
 import {
   amendmentError,
@@ -74,39 +75,42 @@ export async function createQuoteVersion(
     if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? 'Datos inválidos');
     const input = parsed.data;
 
-    const quote = await prisma.quote.findFirst({
-      where: { id: quoteId, companyId },
-      select: {
-        id: true,
-        status: true,
-        version: true,
-        subtotal: true,
-        vatAmount: true,
-        total: true,
-        globalDiscountPercent: true,
-        globalDiscountAmount: true,
-        lines: { select: LINE_SELECT, orderBy: { id: 'asc' } },
-      },
-    });
-    if (!quote) throw new Error('Presupuesto no encontrado');
-    if (quote.status !== 'ACCEPTED' && quote.status !== 'COMPLETED') {
-      throw new Error('Solo se pueden versionar presupuestos aceptados o completados');
-    }
+    // Todo dentro de la transacción y con el presupuesto bloqueado: una factura que se confirma o
+    // anula en paralelo espera, y el estado se decide con lo facturado real
+    const nextVersion = await prisma.$transaction(async (tx) => {
+      await lockQuotes(tx, [quoteId]);
+      const quote = await tx.quote.findFirst({
+        where: { id: quoteId, companyId },
+        select: {
+          id: true,
+          status: true,
+          version: true,
+          subtotal: true,
+          vatAmount: true,
+          total: true,
+          globalDiscountPercent: true,
+          globalDiscountAmount: true,
+          lines: { select: LINE_SELECT, orderBy: { id: 'asc' } },
+        },
+      });
+      if (!quote) throw new Error('Presupuesto no encontrado');
+      if (quote.status !== 'ACCEPTED' && quote.status !== 'COMPLETED') {
+        throw new Error('Solo se pueden versionar presupuestos aceptados o completados');
+      }
 
-    const before = quote.lines.map(toSnapshotLine);
-    const error = amendmentError(before, input.changes);
-    if (error) throw new Error(error);
+      const before = quote.lines.map(toSnapshotLine);
+      const error = amendmentError(before, input.changes);
+      if (error) throw new Error(error);
 
-    const after = applyAmendment(before, input.changes);
-    const amounts = computeQuoteAmounts({
-      lines: after,
-      globalDiscountPercent: quote.globalDiscountPercent != null ? Number(quote.globalDiscountPercent) : null,
-      globalDiscountAmount: quote.globalDiscountAmount != null ? Number(quote.globalDiscountAmount) : null,
-    });
-    // Una versión siempre reabre; el completado automático decide si vuelve a cerrar
-    const status = nextQuoteStatusAfterInvoicing('ACCEPTED', false, after);
+      const after = applyAmendment(before, input.changes);
+      const amounts = computeQuoteAmounts({
+        lines: after,
+        globalDiscountPercent: quote.globalDiscountPercent != null ? Number(quote.globalDiscountPercent) : null,
+        globalDiscountAmount: quote.globalDiscountAmount != null ? Number(quote.globalDiscountAmount) : null,
+      });
+      // Una versión siempre reabre; el completado automático decide si vuelve a cerrar
+      const status = nextQuoteStatusAfterInvoicing('ACCEPTED', false, after);
 
-    await prisma.$transaction(async (tx) => {
       await tx.quoteVersion.create({
         data: {
           quoteId: quote.id,
@@ -148,13 +152,14 @@ export async function createQuoteVersion(
           discountTotal: new Prisma.Decimal(amounts.discountTotal),
         },
       });
+      return quote.version + 1;
     });
 
     logger.info('Nueva versión de presupuesto', {
-      data: { quoteId, companyId, version: quote.version + 1 },
+      data: { quoteId, companyId, version: nextVersion },
     });
     revalidatePath(`${QUOTE_PATH}/${quoteId}`);
-    return { success: true, version: quote.version + 1 };
+    return { success: true, version: nextVersion };
   } catch (error) {
     logger.error('Error al crear versión de presupuesto', { data: { quoteId, companyId, error } });
     if (error instanceof Error) throw error;

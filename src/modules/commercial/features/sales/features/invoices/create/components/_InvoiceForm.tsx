@@ -44,7 +44,13 @@ import { DateInput } from '@/shared/components/common/_DateInput';
 import { productPriceForInvoice, quoteLineToInvoicePrice, toArs } from '@/modules/commercial/shared/exchange-difference';
 import { _InvoiceCurrencyFields } from './_InvoiceCurrencyFields';
 import { _QuotePendingPanel } from './_QuotePendingPanel';
-import { pendingLineToInvoiceLine, type PendingQuoteLine } from '../../shared/quote-line-to-invoice';
+import {
+  pendingLineToInvoiceLine,
+  quotePriceMemoFromLines,
+  repriceQuoteLines,
+  type PendingQuoteLine,
+  type QuotePriceMemo,
+} from '../../shared/quote-line-to-invoice';
 
 type FormInput = z.infer<typeof invoiceFormSchema>;
 
@@ -509,7 +515,10 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
   // Presupuesto del que viene cada línea (para mostrarlo en la fila)
   const [quoteLineLabels, setQuoteLineLabels] = useState<Record<string, string>>({});
   // Precios netos del presupuesto y último precio aplicado, para re-aplicarlos si cambia la letra (B = IVA incluido)
-  const quoteNetPricesRef = useRef<Array<{ net: number; vatRate: number; applied: string }>>([]);
+  // Precio neto de las líneas de presupuesto, por quoteLineId, para re-aplicarlo si cambia la letra
+  const quotePricesRef = useRef<QuotePriceMemo>(
+    initialData ? quotePriceMemoFromLines(initialData.lines, initialData.voucherType ?? '') : {},
+  );
 
   // Load pre-filled data from sessionStorage when coming from a quote conversion
   useEffect(() => {
@@ -554,17 +563,17 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
 
         // Add quote lines (el presupuesto guarda precios netos; en Factura B van con IVA incluido)
         const voucherType = form.getValues('voucherType') ?? '';
-        quoteNetPricesRef.current = data.lines.map((line) => {
+        quotePricesRef.current = {};
+        for (const line of data.lines) {
           const net = parseFloat(line.unitPrice);
           const vatRate = parseFloat(line.vatRate);
-          return { net, vatRate, applied: String(quoteLineToInvoicePrice(net, vatRate, voucherType)) };
-        });
-        for (const [i, line] of data.lines.entries()) {
+          const applied = String(quoteLineToInvoicePrice(net, vatRate, voucherType));
+          if (line.quoteLineId) quotePricesRef.current[line.quoteLineId] = { net, vatRate, applied };
           append({
             productId: line.productId,
             description: line.description,
             quantity: line.quantity,
-            unitPrice: quoteNetPricesRef.current[i].applied,
+            unitPrice: applied,
             vatRate: line.vatRate,
             discountPercent: line.discountPercent || undefined,
             discountAmount: line.discountAmount || undefined,
@@ -712,13 +721,13 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
   // Líneas traídas de un presupuesto: si cambia la letra, re-aplicar el precio (neto ↔ IVA incluido)
   // salvo que el usuario lo haya modificado a mano
   useEffect(() => {
-    const voucherType = form.getValues('voucherType') ?? '';
-    quoteNetPricesRef.current.forEach((quoteLine, idx) => {
-      if (form.getValues(`lines.${idx}.unitPrice`) !== quoteLine.applied) return;
-      const price = String(quoteLineToInvoicePrice(quoteLine.net, quoteLine.vatRate, voucherType));
-      quoteLine.applied = price;
-      form.setValue(`lines.${idx}.unitPrice`, price);
-    });
+    const { updates, memo } = repriceQuoteLines(
+      form.getValues('lines'),
+      quotePricesRef.current,
+      form.getValues('voucherType') ?? '',
+    );
+    quotePricesRef.current = memo;
+    for (const { index, unitPrice } of updates) form.setValue(`lines.${index}.unitPrice`, unitPrice);
   }, [isTypeB]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -762,7 +771,7 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
     const voucherType = form.getValues('voucherType') ?? '';
     const invoiceLine = pendingLineToInvoiceLine(quoteLine, voucherType);
     // Recordar el precio neto para re-aplicarlo si cambia la letra (B = IVA incluido)
-    quoteNetPricesRef.current[currentLines.length] = {
+    quotePricesRef.current[quoteLine.quoteLineId] = {
       net: quoteLine.unitPrice,
       vatRate: quoteLine.vatRate,
       applied: invoiceLine.unitPrice,

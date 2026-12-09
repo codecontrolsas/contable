@@ -3,13 +3,18 @@
 import { prisma } from '@/shared/lib/prisma';
 import { logger } from '@/shared/lib/logger';
 import { getActiveCompanyId } from '@/shared/lib/company';
-import { checkPermission } from '@/shared/lib/permissions';
+import { checkAnyPermission } from '@/shared/lib/permissions';
 import { pendingToInvoice } from '@/modules/commercial/shared/quote-invoicing';
 import type { PendingQuoteLine } from '../shared/quote-line-to-invoice';
 
 /** Líneas pendientes de facturar de los presupuestos aceptados de un cliente */
 export async function getCustomerPendingQuoteLines(customerId: string): Promise<PendingQuoteLine[]> {
-  await checkPermission('commercial.invoices', 'create', { redirect: true });
+  // El panel se usa al crear y al editar un borrador
+  const allowed = await checkAnyPermission([
+    { module: 'commercial.invoices', action: 'create' },
+    { module: 'commercial.invoices', action: 'update' },
+  ]);
+  if (!allowed) return [];
   const companyId = await getActiveCompanyId();
   if (!companyId) throw new Error('No hay empresa activa');
 

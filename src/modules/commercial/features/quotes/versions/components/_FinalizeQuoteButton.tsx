@@ -45,7 +45,7 @@ export function _FinalizeQuoteButton({ quoteId }: { quoteId: string }) {
           <AlertDialogTitle>¿Finalizar el presupuesto?</AlertDialogTitle>
           <AlertDialogDescription>
             El presupuesto se cierra aunque queden ítems pendientes; las líneas a consumo dejan de ofrecerse al
-            facturar. Podés reabrirlo creando una nueva versión.
+            facturar. Para reabrirlo, creá una nueva versión que agregue cantidad o cambie algún precio.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
