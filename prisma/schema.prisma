@@ -168,6 +168,9 @@ model Company {
   expenseCategories ExpenseCategory[]
   expenses          Expense[]
 
+  // Documentos de clientes
+  contractorAttachments ContractorAttachment[]
+
   // Cheques y Proyecciones
   checks                  Check[]
   cashflowProjections     CashflowProjection[]
@@ -1199,10 +1202,30 @@ model Contractor {
   checks              Check[]
   deliveryNotes       DeliveryNote[]
   journalEntryLines   JournalEntryLine[]
+  attachments         ContractorAttachment[]
 
   @@unique([companyId, name])
   @@unique([companyId, taxId])
   @@map("contractors")
+}
+
+// Documento adjunto de un cliente (constancia de inscripción, etc.)
+model ContractorAttachment {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  contractorId String   @map("contractor_id") @db.Uuid
+  companyId    String   @map("company_id") @db.Uuid
+  fileName     String   @map("file_name")
+  fileKey      String   @map("file_key")
+  fileSize     Int?     @map("file_size")
+  mimeType     String?  @map("mime_type")
+  uploadedBy   String   @map("uploaded_by")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  contractor Contractor @relation(fields: [contractorId], references: [id], onDelete: Cascade)
+  company    Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([contractorId])
+  @@map("contractor_attachments")
 }
 
 // Tabla intermedia: Asignación de vehículos a contratistas
@@ -1357,6 +1380,7 @@ model Quote {
   lead         Lead?       @relation(fields: [leadId], references: [id])
   lines        QuoteLine[]
   versions     QuoteVersion[]
+  attachments  QuoteAttachment[]
 
   @@unique([companyId, number])
   @@map("quotes")
@@ -1379,6 +1403,23 @@ model QuoteVersion {
 
   @@unique([quoteId, version])
   @@map("quote_versions")
+}
+
+// Archivo adjunto de un presupuesto (PDF enviado al cliente)
+model QuoteAttachment {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  quoteId    String   @map("quote_id") @db.Uuid
+  fileName   String   @map("file_name")
+  fileKey    String   @map("file_key")
+  fileSize   Int?     @map("file_size")
+  mimeType   String?  @map("mime_type")
+  uploadedBy String   @map("uploaded_by")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  quote Quote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+
+  @@index([quoteId])
+  @@map("quote_attachments")
 }
 
 // Línea de presupuesto

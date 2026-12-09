@@ -171,7 +171,7 @@ src/shared/
 ├── components/
 │   ├── ui/                        # shadcn/ui (40+ componentes)
 │   ├── layout/                    # Sidebar, Header, CompanySelector
-│   └── common/                    # DataTable, DateInput, FileDropzone, PermissionGuard
+│   └── common/                    # DataTable, DateInput, FileDropzone, AttachmentsCard, PermissionGuard
 │
 ├── hooks/
 │   ├── useCatalogs.ts             # React Query para catalogos
@@ -193,6 +193,7 @@ src/shared/
 │   ├── company.ts                 # Multi-tenancy (getActiveCompanyId)
 │   ├── logger.ts                  # Logger (reemplaza console.*)
 │   ├── storage.ts                 # S3 presigned URLs
+│   ├── attachments.server.ts      # Lectura/validación de FormData y borrado seguro de adjuntos
 │   ├── utils.ts                   # cn() y utilidades generales
 │   ├── email.ts                   # Servicio Resend
 │   ├── excel-export.ts            # Exportacion a Excel
@@ -203,6 +204,7 @@ src/shared/
 │
 ├── utils/
 │   ├── formatters.ts              # formatDate, formatCurrency, etc.
+│   ├── attachments.ts             # validateAttachmentFile, tipos y tamaño máximo de adjuntos
 │   ├── mappers.ts                 # Labels y badges para enums
 │   ├── documentPaths.ts           # Path builders para storage
 │   └── slugify.ts                 # Slugificacion de strings

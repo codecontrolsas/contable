@@ -480,6 +480,8 @@ interface QuoteFormProps {
   mode?: 'create' | 'edit';
   quoteId?: string;
   initialData?: FormInput;
+  /** Cliente precargado al crear desde la ficha del cliente */
+  defaultCustomerId?: string;
 }
 
 export function QuoteForm({
@@ -489,6 +491,7 @@ export function QuoteForm({
   mode = 'create',
   quoteId,
   initialData,
+  defaultCustomerId,
 }: QuoteFormProps) {
   const router = useRouter();
   const isEdit = mode === 'edit';
@@ -510,7 +513,7 @@ export function QuoteForm({
     resolver: zodResolver(quoteFormSchema),
     defaultValues: initialData || {
       recipientType: 'customer',
-      customerId: '',
+      customerId: defaultCustomerId ?? '',
       leadId: '',
       issueDate: new Date(),
       expirationDate: undefined,
