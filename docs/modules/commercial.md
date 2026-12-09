@@ -514,6 +514,9 @@ La factura se emite **en pesos** (a ARCA siempre `PES`, cotización 1) con una m
     de las facturas da exactamente el descuento; el global no pasa a la factura;
   - la línea debe ser de la misma empresa y cliente (otra empresa se informa como no encontrada), del mismo producto,
     de un presupuesto `ACCEPTED` en la moneda de la factura y no superar lo pendiente.
+  - en el formulario, al cambiar la letra (A/C neto ↔ B IVA incluido) se re-precian las líneas de presupuesto que no
+    se tocaron a mano, buscándolas por `quoteLineId` (`repriceQuoteLines`); al editar un borrador el neto se recupera
+    del precio cargado (`quotePriceMemoFromLines`).
 - **Conteo** (`commercial/shared/quote-invoicing.server.ts`): `createInvoice`/`updateInvoice` validan;
   `confirmInvoice` (solo facturas) vuelve a validar y suma `invoicedQty`; `cancelInvoice` de una factura confirmada lo
   resta. Al confirmar, un borrador guardado (`updatedAt`) antes de una `QuoteVersion` del presupuesto se rechaza
