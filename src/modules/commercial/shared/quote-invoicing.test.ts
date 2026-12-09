@@ -8,6 +8,7 @@ import {
   quoteLineInvoiceError,
   type QuoteLineBillingState,
 } from './quote-invoicing';
+import type { QuoteStatus } from '@/generated/prisma/enums';
 
 const fixed = (quantity: number, invoicedQty: number): QuoteLineBillingState => ({
   billingMode: 'FIXED',
@@ -72,39 +73,62 @@ describe('prorateDiscountAmount', () => {
   it('no sold quantity gives null', () => {
     expect(prorateDiscountAmount(100, 1, 0)).toBeNull();
   });
+  it('partial invoices add up exactly to the whole discount', () => {
+    const first = prorateDiscountAmount(100, 1, 3, 0);
+    const second = prorateDiscountAmount(100, 1, 3, 1);
+    const third = prorateDiscountAmount(100, 1, 3, 2);
+    expect([first, second, third]).toEqual([33.33, 33.34, 33.33]);
+    expect(Math.round(((first ?? 0) + (second ?? 0) + (third ?? 0)) * 100) / 100).toBe(100);
+  });
 });
 
 describe('quoteLineInvoiceError', () => {
-  const ctx = { companyId: 'c1', customerId: 'cust1' };
-  const quote = { companyId: 'c1', contractorId: 'cust1', status: 'ACCEPTED' as const, number: 'PRE-0007' };
+  const ctx = { companyId: 'c1', customerId: 'cust1', currency: 'USD' };
+  const quote: { companyId: string; contractorId: string; status: QuoteStatus; number: string; currency: string } = {
+    companyId: 'c1',
+    contractorId: 'cust1',
+    status: 'ACCEPTED',
+    number: 'PRE-0007',
+    currency: 'USD',
+  };
+  const check = (
+    overrides: Partial<typeof quote> = {},
+    line: QuoteLineBillingState = fixed(12, 0),
+    requestedQty = 1,
+    productId = 'p1',
+  ) =>
+    quoteLineInvoiceError(
+      { quote: { ...quote, ...overrides }, line: { ...line, productId: 'p1' }, requestedQty, productId },
+      ctx,
+    );
 
   it('rejects line from other customer', () => {
-    expect(
-      quoteLineInvoiceError({ quote: { ...quote, contractorId: 'other' }, line: fixed(12, 0), requestedQty: 1 }, ctx),
-    ).toBe('La línea del presupuesto PRE-0007 no corresponde a este cliente');
+    expect(check({ contractorId: 'other' })).toBe('La línea del presupuesto PRE-0007 no corresponde a este cliente');
   });
-  it('rejects line from other company', () => {
-    expect(
-      quoteLineInvoiceError({ quote: { ...quote, companyId: 'c2' }, line: fixed(12, 0), requestedQty: 1 }, ctx),
-    ).toBe('La línea del presupuesto PRE-0007 no corresponde a este cliente');
+  it('line from other company looks not found and hides its number', () => {
+    expect(check({ companyId: 'c2' })).toBe('Línea de presupuesto no encontrada');
   });
   it('rejects quote not accepted', () => {
-    expect(
-      quoteLineInvoiceError({ quote: { ...quote, status: 'COMPLETED' }, line: fixed(12, 0), requestedQty: 1 }, ctx),
-    ).toBe(
+    expect(check({ status: 'COMPLETED' })).toBe(
       'El presupuesto PRE-0007 no está aceptado: quitá esa línea o reabrí el presupuesto con una nueva versión',
     );
   });
-  it('rejects quantity above pending', () => {
-    expect(quoteLineInvoiceError({ quote, line: fixed(12, 11), requestedQty: 2 }, ctx)).toBe(
-      'La cantidad supera lo pendiente del presupuesto PRE-0007 (1)',
+  it('rejects a different product than the quote line', () => {
+    expect(check({}, fixed(12, 0), 1, 'p2')).toBe(
+      'El producto de la línea no coincide con el del presupuesto PRE-0007',
     );
   });
+  it('rejects an invoice in another currency than the quote', () => {
+    expect(check({ currency: 'ARS' })).toBe('La factura no está en la moneda del presupuesto PRE-0007');
+  });
+  it('rejects quantity above pending', () => {
+    expect(check({}, fixed(12, 11), 2)).toBe('La cantidad supera lo pendiente del presupuesto PRE-0007 (1)');
+  });
   it('allows any quantity on consumption line', () => {
-    expect(quoteLineInvoiceError({ quote, line: consumption(10), requestedQty: 37.5 }, ctx)).toBeNull();
+    expect(check({}, consumption(10), 37.5)).toBeNull();
   });
   it('allows exact pending', () => {
-    expect(quoteLineInvoiceError({ quote, line: fixed(12, 8), requestedQty: 4 }, ctx)).toBeNull();
+    expect(check({}, fixed(12, 8), 4)).toBeNull();
   });
 });
 

@@ -35,31 +35,53 @@ export function nextQuoteStatusAfterInvoicing(
   return current;
 }
 
-/** Descuento en importe de una línea fija, proporcional a la cantidad que se factura. */
+/**
+ * Descuento en importe de una línea fija para lo que se factura ahora.
+ * Se calcula sobre lo acumulado (incluido lo ya facturado) para que la suma de las facturas
+ * dé exactamente el descuento total: 100 en 3 facturas → 33,33 + 33,34 + 33,33.
+ */
 export function prorateDiscountAmount(
   discountAmount: number | null,
   billedQty: number,
   soldQty: number,
+  alreadyInvoicedQty = 0,
 ): number | null {
   if (discountAmount == null || discountAmount <= 0 || soldQty <= 0) return null;
-  return Math.round(((discountAmount * billedQty) / soldQty) * 100) / 100;
+  const cumulative = (qty: number) => Math.round(((discountAmount * Math.min(qty, soldQty)) / soldQty) * 100);
+  return (cumulative(alreadyInvoicedQty + billedQty) - cumulative(alreadyInvoicedQty)) / 100;
 }
 
 /** Motivo por el que una línea de presupuesto no se puede facturar en esta factura, o `null`. */
 export function quoteLineInvoiceError(
   input: {
-    quote: { companyId: string; contractorId: string | null; status: QuoteStatus; number: string };
-    line: QuoteLineBillingState;
+    quote: {
+      companyId: string;
+      contractorId: string | null;
+      status: QuoteStatus;
+      number: string;
+      currency: string;
+    };
+    line: QuoteLineBillingState & { productId: string };
     requestedQty: number;
+    /** Producto de la línea de factura */
+    productId: string;
   },
-  ctx: { companyId: string; customerId: string },
+  ctx: { companyId: string; customerId: string; currency: string },
 ): string | null {
   const { quote, line, requestedQty } = input;
-  if (quote.companyId !== ctx.companyId || quote.contractorId !== ctx.customerId) {
+  // Otra empresa: igual que si no existiera (no se muestra el número ajeno)
+  if (quote.companyId !== ctx.companyId) return 'Línea de presupuesto no encontrada';
+  if (quote.contractorId !== ctx.customerId) {
     return `La línea del presupuesto ${quote.number} no corresponde a este cliente`;
   }
   if (quote.status !== 'ACCEPTED') {
     return `El presupuesto ${quote.number} no está aceptado: quitá esa línea o reabrí el presupuesto con una nueva versión`;
+  }
+  if (input.productId !== line.productId) {
+    return `El producto de la línea no coincide con el del presupuesto ${quote.number}`;
+  }
+  if (quote.currency !== ctx.currency) {
+    return `La factura no está en la moneda del presupuesto ${quote.number}`;
   }
   const pending = pendingToInvoice(line);
   if (pending != null && toThousandths(requestedQty) > toThousandths(pending)) {

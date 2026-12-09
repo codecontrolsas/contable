@@ -490,7 +490,7 @@ export async function createInvoice(data: unknown) {
     // Líneas traídas de presupuestos: mismo cliente, presupuesto aceptado y dentro de lo pendiente
     await assertQuoteLinesInvoiceable(
       prisma,
-      { companyId, customerId: validatedData.customerId },
+      { companyId, customerId: validatedData.customerId, currency: validatedData.currency },
       validatedData.lines,
     );
 
@@ -719,7 +719,7 @@ export async function confirmInvoice(id: string) {
 
       // Facturas desde presupuestos: se cuenta lo facturado (y se vuelve a validar lo pendiente)
       if (!isND && !isNC) {
-        await applyQuoteInvoicing(tx, { companyId, customerId: invoice.customerId }, invoice.lines, 1);
+        await applyQuoteInvoicing(tx, { companyId, customerId: invoice.customerId, currency: invoice.currency }, invoice.lines, 1);
       }
 
       if (!isND) {
@@ -967,7 +967,7 @@ export async function updateInvoice(id: string, data: unknown) {
     // Líneas traídas de presupuestos: mismo cliente, presupuesto aceptado y dentro de lo pendiente
     await assertQuoteLinesInvoiceable(
       prisma,
-      { companyId, customerId: validatedData.customerId },
+      { companyId, customerId: validatedData.customerId, currency: validatedData.currency },
       validatedData.lines,
     );
 
@@ -1107,7 +1107,7 @@ export async function cancelInvoice(id: string) {
 
       // Devolver al presupuesto lo que esta factura había facturado
       if (wasConfirmed && !isDebitNote(invoice.voucherType) && !isCreditNote(invoice.voucherType)) {
-        await applyQuoteInvoicing(tx, { companyId, customerId: invoice.customerId }, invoice.lines, -1);
+        await applyQuoteInvoicing(tx, { companyId, customerId: invoice.customerId, currency: invoice.currency }, invoice.lines, -1);
       }
 
       // Revertir stock si fue confirmada

@@ -12,18 +12,18 @@ import {
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 type Db = Tx | typeof prisma;
 
-type InvoiceLineRef = { quoteLineId: string | null; quantity: number | Prisma.Decimal };
-type Ctx = { companyId: string; customerId: string };
+type InvoiceLineRef = { quoteLineId: string | null; productId: string; quantity: number | Prisma.Decimal };
+type Ctx = { companyId: string; customerId: string; currency: string };
 
 /** Suma las cantidades de la factura por línea de presupuesto. */
-function groupByQuoteLine(lines: InvoiceLineRef[]): Map<string, number> {
-  const grouped = new Map<string, number>();
+function groupByQuoteLine(lines: InvoiceLineRef[]): Map<string, { quantity: number; productId: string }> {
+  const grouped = new Map<string, { quantity: number; productId: string }>();
   for (const line of lines) {
     if (!line.quoteLineId) continue;
     if (grouped.has(line.quoteLineId)) {
       throw new Error('La misma línea de presupuesto está cargada dos veces');
     }
-    grouped.set(line.quoteLineId, Number(line.quantity));
+    grouped.set(line.quoteLineId, { quantity: Number(line.quantity), productId: line.productId });
   }
   return grouped;
 }
@@ -54,18 +54,24 @@ export async function assertQuoteLinesInvoiceable(
     where: { id: { in: [...grouped.keys()] } },
     select: {
       id: true,
+      productId: true,
       billingMode: true,
       quantity: true,
       invoicedQty: true,
-      quote: { select: { companyId: true, contractorId: true, status: true, number: true } },
+      quote: { select: { companyId: true, contractorId: true, status: true, number: true, currency: true } },
     },
   });
 
-  for (const [quoteLineId, requestedQty] of grouped) {
+  for (const [quoteLineId, invoiceLine] of grouped) {
     const quoteLine = quoteLines.find((l) => l.id === quoteLineId);
     if (!quoteLine) throw new Error('Línea de presupuesto no encontrada');
     const error = quoteLineInvoiceError(
-      { quote: quoteLine.quote, line: toBillingState(quoteLine), requestedQty },
+      {
+        quote: quoteLine.quote,
+        line: { ...toBillingState(quoteLine), productId: quoteLine.productId },
+        requestedQty: invoiceLine.quantity,
+        productId: invoiceLine.productId,
+      },
       ctx,
     );
     if (error) throw new Error(error);
@@ -89,7 +95,7 @@ export async function applyQuoteInvoicing(
   if (grouped.size === 0) return;
 
   const quoteIds = new Set<string>();
-  for (const [quoteLineId, quantity] of grouped) {
+  for (const [quoteLineId, { quantity }] of grouped) {
     const updated = await tx.quoteLine.update({
       where: { id: quoteLineId },
       data: {

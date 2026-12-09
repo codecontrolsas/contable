@@ -56,6 +56,14 @@ describe('pendingLineToInvoiceLine', () => {
     expect(line.discountAmount).toBe('40');
   });
 
+  it('last batch takes the exact rest of the discount', () => {
+    // 1 de descuento en 8 unidades: la primera factura llevó 0,13; las 7 restantes llevan 0,87
+    const line = pendingLineToInvoiceLine(
+      { ...base, quantity: 8, invoicedQty: 1, pending: 7, discountAmount: 1 },
+      'FACTURA_A',
+    );
+    expect(line.discountAmount).toBe('0.87');
+  });
   it('keeps percentage discount', () => {
     const line = pendingLineToInvoiceLine({ ...hours, discountPercent: 10 }, 'FACTURA_A');
     expect(line.discountPercent).toBe('10');

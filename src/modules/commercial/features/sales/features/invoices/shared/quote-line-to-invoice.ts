@@ -41,7 +41,9 @@ const INVOICE_CURRENCY_LABELS: Record<'ARS' | 'USD', string> = { ARS: 'Pesos', U
 export function pendingLineToInvoiceLine(line: PendingQuoteLine, voucherType: string): InvoiceLineFromQuote {
   const quantity = line.pending ?? 0;
   const discountAmount =
-    line.billingMode === 'FIXED' ? prorateDiscountAmount(line.discountAmount, quantity, line.quantity) : null;
+    line.billingMode === 'FIXED'
+      ? prorateDiscountAmount(line.discountAmount, quantity, line.quantity, line.invoicedQty)
+      : null;
 
   return {
     quoteLineId: line.quoteLineId,
