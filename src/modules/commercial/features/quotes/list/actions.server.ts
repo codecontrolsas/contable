@@ -980,6 +980,7 @@ export async function convertQuoteToInvoiceData(
               line.discountAmount != null ? Number(line.discountAmount) : null,
               sel.quantity,
               Number(line.quantity),
+              Number(line.invoicedQty),
             )
           : null;
       return {

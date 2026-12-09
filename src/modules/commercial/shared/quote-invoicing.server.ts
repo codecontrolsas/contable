@@ -6,24 +6,25 @@ import {
   invoicedQtyCountError,
   nextQuoteStatusAfterInvoicing,
   quoteLineInvoiceError,
+  staleDraftError,
   type QuoteLineBillingState,
 } from './quote-invoicing';
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 type Db = Tx | typeof prisma;
 
-type InvoiceLineRef = { quoteLineId: string | null; quantity: number | Prisma.Decimal };
-type Ctx = { companyId: string; customerId: string };
+type InvoiceLineRef = { quoteLineId: string | null; productId: string; quantity: number | Prisma.Decimal };
+type Ctx = { companyId: string; customerId: string; currency: string };
 
 /** Suma las cantidades de la factura por línea de presupuesto. */
-function groupByQuoteLine(lines: InvoiceLineRef[]): Map<string, number> {
-  const grouped = new Map<string, number>();
+function groupByQuoteLine(lines: InvoiceLineRef[]): Map<string, { quantity: number; productId: string }> {
+  const grouped = new Map<string, { quantity: number; productId: string }>();
   for (const line of lines) {
     if (!line.quoteLineId) continue;
     if (grouped.has(line.quoteLineId)) {
       throw new Error('La misma línea de presupuesto está cargada dos veces');
     }
-    grouped.set(line.quoteLineId, Number(line.quantity));
+    grouped.set(line.quoteLineId, { quantity: Number(line.quantity), productId: line.productId });
   }
   return grouped;
 }
@@ -37,6 +38,17 @@ const toBillingState = (line: {
   quantity: Number(line.quantity),
   invoicedQty: Number(line.invoicedQty),
 });
+
+/**
+ * Bloquea las filas de los presupuestos (en orden de id, para no cruzarse) hasta el fin de la
+ * transacción. Facturar, anular y crear una versión toman este bloqueo antes de tocar líneas,
+ * así no se intercalan y el estado se decide con datos actuales.
+ */
+export async function lockQuotes(tx: Tx, quoteIds: string[]): Promise<void> {
+  const ids = [...new Set(quoteIds)].sort();
+  if (ids.length === 0) return;
+  await tx.$queryRaw`SELECT id FROM quotes WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
+}
 
 /**
  * Verifica que las líneas de presupuesto de una factura se puedan facturar:
@@ -54,18 +66,24 @@ export async function assertQuoteLinesInvoiceable(
     where: { id: { in: [...grouped.keys()] } },
     select: {
       id: true,
+      productId: true,
       billingMode: true,
       quantity: true,
       invoicedQty: true,
-      quote: { select: { companyId: true, contractorId: true, status: true, number: true } },
+      quote: { select: { companyId: true, contractorId: true, status: true, number: true, currency: true } },
     },
   });
 
-  for (const [quoteLineId, requestedQty] of grouped) {
+  for (const [quoteLineId, invoiceLine] of grouped) {
     const quoteLine = quoteLines.find((l) => l.id === quoteLineId);
     if (!quoteLine) throw new Error('Línea de presupuesto no encontrada');
     const error = quoteLineInvoiceError(
-      { quote: quoteLine.quote, line: toBillingState(quoteLine), requestedQty },
+      {
+        quote: quoteLine.quote,
+        line: { ...toBillingState(quoteLine), productId: quoteLine.productId },
+        requestedQty: invoiceLine.quantity,
+        productId: invoiceLine.productId,
+      },
       ctx,
     );
     if (error) throw new Error(error);
@@ -81,15 +99,35 @@ export async function applyQuoteInvoicing(
   ctx: Ctx,
   lines: InvoiceLineRef[],
   direction: 1 | -1,
+  opts: { draftSavedAt?: Date } = {},
 ): Promise<void> {
-  if (direction === 1) {
-    await assertQuoteLinesInvoiceable(tx, ctx, lines);
-  }
   const grouped = groupByQuoteLine(lines);
   if (grouped.size === 0) return;
 
+  const linked = await tx.quoteLine.findMany({
+    where: { id: { in: [...grouped.keys()] } },
+    select: { quoteId: true },
+  });
+  const linkedQuoteIds = linked.map((l) => l.quoteId);
+  await lockQuotes(tx, linkedQuoteIds);
+
+  if (direction === 1) {
+    await assertQuoteLinesInvoiceable(tx, ctx, lines);
+    if (opts.draftSavedAt) {
+      const versions = await tx.quoteVersion.findMany({
+        where: { quoteId: { in: linkedQuoteIds }, createdAt: { gt: opts.draftSavedAt } },
+        select: { createdAt: true, quote: { select: { number: true } } },
+      });
+      const stale = staleDraftError(
+        opts.draftSavedAt,
+        versions.map((v) => ({ quoteNumber: v.quote.number, createdAt: v.createdAt })),
+      );
+      if (stale) throw new Error(stale);
+    }
+  }
+
   const quoteIds = new Set<string>();
-  for (const [quoteLineId, quantity] of grouped) {
+  for (const [quoteLineId, { quantity }] of grouped) {
     const updated = await tx.quoteLine.update({
       where: { id: quoteLineId },
       data: {

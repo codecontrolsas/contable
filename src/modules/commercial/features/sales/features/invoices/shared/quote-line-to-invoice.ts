@@ -2,7 +2,7 @@
  * Pasar una línea pendiente de un presupuesto aceptado a una línea de factura.
  */
 import type { Currency } from '@/generated/prisma/enums';
-import { quoteLineToInvoicePrice } from '@/modules/commercial/shared/exchange-difference';
+import { quoteLineToInvoicePrice, roundMoney } from '@/modules/commercial/shared/exchange-difference';
 import { prorateDiscountAmount } from '@/modules/commercial/shared/quote-invoicing';
 
 export type PendingQuoteLine = {
@@ -41,7 +41,9 @@ const INVOICE_CURRENCY_LABELS: Record<'ARS' | 'USD', string> = { ARS: 'Pesos', U
 export function pendingLineToInvoiceLine(line: PendingQuoteLine, voucherType: string): InvoiceLineFromQuote {
   const quantity = line.pending ?? 0;
   const discountAmount =
-    line.billingMode === 'FIXED' ? prorateDiscountAmount(line.discountAmount, quantity, line.quantity) : null;
+    line.billingMode === 'FIXED'
+      ? prorateDiscountAmount(line.discountAmount, quantity, line.quantity, line.invoicedQty)
+      : null;
 
   return {
     quoteLineId: line.quoteLineId,
@@ -67,4 +69,48 @@ export function pendingLineBlocker(
     return `La factura está en ${INVOICE_CURRENCY_LABELS[invoice.currency]}`;
   }
   return null;
+}
+
+/** Precio neto de cada línea de presupuesto de la factura y el precio que se le aplicó, por `quoteLineId`. */
+export type QuotePriceMemo = Record<string, { net: number; vatRate: number; applied: string }>;
+
+type FormLineRef = { quoteLineId?: string | null; unitPrice?: string; vatRate?: string };
+
+/**
+ * Al editar un borrador: recupera el neto de cada línea de presupuesto desde el precio cargado
+ * (en Factura B está con IVA incluido).
+ */
+export function quotePriceMemoFromLines(lines: FormLineRef[], voucherType: string): QuotePriceMemo {
+  const memo: QuotePriceMemo = {};
+  for (const line of lines) {
+    if (!line.quoteLineId) continue;
+    const price = parseFloat(line.unitPrice ?? '');
+    const vatRate = parseFloat(line.vatRate ?? '');
+    if (!Number.isFinite(price) || !Number.isFinite(vatRate)) continue;
+    const net = voucherType.includes('_B') ? roundMoney(price / (1 + vatRate / 100)) : price;
+    memo[line.quoteLineId] = { net, vatRate, applied: line.unitPrice ?? '' };
+  }
+  return memo;
+}
+
+/**
+ * Al cambiar la letra (neto ↔ IVA incluido): nuevo precio de las líneas de presupuesto que el usuario
+ * no modificó a mano. Se buscan por `quoteLineId`, no por posición de fila.
+ */
+export function repriceQuoteLines(
+  lines: FormLineRef[],
+  memo: QuotePriceMemo,
+  voucherType: string,
+): { updates: Array<{ index: number; unitPrice: string }>; memo: QuotePriceMemo } {
+  const next: QuotePriceMemo = { ...memo };
+  const updates: Array<{ index: number; unitPrice: string }> = [];
+  lines.forEach((line, index) => {
+    const known = line.quoteLineId ? next[line.quoteLineId] : undefined;
+    if (!line.quoteLineId || !known || line.unitPrice !== known.applied) return;
+    const unitPrice = String(quoteLineToInvoicePrice(known.net, known.vatRate, voucherType));
+    next[line.quoteLineId] = { ...known, applied: unitPrice };
+    // '677.60' y '677.6' son el mismo precio: no se toca la fila
+    if (parseFloat(unitPrice) !== parseFloat(line.unitPrice ?? '')) updates.push({ index, unitPrice });
+  });
+  return { updates, memo: next };
 }
