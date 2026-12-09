@@ -160,9 +160,13 @@ Resolucion: Owner/Developer → acceso total. Otros → rol base + overrides ind
 |--------|-------------|--------------|
 | `Lead` | Lead de ventas | name, email, status, source |
 | `Contact` | Contacto | name, email, phone |
-| `Quote` | Cotizacion | number, status, total |
+| `Quote` | Cotizacion | number, status, total, version (sube con cada enmienda), closedManually (finalizado a mano) |
+| `QuoteLine` | Línea de cotización | billingMode (`FIXED` cantidad vendida / `CONSUMPTION` a consumo, quantity 0), quantity, unitPrice, invoicedQty |
+| `QuoteVersion` | Versión anterior de una cotización | quoteId, version (la reemplazada), lines (JSON snapshot), totales, reason, createdBy |
 | `QuoteAttachment` | PDF adjunto de un presupuesto | quoteId, fileName, fileKey, uploadedBy |
 | `ContractorAttachment` | Documento de un cliente | contractorId, companyId, fileName, fileKey, uploadedBy |
+
+`SalesInvoiceLine.quoteLineId` (opcional, `onDelete: SetNull`) vincula la línea de factura con la línea de cotización que factura.
 
 ---
 

@@ -51,6 +51,7 @@ export function _QuoteConversionModal({ quoteId, type, open, onOpenChange }: Pro
       vatRate: string;
       discountPercent: string;
       discountAmount: string;
+      quoteLineId: string;
     }>;
     quoteLineQuantities: Array<{ lineId: string; quantity: number }>;
   } | null>(null);
@@ -87,7 +88,8 @@ export function _QuoteConversionModal({ quoteId, type, open, onOpenChange }: Pro
         const newQuantities: Record<string, number> = {};
         for (const line of lines) {
           const remaining = getRemainingForLine(line);
-          if (remaining > 0) {
+          // Las líneas a consumo no tienen pendiente: se carga lo consumido a mano
+          if (remaining > 0 && Number.isFinite(remaining)) {
             newQuantities[line.id] = remaining;
           }
         }
@@ -288,6 +290,7 @@ export function _QuoteConversionModal({ quoteId, type, open, onOpenChange }: Pro
                       {lines.map((line) => {
                         const remaining = getRemainingForLine(line);
                         const already = type === 'invoice' ? line.invoicedQty : line.deliveredQty;
+                        const isConsumption = line.billingMode === 'CONSUMPTION';
 
                         return (
                           <tr key={line.id} className={remaining <= 0 ? 'opacity-50' : ''}>
@@ -296,7 +299,11 @@ export function _QuoteConversionModal({ quoteId, type, open, onOpenChange }: Pro
                               <div className="text-xs text-muted-foreground">{line.product.code}</div>
                             </td>
                             <td className="px-3 py-2 text-right font-mono">
-                              {line.quantity.toFixed(3)}
+                              {isConsumption ? (
+                                <span className="font-sans text-xs text-muted-foreground">A consumo</span>
+                              ) : (
+                                line.quantity.toFixed(3)
+                              )}
                             </td>
                             <td className="px-3 py-2 text-right font-mono">
                               {already.toFixed(3)}
@@ -311,7 +318,7 @@ export function _QuoteConversionModal({ quoteId, type, open, onOpenChange }: Pro
                                       : ''
                                 }
                               >
-                                {remaining.toFixed(3)}
+                                {Number.isFinite(remaining) ? remaining.toFixed(3) : '—'}
                               </span>
                             </td>
                             <td className="px-3 py-2 text-right">
@@ -320,7 +327,7 @@ export function _QuoteConversionModal({ quoteId, type, open, onOpenChange }: Pro
                                   type="number"
                                   step="0.001"
                                   min={0}
-                                  max={remaining}
+                                  max={Number.isFinite(remaining) ? remaining : undefined}
                                   value={quantities[line.id] ?? ''}
                                   onChange={(e) =>
                                     handleQuantityChange(line.id, e.target.value, remaining)

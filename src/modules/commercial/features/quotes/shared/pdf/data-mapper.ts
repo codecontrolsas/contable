@@ -37,6 +37,7 @@ type QuoteData = {
     phone: string | null;
   } | null;
   lines: Array<{
+    billingMode: 'FIXED' | 'CONSUMPTION';
     quantity: number;
     unitPrice: number;
     vatRate: number;
@@ -88,6 +89,8 @@ function groupVATByRate(
   const vatMap = new Map<number, { base: number; amount: number }>();
 
   for (const line of lines) {
+    // Las líneas a consumo no tienen importe en el presupuesto
+    if (line.billingMode === 'CONSUMPTION') continue;
     const rate = Number(line.vatRate);
     const subtotal = Number(line.subtotal);
     const vatAmount = Number(line.vatAmount);
@@ -157,6 +160,7 @@ export function mapQuoteDataForPDF(
 
     lines: quote.lines.map((line) => ({
       description: line.description || line.product.name,
+      isConsumption: line.billingMode === 'CONSUMPTION',
       quantity: Number(line.quantity),
       unitOfMeasure: line.product.unitOfMeasure,
       unitPrice: Number(line.unitPrice),
