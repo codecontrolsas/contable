@@ -60,7 +60,7 @@ jobs:
           DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
           DOKPLOY_APP_ID: ${{ secrets.DOKPLOY_APP_ID }}
         run: |
-          if [ -z "$DOKPLOY_APP_ID" ]; then
+          if [ -z "$DOKPLOY_URL" ] || [ -z "$DOKPLOY_API_KEY" ] || [ -z "$DOKPLOY_APP_ID" ]; then
             echo "Faltan DOKPLOY_URL, DOKPLOY_API_KEY o DOKPLOY_APP_ID: se publica la imagen y se saltea el deploy."
             exit 0
           fi
