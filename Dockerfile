@@ -26,6 +26,7 @@ RUN npx prisma generate
 # - NEXT_PUBLIC_* se leen de .env.production (commitado en el repo)
 # - Las server-side solo necesitan valores dummy para que el build pase
 ENV NEXT_TELEMETRY_DISABLED=1
+ENV NEXT_OUTPUT_STANDALONE=1
 ENV DATABASE_URL="postgresql://dummy:dummy@localhost:5432/dummy"
 ENV CLERK_SECRET_KEY="sk_test_dummy"
 ENV RESEND_API_KEY="re_dummy"
