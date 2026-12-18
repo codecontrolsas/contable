@@ -1,0 +1,69 @@
+name: Imagen
+
+# El build de Next.js se hace acá, en el runner propio (techo de memoria y
+# prioridad baja: si falta memoria muere el build y no prod), y no en el host
+# de Dokploy con nixpacks, que compilaba sin límite y trababa la VPS.
+#
+# - PR a dev o main: solo construye la imagen, para saber que el Dockerfile anda.
+# - Push a main: la publica en GHCR y le pide a Dokploy que la despliegue.
+#   Publicar queda apagado hasta que la app de Dokploy pase a "Docker image"
+#   (variable de repo DEPLOY_POR_IMAGEN=true); si no, se compilaría dos veces.
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: imagen-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  imagen:
+    if: github.event_name != 'push' || vars.DEPLOY_POR_IMAGEN == 'true'
+    runs-on: ${{ vars.CI_RUNNER || 'vps-trabajo' }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Autenticar contra GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Construir (y publicar fuera de los PR)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: |
+            ghcr.io/codecontrolsas/contable:latest
+            ghcr.io/codecontrolsas/contable:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Disparar el deploy en Dokploy
+        if: github.event_name != 'pull_request'
+        env:
+          DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
+          DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
+          DOKPLOY_APP_ID: ${{ secrets.DOKPLOY_APP_ID }}
+        run: |
+          if [ -z "$DOKPLOY_URL" ] || [ -z "$DOKPLOY_API_KEY" ] || [ -z "$DOKPLOY_APP_ID" ]; then
+            echo "Faltan DOKPLOY_URL, DOKPLOY_API_KEY o DOKPLOY_APP_ID: se publica la imagen y se saltea el deploy."
+            exit 0
+          fi
+          curl --fail-with-body -sS -X POST "$DOKPLOY_URL/api/application.deploy" \
+            -H "Content-Type: application/json" -H "x-api-key: $DOKPLOY_API_KEY" \
+            -d "{\"applicationId\":\"$DOKPLOY_APP_ID\"}"

@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 import { instanceConfig } from "./instance.config";
 
 const nextConfig: NextConfig = {
+  // La imagen de Docker usa el output standalone; el deploy con nixpacks sigue con `next start`.
+  output: process.env.NEXT_OUTPUT_STANDALONE === '1' ? 'standalone' : undefined,
   // Ignorar errores de TS en build (hay errores preexistentes en opening-balances)
   typescript: {
     ignoreBuildErrors: true,
