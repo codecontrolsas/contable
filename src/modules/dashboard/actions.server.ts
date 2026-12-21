@@ -5,9 +5,17 @@ import { getActiveCompanyId } from '@/shared/lib/company';
 import { logger } from '@/shared/lib/logger';
 import { checkPermission } from '@/shared/lib/permissions';
 import { prisma } from '@/shared/lib/prisma';
-import { signedVoucherAmount } from '@/shared/utils/share';
+import { isCreditNoteType, signedVoucherAmount } from '@/shared/utils/share';
 import moment from 'moment';
 import 'moment/locale/es';
+import {
+  EXPENSE_BALANCE_SELECT,
+  PURCHASE_BALANCE_SELECT,
+  SALES_BALANCE_SELECT,
+  expensePendingAmount,
+  purchasePendingAmount,
+  salesPendingAmount,
+} from './pending-balance';
 
 moment.locale('es');
 
@@ -16,6 +24,26 @@ function parsePeriod(period?: string) {
   const m = period ? moment(period, 'YYYY-MM', true) : moment();
   if (!m.isValid()) return moment();
   return m;
+}
+
+/** Total del comprobante: las notas de crédito restan */
+function signedTotal(invoice: { voucherType: string; total: unknown }) {
+  return signedVoucherAmount(invoice.voucherType, Number(invoice.total));
+}
+
+function countInvoices(vouchers: { voucherType: string }[]) {
+  return vouchers.filter(({ voucherType }) => !isCreditNoteType(voucherType)).length;
+}
+
+/** Comprobantes que todavía tienen saldo, con el importe que falta */
+function withPending<T>(items: T[], pendingAmount: (item: T) => number) {
+  return items
+    .map((item) => ({ item, pending: pendingAmount(item) }))
+    .filter(({ pending }) => pending > 0);
+}
+
+function sumPending(items: { pending: number }[]) {
+  return items.reduce((sum, { pending }) => sum + pending, 0);
 }
 
 // ============================================
@@ -49,26 +77,24 @@ export async function getDashboardKPIs(period?: string) {
       criticalStockProducts,
       bankAccounts,
     ] = await Promise.all([
-      // Ventas del mes seleccionado (excluyendo NC)
+      // Ventas del mes seleccionado (las NC restan)
       prisma.salesInvoice.findMany({
         where: {
           companyId,
           issueDate: { gte: startOfMonth, lte: endOfMonth },
           status: { in: ['CONFIRMED', 'PAID', 'PARTIAL_PAID'] },
-          voucherType: { notIn: ['NOTA_CREDITO_A', 'NOTA_CREDITO_B', 'NOTA_CREDITO_C'] },
         },
-        select: { total: true },
+        select: { voucherType: true, total: true },
       }),
 
-      // Compras del mes seleccionado (excluyendo NC)
+      // Compras del mes seleccionado (las NC restan)
       prisma.purchaseInvoice.findMany({
         where: {
           companyId,
           issueDate: { gte: startOfMonth, lte: endOfMonth },
           status: { in: ['CONFIRMED', 'PAID', 'PARTIAL_PAID'] },
-          voucherType: { notIn: ['NOTA_CREDITO_A', 'NOTA_CREDITO_B', 'NOTA_CREDITO_C'] },
         },
-        select: { total: true },
+        select: { voucherType: true, total: true },
       }),
 
       // Gastos del mes seleccionado
@@ -89,7 +115,7 @@ export async function getDashboardKPIs(period?: string) {
           status: { in: ['CONFIRMED', 'PARTIAL_PAID'] },
           voucherType: { notIn: ['NOTA_CREDITO_A', 'NOTA_CREDITO_B', 'NOTA_CREDITO_C'] },
         },
-        select: { total: true },
+        select: SALES_BALANCE_SELECT,
       }),
 
       // Facturas de compra pendientes de pago emitidas hasta fin del período (no NC)
@@ -100,7 +126,7 @@ export async function getDashboardKPIs(period?: string) {
           status: { in: ['CONFIRMED', 'PARTIAL_PAID'] },
           voucherType: { notIn: ['NOTA_CREDITO_A', 'NOTA_CREDITO_B', 'NOTA_CREDITO_C'] },
         },
-        select: { total: true },
+        select: PURCHASE_BALANCE_SELECT,
       }),
 
       // Gastos pendientes de pago emitidos hasta fin del período
@@ -110,7 +136,7 @@ export async function getDashboardKPIs(period?: string) {
           date: { lte: endOfMonth },
           status: { in: ['CONFIRMED', 'PARTIAL_PAID'] },
         },
-        select: { amount: true },
+        select: EXPENSE_BALANCE_SELECT,
       }),
 
       // Productos con stock crítico (siempre actual)
@@ -138,13 +164,15 @@ export async function getDashboardKPIs(period?: string) {
     ]);
 
     // Calcular KPIs
-    const salesTotal = salesInvoices.reduce((sum, inv) => sum + Number(inv.total), 0);
-    const purchasesTotal = purchaseInvoices.reduce((sum, inv) => sum + Number(inv.total), 0);
+    const salesTotal = salesInvoices.reduce((sum, inv) => sum + signedTotal(inv), 0);
+    const purchasesTotal = purchaseInvoices.reduce((sum, inv) => sum + signedTotal(inv), 0);
     const expensesTotal = monthExpenses.reduce((sum, exp) => sum + Number(exp.amount), 0);
 
-    const receivablesTotal = pendingSalesInvoices.reduce((sum, inv) => sum + Number(inv.total), 0);
-    const payablesInvoiceTotal = pendingPurchaseInvoices.reduce((sum, inv) => sum + Number(inv.total), 0);
-    const payablesExpenseTotal = pendingExpenses.reduce((sum, exp) => sum + Number(exp.amount), 0);
+    const receivables = withPending(pendingSalesInvoices, salesPendingAmount);
+    const payables = [
+      ...withPending(pendingPurchaseInvoices, purchasePendingAmount),
+      ...withPending(pendingExpenses, expensePendingAmount),
+    ];
 
     // Stock crítico: filtrar en JS los que tienen stock total < minStock
     const criticalCount = criticalStockProducts.filter((product) => {
@@ -155,14 +183,11 @@ export async function getDashboardKPIs(period?: string) {
     const totalBankBalance = bankAccounts.reduce((sum, acc) => sum + Number(acc.balance), 0);
 
     return {
-      salesThisMonth: { total: salesTotal, count: salesInvoices.length },
-      purchasesThisMonth: { total: purchasesTotal, count: purchaseInvoices.length },
+      salesThisMonth: { total: salesTotal, count: countInvoices(salesInvoices) },
+      purchasesThisMonth: { total: purchasesTotal, count: countInvoices(purchaseInvoices) },
       expensesThisMonth: { total: expensesTotal, count: monthExpenses.length },
-      pendingReceivables: { total: receivablesTotal, count: pendingSalesInvoices.length },
-      pendingPayables: {
-        total: payablesInvoiceTotal + payablesExpenseTotal,
-        count: pendingPurchaseInvoices.length + pendingExpenses.length,
-      },
+      pendingReceivables: { total: sumPending(receivables), count: receivables.length },
+      pendingPayables: { total: sumPending(payables), count: payables.length },
       criticalStockCount: criticalCount,
       bankBalance: totalBankBalance,
     };
@@ -194,9 +219,8 @@ export async function getSalesTrend(period?: string, months: number = 6) {
         companyId,
         issueDate: { gte: rangeStart, lte: endOfRef },
         status: { in: ['CONFIRMED', 'PAID', 'PARTIAL_PAID'] },
-        voucherType: { notIn: ['NOTA_CREDITO_A', 'NOTA_CREDITO_B', 'NOTA_CREDITO_C'] },
       },
-      select: { issueDate: true, total: true },
+      select: { issueDate: true, voucherType: true, total: true },
     });
 
     // Generar los meses terminando en el mes de referencia
@@ -215,7 +239,7 @@ export async function getSalesTrend(period?: string, months: number = 6) {
       const key = moment(inv.issueDate).format('YYYY-MM');
       const monthEntry = monthsData.find((m) => m.monthKey === key);
       if (monthEntry) {
-        monthEntry.total += Number(inv.total);
+        monthEntry.total += signedTotal(inv);
       }
     }
 
@@ -248,9 +272,8 @@ export async function getPurchasesTrend(period?: string, months: number = 6) {
         companyId,
         issueDate: { gte: rangeStart, lte: endOfRef },
         status: { in: ['CONFIRMED', 'PAID', 'PARTIAL_PAID'] },
-        voucherType: { notIn: ['NOTA_CREDITO_A', 'NOTA_CREDITO_B', 'NOTA_CREDITO_C'] },
       },
-      select: { issueDate: true, total: true },
+      select: { issueDate: true, voucherType: true, total: true },
     });
 
     const monthsData: Array<{ month: string; monthKey: string; total: number }> = [];
@@ -267,7 +290,7 @@ export async function getPurchasesTrend(period?: string, months: number = 6) {
       const key = moment(inv.issueDate).format('YYYY-MM');
       const monthEntry = monthsData.find((m) => m.monthKey === key);
       if (monthEntry) {
-        monthEntry.total += Number(inv.total);
+        monthEntry.total += signedTotal(inv);
       }
     }
 
@@ -397,18 +420,16 @@ export async function getProfitabilityTrend(period?: string, excludeCategoryIds?
           companyId,
           issueDate: { gte: rangeStart, lte: endOfRef },
           status: { in: ['CONFIRMED', 'PAID', 'PARTIAL_PAID'] },
-          voucherType: { notIn: ['NOTA_CREDITO_A', 'NOTA_CREDITO_B', 'NOTA_CREDITO_C'] },
         },
-        select: { issueDate: true, total: true },
+        select: { issueDate: true, voucherType: true, total: true },
       }),
       prisma.purchaseInvoice.findMany({
         where: {
           companyId,
           issueDate: { gte: rangeStart, lte: endOfRef },
           status: { in: ['CONFIRMED', 'PAID', 'PARTIAL_PAID'] },
-          voucherType: { notIn: ['NOTA_CREDITO_A', 'NOTA_CREDITO_B', 'NOTA_CREDITO_C'] },
         },
-        select: { issueDate: true, total: true },
+        select: { issueDate: true, voucherType: true, total: true },
       }),
       prisma.expense.findMany({
         where: {
@@ -447,13 +468,13 @@ export async function getProfitabilityTrend(period?: string, excludeCategoryIds?
     for (const inv of salesInvoices) {
       const key = moment(inv.issueDate).format('YYYY-MM');
       const entry = monthsData.find((m) => m.monthKey === key);
-      if (entry) entry.sales += Number(inv.total);
+      if (entry) entry.sales += signedTotal(inv);
     }
 
     for (const inv of purchaseInvoices) {
       const key = moment(inv.issueDate).format('YYYY-MM');
       const entry = monthsData.find((m) => m.monthKey === key);
-      if (entry) entry.purchases += Number(inv.total);
+      if (entry) entry.purchases += signedTotal(inv);
     }
 
     for (const exp of expenses) {
@@ -594,12 +615,11 @@ export async function getRecentAlerts(period?: string) {
         },
         select: {
           fullNumber: true,
-          total: true,
+          ...SALES_BALANCE_SELECT,
           dueDate: true,
           customer: { select: { name: true } },
         },
         orderBy: { dueDate: 'asc' },
-        take: 5,
       }),
 
       // Facturas de compra vencidas al corte
@@ -613,12 +633,11 @@ export async function getRecentAlerts(period?: string) {
         },
         select: {
           fullNumber: true,
-          total: true,
+          ...PURCHASE_BALANCE_SELECT,
           dueDate: true,
           supplier: { select: { businessName: true } },
         },
         orderBy: { dueDate: 'asc' },
-        take: 5,
       }),
 
       // Gastos vencidos al corte
@@ -631,12 +650,11 @@ export async function getRecentAlerts(period?: string) {
         },
         select: {
           fullNumber: true,
-          amount: true,
+          ...EXPENSE_BALANCE_SELECT,
           dueDate: true,
           description: true,
         },
         orderBy: { dueDate: 'asc' },
-        take: 3,
       }),
     ]);
 
@@ -650,27 +668,31 @@ export async function getRecentAlerts(period?: string) {
 
     const alerts: Alert[] = [];
 
-    for (const inv of overdueReceivables) {
+    const receivables = withPending(overdueReceivables, salesPendingAmount).slice(0, 5);
+    const payables = withPending(overduePayables, purchasePendingAmount).slice(0, 5);
+    const expenses = withPending(overdueExpenses, expensePendingAmount).slice(0, 3);
+
+    for (const { item: inv, pending } of receivables) {
       alerts.push({
         type: 'overdue_receivable',
         title: `Cobro vencido - ${inv.fullNumber}`,
         description: inv.customer.name,
         date: inv.dueDate,
-        amount: Number(inv.total),
+        amount: pending,
       });
     }
 
-    for (const inv of overduePayables) {
+    for (const { item: inv, pending } of payables) {
       alerts.push({
         type: 'overdue_payable',
         title: `Pago vencido - ${inv.fullNumber}`,
         description: inv.supplier.businessName,
         date: inv.dueDate,
-        amount: Number(inv.total),
+        amount: pending,
       });
     }
 
-    for (const exp of overdueExpenses) {
+    for (const { item: exp, pending } of expenses) {
       // Expense.dueDate usa @db.Date (medianoche UTC) → normalizar a mediodía para evitar desfase de timezone
       const normalizedDate = exp.dueDate
         ? moment.utc(exp.dueDate).startOf('day').add(12, 'hours').toDate()
@@ -680,7 +702,7 @@ export async function getRecentAlerts(period?: string) {
         title: `Gasto vencido - ${exp.fullNumber}`,
         description: exp.description,
         date: normalizedDate,
-        amount: Number(exp.amount),
+        amount: pending,
       });
     }
 
@@ -719,21 +741,16 @@ export async function getTopClientDebts(limit = 10) {
         voucherType: { notIn: ['NOTA_CREDITO_A', 'NOTA_CREDITO_B', 'NOTA_CREDITO_C'] },
       },
       select: {
-        total: true,
+        ...SALES_BALANCE_SELECT,
         customerId: true,
         customer: { select: { name: true, taxId: true } },
-        receiptItems: { where: { receipt: { status: { not: 'CANCELLED' } } }, select: { amount: true } },
       },
     });
 
     // Agrupar por cliente y calcular deuda pendiente
     const debtMap = new Map<string, { name: string; taxId: string | null; totalDebt: number; invoiceCount: number }>();
 
-    for (const inv of pendingInvoices) {
-      const paid = inv.receiptItems.reduce((sum, ri) => sum + Number(ri.amount), 0);
-      const pending = Number(inv.total) - paid;
-      if (pending <= 0) continue;
-
+    for (const { item: inv, pending } of withPending(pendingInvoices, salesPendingAmount)) {
       const existing = debtMap.get(inv.customerId);
       if (existing) {
         existing.totalDebt += pending;
@@ -777,20 +794,15 @@ export async function getTopSupplierDebts(limit = 10) {
         voucherType: { notIn: ['NOTA_CREDITO_A', 'NOTA_CREDITO_B', 'NOTA_CREDITO_C'] },
       },
       select: {
-        total: true,
+        ...PURCHASE_BALANCE_SELECT,
         supplierId: true,
         supplier: { select: { businessName: true, taxId: true } },
-        paymentOrderItems: { select: { amount: true } },
       },
     });
 
     const debtMap = new Map<string, { name: string; taxId: string; totalDebt: number; invoiceCount: number }>();
 
-    for (const inv of pendingInvoices) {
-      const paid = inv.paymentOrderItems.reduce((sum, poi) => sum + Number(poi.amount), 0);
-      const pending = Number(inv.total) - paid;
-      if (pending <= 0) continue;
-
+    for (const { item: inv, pending } of withPending(pendingInvoices, purchasePendingAmount)) {
       const existing = debtMap.get(inv.supplierId);
       if (existing) {
         existing.totalDebt += pending;
@@ -835,7 +847,6 @@ export async function getTopSellingProducts(limit = 10) {
           companyId,
           issueDate: { gte: thirtyDaysAgo },
           status: { in: ['CONFIRMED', 'PAID', 'PARTIAL_PAID'] },
-          voucherType: { notIn: ['NOTA_CREDITO_A', 'NOTA_CREDITO_B', 'NOTA_CREDITO_C'] },
         },
       },
       select: {
@@ -843,6 +854,7 @@ export async function getTopSellingProducts(limit = 10) {
         quantity: true,
         total: true,
         product: { select: { code: true, name: true } },
+        invoice: { select: { voucherType: true } },
       },
     });
 
@@ -850,8 +862,9 @@ export async function getTopSellingProducts(limit = 10) {
 
     for (const line of lines) {
       const existing = productMap.get(line.productId);
-      const qty = Number(line.quantity);
-      const amount = Number(line.total);
+      const { voucherType } = line.invoice;
+      const qty = signedVoucherAmount(voucherType, Number(line.quantity));
+      const amount = signedVoucherAmount(voucherType, Number(line.total));
       if (existing) {
         existing.totalQty += qty;
         existing.totalAmount += amount;
@@ -866,6 +879,7 @@ export async function getTopSellingProducts(limit = 10) {
     }
 
     return Array.from(productMap.values())
+      .filter((product) => product.totalQty > 0)
       .sort((a, b) => b.totalQty - a.totalQty)
       .slice(0, limit);
   } catch (error) {
@@ -896,9 +910,8 @@ export async function getWeeklySalesComparison() {
         companyId,
         issueDate: { gte: previousWeekStart, lte: currentWeekEnd },
         status: { in: ['CONFIRMED', 'PAID', 'PARTIAL_PAID'] },
-        voucherType: { notIn: ['NOTA_CREDITO_A', 'NOTA_CREDITO_B', 'NOTA_CREDITO_C'] },
       },
-      select: { issueDate: true, total: true },
+      select: { issueDate: true, voucherType: true, total: true },
     });
 
     const dayNames = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
@@ -907,7 +920,7 @@ export async function getWeeklySalesComparison() {
     for (const inv of invoices) {
       const m = moment(inv.issueDate);
       const dayIndex = m.isoWeekday() - 1; // 0=Lun, 6=Dom
-      const total = Number(inv.total);
+      const total = signedTotal(inv);
 
       if (m.isSameOrAfter(moment(currentWeekStart)) && m.isSameOrBefore(moment(currentWeekEnd))) {
         result[dayIndex].currentWeek += total;
@@ -1007,7 +1020,7 @@ export async function getUpcomingDueDates(limit = 10) {
         },
         select: {
           fullNumber: true,
-          total: true,
+          ...SALES_BALANCE_SELECT,
           dueDate: true,
           customer: { select: { name: true } },
         },
@@ -1022,7 +1035,7 @@ export async function getUpcomingDueDates(limit = 10) {
         },
         select: {
           fullNumber: true,
-          total: true,
+          ...PURCHASE_BALANCE_SELECT,
           dueDate: true,
           supplier: { select: { businessName: true } },
         },
@@ -1041,26 +1054,26 @@ export async function getUpcomingDueDates(limit = 10) {
 
     const items: DueItem[] = [];
 
-    for (const inv of salesInvoices) {
+    for (const { item: inv, pending } of withPending(salesInvoices, salesPendingAmount)) {
       const daysUntilDue = inv.dueDate ? moment(inv.dueDate).diff(moment(), 'days') : 0;
       items.push({
         type: 'sale',
         number: inv.fullNumber,
         entity: inv.customer.name,
         dueDate: inv.dueDate,
-        total: Number(inv.total),
+        total: pending,
         daysUntilDue,
       });
     }
 
-    for (const inv of purchaseInvoices) {
+    for (const { item: inv, pending } of withPending(purchaseInvoices, purchasePendingAmount)) {
       const daysUntilDue = inv.dueDate ? moment(inv.dueDate).diff(moment(), 'days') : 0;
       items.push({
         type: 'purchase',
         number: inv.fullNumber,
         entity: inv.supplier.businessName,
         dueDate: inv.dueDate,
-        total: Number(inv.total),
+        total: pending,
         daysUntilDue,
       });
     }
