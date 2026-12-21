@@ -70,8 +70,16 @@ export function _PurchaseInvoiceFromFileGuide() {
           </li>
           <li>
             Si tu sistema lee con MiniMax, un PDF que es una <strong>imagen escaneada</strong> no
-            se puede leer: el sistema te avisa y te ofrece leerlo con Claude (ver más abajo) o
-            podés subir una foto de la factura.
+            se puede leer: el sistema te avisa y, si está disponible, te ofrece leerlo con Claude
+            (ver más abajo). Si no te lo ofrece, subí una foto de la factura.
+          </li>
+          <li>
+            Una foto muy pesada puede no poder leerse: el sistema te avisa y te pide una foto de
+            menor resolución o un PDF.
+          </li>
+          <li>
+            Una factura de muchas páginas puede ser demasiado larga para leerla de una vez: el
+            sistema te avisa y podés cargarla a mano o probar con menos páginas.
           </li>
           <li>
             El archivo se envía a un servicio externo para leerlo (el que se indica en la pantalla).
@@ -138,6 +146,11 @@ export function _PurchaseInvoiceFromFileGuide() {
             Si falta algún dato de una percepción, queda marcada para revisar.
           </li>
           <li>
+            En las percepciones de Ingresos Brutos, la provincia leída se elige sola en la lista
+            (aunque la factura diga, por ejemplo, «Pcia. de Córdoba»). Si no coincide con ninguna,
+            queda el texto leído para que la corrijas.
+          </li>
+          <li>
             Otros tributos que no son percepciones se cargan como una línea{' '}
             <strong>No gravada</strong> y se avisa arriba.
           </li>
@@ -149,6 +162,10 @@ export function _PurchaseInvoiceFromFileGuide() {
           <li>
             Los descuentos se reparten entre las líneas y se avisa; si no se pueden repartir, te
             pedimos que los restes a mano.
+          </li>
+          <li>
+            Si una <strong>nota de crédito</strong> trae todos los importes en negativo, se cargan
+            en positivo y se avisa: el tipo de comprobante ya indica que restan.
           </li>
           <li>
             Si el producto de una línea no se reconoce, podés elegir uno del catálogo: se conserva

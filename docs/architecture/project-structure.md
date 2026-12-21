@@ -208,6 +208,7 @@ src/shared/
 │   ├── attachments.ts             # validateAttachmentFile, tipos y tamaño máximo de adjuntos
 │   ├── mappers.ts                 # Labels y badges para enums
 │   ├── documentPaths.ts           # Path builders para storage
+│   ├── point-of-sale.ts           # normalizePointOfSale: '3', '0003' y '00003' son el mismo punto de venta
 │   └── slugify.ts                 # Slugificacion de strings
 │
 ├── config/

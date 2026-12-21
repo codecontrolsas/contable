@@ -389,6 +389,45 @@ export function _CommercialGuide() {
               <strong>Total</strong> de cada comprobante
             </li>
           </ul>
+          <p>
+            <strong>Cargar una factura a mano:</strong>
+          </p>
+          <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
+            <li>
+              Cada línea tiene un <strong>Tipo</strong>: <strong>Gravado</strong> (lleva IVA según
+              la alícuota que elijas), <strong>Exento</strong> o <strong>No gravado</strong> (sin
+              IVA: la alícuota queda en 0). Del tipo depende cómo se calcula el IVA.
+            </li>
+            <li>
+              En la sección <strong>Percepciones</strong> tocá <strong>Agregar percepción</strong>{' '}
+              por cada percepción que traiga la factura: elegí el tipo (<strong>IVA</strong>,{' '}
+              <strong>IIBB</strong> o <strong>Municipal</strong>), la jurisdicción (la provincia en
+              IIBB, el municipio en las municipales), la alícuota y la base imponible. El importe
+              se calcula solo y lo podés corregir si en la factura figura otro.
+            </li>
+            <li>
+              Al editar una factura que ya tenía tributos sin detallar (por ejemplo, importada de
+              AFIP), aparece el campo <strong>Otros tributos</strong> con ese importe. Si
+              detallás esos tributos como percepciones, bajá el importe de Otros tributos para no
+              contarlos dos veces.
+            </li>
+            <li>
+              Abajo se muestran el subtotal, el IVA, las percepciones, los otros tributos y el{' '}
+              <strong>Total</strong>. El <strong>Total impreso</strong> para comparar con el
+              calculado aparece solo cuando la factura se carga desde un archivo (mirá la sección
+              siguiente).
+            </li>
+          </ul>
+          <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+            <strong>Al confirmar puede aparecer</strong> «Configurá la cuenta de percepciones de
+            IVA sufridas antes de confirmar esta factura» (o de IIBB). Significa que la
+            contabilidad todavía no tiene la cuenta donde se registran esas percepciones, y por
+            eso la factura no se confirma. Esa cuenta hoy no se puede elegir desde{' '}
+            <strong>Contabilidad → Configuración</strong>: pedile al administrador del sistema que
+            configure las cuentas de <strong>percepciones de IVA y de IIBB sufridas</strong> y
+            volvé a confirmar. Las percepciones municipales no necesitan una cuenta propia: se
+            suman a Compras.
+          </p>
           <p className="text-sm text-muted-foreground mt-2">
             Los pagos se registran desde <strong>Tesorería → Órdenes de Pago</strong>.
           </p>

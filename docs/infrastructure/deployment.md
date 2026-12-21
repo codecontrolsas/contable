@@ -33,6 +33,9 @@ El release que agrega la carga de facturas de compra desde archivo incluye la mi
 
 La funcion es opcional. Para activarla, cargar en el entorno del servicio (nunca en el repo ni en `NEXT_PUBLIC_*`) `DOCUMENT_AI_PROVIDER` (opcional), la clave del proveedor (`ANTHROPIC_API_KEY` o `MINIMAX_API_KEY`) y, si se quiere, `DOCUMENT_AI_MODEL`. Detalle, defaults y limites de cada proveedor en `docs/infrastructure/setup.md`. Sin clave la funcion queda oculta. Las lecturas envian el archivo a un servicio externo.
 
+- **No hace falta (ni sirve) `ANTHROPIC_BASE_URL` en produccion:** con `NODE_ENV=production` las lecturas con Claude van siempre a `https://api.anthropic.com`, aunque esa variable este definida. Solo se respeta fuera de produccion, para pruebas con un stub local. Tampoco definir `ANTHROPIC_CUSTOM_HEADERS`.
+- **Tiempo de espera del proxy:** una lectura puede tardar hasta **120 s**. Si delante de la app hay un proxy inverso o balanceador (nginx, Traefik, Cloudflare, etc.), su tiempo de espera de respuesta tiene que ser de **al menos ~130 s** para la app. Con menos, las lecturas largas fallan con un error generico del proxy, y el proveedor de IA igual las cobra. Ojo: Cloudflare corta a los **100 s** por defecto (error 524); en ese caso hay que subir el limite o servir la app sin pasar por su proxy.
+
 ---
 
 ## Build de Produccion

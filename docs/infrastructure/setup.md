@@ -125,7 +125,8 @@ Reglas:
 - **Las claves van unicamente en el entorno del servidor** (`.env` local no versionado, o las variables del servicio en el deploy). Nunca en el repositorio, en imagenes Docker ni en variables `NEXT_PUBLIC_*`. Al cliente solo llega el nombre del proveedor, nunca la clave.
 - **Sin la clave del proveedor elegido la funcion queda oculta** (no aparece "Cargar desde archivo") y la carga manual sigue funcionando igual.
 - Si el proveedor es `minimax`, la lectura con Claude solo se ofrece (con autorizacion del usuario en pantalla, cada vez) si tambien esta `ANTHROPIC_API_KEY`. El modelo de respaldo `claude-opus-4-8` y la alternativa a Claude usan `ANTHROPIC_API_KEY`.
-- No definir en el servidor `ANTHROPIC_BASE_URL` ni `ANTHROPIC_CUSTOM_HEADERS`: el SDK de Anthropic las lee del entorno y redirigirian las lecturas con Claude (solo para pruebas locales con un stub). MiniMax usa una URL fija (`https://api.minimax.io/anthropic`).
+- `ANTHROPIC_BASE_URL`: con `NODE_ENV=production` se ignora y las lecturas con Claude van siempre a `https://api.anthropic.com`, para que una variable suelta no pueda mandar las facturas a otro servidor. Fuera de produccion se respeta (sirve para probar contra un stub local). MiniMax usa una URL fija (`https://api.minimax.io/anthropic`).
+- No definir en el servidor `ANTHROPIC_CUSTOM_HEADERS`: el SDK de Anthropic la lee del entorno y la agrega a cada pedido a Claude.
 
 Que puede leer cada proveedor:
 
@@ -134,7 +135,9 @@ Que puede leer cada proveedor:
 | Claude | Si | Si (recibe el PDF) | Si |
 | MiniMax | Si | Si (recibe el texto extraido) | **No** (se avisa y se ofrece Claude o subir una foto) |
 
-**Privacidad:** el archivo de la factura se envia a un servicio externo (Anthropic o MiniMax) para leerlo. Los logs de la aplicacion guardan proveedor, modelo, tokens, duracion y resultado; nunca el contenido del archivo ni las claves. Limite: 10 MB por archivo.
+**Privacidad:** el archivo de la factura se envia a un servicio externo (Anthropic o MiniMax) para leerlo. Los logs de la aplicacion guardan proveedor, modelo, tokens, duracion y resultado; nunca el contenido del archivo ni las claves. Limite: 10 MB por archivo. Con Claude, una imagen no puede pasar de 10 MB ya codificada en base64 (unos 7,5 MB de archivo): si pasa, se avisa al usuario sin enviarla. La pantalla achica las fotos antes de subirlas, asi que en la practica solo pasa si el navegador no pudo achicarla.
+
+**Tiempo de una lectura:** hasta 120 s (intentos y reintentos incluidos). Si hay un proxy inverso delante de la app, ver el tiempo de espera en `docs/infrastructure/deployment.md`.
 
 ---
 
