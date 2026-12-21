@@ -161,7 +161,8 @@ import { Gender, VoucherType } from '@/generated/prisma/enums';
 | `db:migrate` | `prisma migrate dev` | Crear migracion |
 | `db:migrate:deploy` | `prisma migrate deploy` | Deploy migraciones |
 | `db:studio` | `prisma studio` | UI de admin de BD |
-| `db:seed` | `prisma db seed` | Seed inicial |
+| `db:seed` | `prisma db seed` | Seed inicial (geografía, empresa, roles y permisos) |
+| `db:seed:demo` | `tsx prisma/seed-demo.ts` | Datos de prueba en todas las tablas de Comercial y Contabilidad. Borra y regenera los datos de la empresa (conserva usuarios, roles y permisos). Sólo corre contra bases locales |
 
 ### Testing E2E
 | Script | Comando | Descripcion |
