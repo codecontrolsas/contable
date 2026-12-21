@@ -21,6 +21,7 @@ import { prisma } from '@/shared/lib/prisma';
 import { deleteFile, uploadFile } from '@/shared/lib/storage';
 import { buildCommercialDocumentPath } from '@/shared/config/storage.config';
 import { toActionResult, UserFacingError, type ActionResult } from '@/shared/utils/action-result';
+import { describeError } from '@/shared/utils/describe-error';
 
 import type { OfferedAlternative, ReadPurchaseInvoiceResult } from './reading.types';
 
@@ -35,13 +36,6 @@ const EXTENSIONS: Record<FileKind, string> = {
   'image/png': 'png',
   'image/webp': 'webp',
 };
-
-/** Para los logs: solo el nombre del error y, en los de Prisma, su código; nunca el objeto (puede traer datos leídos). */
-function describeError(error: unknown): { name: string; code?: string } {
-  const name = error instanceof Error ? error.name : typeof error;
-  const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
-  return typeof code === 'string' ? { name, code } : { name };
-}
 
 /** Valida el campo `file` del FormData (viene del cliente). */
 function readUploadedFile(formData: FormData): File {

@@ -2,7 +2,7 @@ import type { ReadInvoice } from '@/shared/lib/document-ai/normalize';
 import type { PurchaseInvoiceReading, ReadPurchaseInvoiceResult } from '../create/reading.types';
 import type { ProductSelectItem, SupplierSelectItem } from '../list/actions.server';
 import { purchaseFormFromReading } from './from-reading';
-import type { PurchaseInvoiceFormInput } from './validators';
+import { normalizePointOfSale, type PurchaseInvoiceFormInput } from './validators';
 
 type ReadingData = Extract<ReadPurchaseInvoiceResult, { ok: true }>['data'];
 
@@ -27,6 +27,7 @@ export function buildReading(
     exchangeRate,
   });
   const foreignCurrency = (reading.currency && FOREIGN_CURRENCIES[reading.currency]) ?? null;
+  const usedRate = exchangeRate ?? reading.exchangeRate;
   const currencyNotice = `No pudimos confirmar la moneda: tomamos los importes en ${foreignCurrency ?? 'pesos'}. Revisala en el archivo.`;
 
   return {
@@ -44,6 +45,10 @@ export function buildReading(
     },
     duplicate,
     foreignCurrency,
+    exchangeRate:
+      foreignCurrency && usedRate !== null && !result.needsExchangeRate
+        ? { value: usedRate, isFromFile: exchangeRate === undefined }
+        : null,
     convert: (rate, currentSuppliers) =>
       buildReading(file, data, currentSuppliers, products, rate),
   };
@@ -62,6 +67,7 @@ export function manualReading(file: File): PurchaseInvoiceReading {
     wrongCompany: null,
     duplicate: null,
     foreignCurrency: null,
+    exchangeRate: null,
     needsExchangeRate: false,
     convert: () => reading,
   };
@@ -90,6 +96,17 @@ export function initialValuesFromReading(
     perceptions: values.perceptions ?? [],
     printedTotal: values.printedTotal,
   };
+}
+
+type InvoiceIdentity = Partial<
+  Pick<PurchaseInvoiceFormInput, 'supplierId' | 'voucherType' | 'pointOfSale' | 'number'>
+>;
+
+/** Si el formulario sigue siendo el comprobante que se leyó: mismo proveedor, tipo y número. */
+export function isReadInvoice(read: InvoiceIdentity, current: InvoiceIdentity): boolean {
+  const identity = ({ supplierId, voucherType, pointOfSale, number }: InvoiceIdentity) =>
+    [supplierId ?? '', voucherType ?? '', normalizePointOfSale(pointOfSale ?? ''), number ?? ''].join();
+  return identity(read) === identity(current);
 }
 
 /** Observaciones con la nota del tipo de cambio: reemplaza la anterior y conserva lo escrito. */

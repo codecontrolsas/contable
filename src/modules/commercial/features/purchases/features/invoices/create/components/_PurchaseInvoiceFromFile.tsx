@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation } from '@tanstack/react-query';
@@ -14,19 +14,12 @@ import { downscaleImage } from '@/shared/utils/downscale-image';
 import type { ProductSelectItem, SupplierSelectItem } from '../../list/actions.server';
 import { buildReading, manualReading } from '../../shared/reading-form';
 import { readPurchaseInvoiceFile } from '../reading-actions.server';
-import type { OfferedAlternative } from '../reading.types';
+import { createReadingRequests, sendReading, type ReadingRequest } from '../reading-requests';
 import { _FilePreview } from './_FilePreview';
 import { _PurchaseInvoiceForm } from './_PurchaseInvoiceForm';
 import { _ReadingError } from './_ReadingError';
 
 const FROM_FILE_URL = '/dashboard/commercial/purchases/new?origen=archivo';
-
-interface ReadingAttempt {
-  file: File;
-  /** Solo cuando el usuario la autorizó, para esta lectura. */
-  alternative?: OfferedAlternative;
-  controller: AbortController;
-}
 
 interface PurchaseInvoiceFromFileProps {
   suppliers: SupplierSelectItem[];
@@ -43,31 +36,28 @@ export function _PurchaseInvoiceFromFile({
   const router = useRouter();
   const [file, setFile] = useState<File | null>(null);
   const [isManual, setIsManual] = useState(false);
-  // Lectura en curso: evita dos envíos y permite frenar una antes de que salga.
-  const current = useRef<AbortController | null>(null);
+  const [requests] = useState(createReadingRequests);
 
   const reading = useMutation({
-    mutationFn: async ({ file, alternative, controller }: ReadingAttempt) => {
-      const formData = new FormData();
-      formData.set('file', await downscaleImage(file));
-      if (alternative) formData.set('alternative', alternative.id);
-      controller.signal.throwIfAborted();
-      const result = await readPurchaseInvoiceFile(formData);
+    mutationFn: async (request: ReadingRequest) => {
+      const result = await sendReading(request, {
+        prepare: downscaleImage,
+        send: readPurchaseInvoiceFile,
+      });
       return result.ok
-        ? { ok: true as const, reading: buildReading(file, result.data, suppliers, products) }
+        ? {
+            ok: true as const,
+            reading: buildReading(request.file, result.data, suppliers, products),
+          }
         : result;
     },
-    onSettled: (_data, _error, { controller }) => {
-      if (current.current === controller) current.current = null;
-    },
+    onSettled: (_data, _error, request) => requests.settle(request),
   });
 
-  const read = (nextFile: File, alternative?: OfferedAlternative) => {
-    if (current.current) return;
-    const controller = new AbortController();
-    current.current = controller;
-    setFile(nextFile);
-    reading.mutate({ file: nextFile, alternative, controller });
+  const read = (request: ReadingRequest | null) => {
+    if (!request) return; // ya hay una lectura en curso
+    setFile(request.file);
+    reading.mutate(request);
   };
 
   const chooseAnother = () => {
@@ -76,8 +66,7 @@ export function _PurchaseInvoiceFromFile({
   };
 
   const cancel = () => {
-    current.current?.abort();
-    current.current = null;
+    requests.cancel();
     chooseAnother(); // al soltar la mutación, un resultado tardío ya no llega a la pantalla
     // Next ejecuta las server actions de a una: navegar descarta la que está en curso. Sin esto,
     // guardar o volver a leer esperaría a que termine la lectura cancelada.
@@ -91,7 +80,7 @@ export function _PurchaseInvoiceFromFile({
           accept={DOCUMENT_MIME_TYPES.join(',')}
           validate={documentFileError}
           helpText="PDF, JPG, PNG o WEBP (hasta 10 MB)"
-          onFileSelect={(selected) => read(selected)}
+          onFileSelect={(selected) => read(requests.configured(selected))}
         />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-muted-foreground">
@@ -133,8 +122,8 @@ export function _PurchaseInvoiceFromFile({
           <_ReadingError
             message={result && !result.ok ? result.error : DOCUMENT_AI_MESSAGES.PROVIDER_ERROR}
             alternative={result && !result.ok ? result.alternative : null}
-            onRetry={() => read(file)}
-            onAuthorize={(alternative) => read(file, alternative)}
+            onRetry={() => read(requests.configured(file))}
+            onAuthorize={(alternative) => read(requests.authorized(file, alternative))}
             onManual={() => setIsManual(true)}
             onOtherFile={chooseAnother}
           />

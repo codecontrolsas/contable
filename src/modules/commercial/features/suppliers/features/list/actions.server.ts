@@ -5,6 +5,7 @@ import { prisma } from '@/shared/lib/prisma';
 import { logger } from '@/shared/lib/logger';
 import { checkPermission } from '@/shared/lib/permissions';
 import { getActiveCompanyId } from '@/shared/lib/company';
+import { describeError } from '@/shared/utils/describe-error';
 import { revalidatePath } from 'next/cache';
 import {
   buildFiltersWhere,
@@ -151,11 +152,12 @@ export async function getSupplierById(id: string): Promise<Supplier | null> {
  */
 export async function createSupplier(data: CreateSupplierFormData): Promise<Supplier> {
   await checkPermission('commercial.suppliers', 'create', { redirect: true });
+  let companyId: string | null = null;
   try {
     const userId = await getCurrentUserId();
     if (!userId) throw new Error('No autenticado');
 
-    const companyId = await getActiveCompanyId();
+    companyId = await getActiveCompanyId();
     if (!companyId) throw new Error('No se encontró empresa activa');
 
     // Validar datos
@@ -228,7 +230,7 @@ export async function createSupplier(data: CreateSupplierFormData): Promise<Supp
       creditLimit: supplier.creditLimit ? Number(supplier.creditLimit) : null,
     };
   } catch (error) {
-    logger.error('Error al crear proveedor', { data: { error, data } });
+    logger.error('Error al crear proveedor', { data: { companyId, error: describeError(error) } });
     if (error instanceof Error) {
       throw error;
     }

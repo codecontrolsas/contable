@@ -19,9 +19,9 @@ describe('marcas para revisar', () => {
 
   it('la marca sigue a la línea cuando se quita otra', () => {
     const marks = new Set(lineMarks([2], ['a', 'b', 'c']));
-    expect(pendingReviewLabels(marks, ['a', 'b', 'c'])).toEqual(['línea 3']);
-    expect(pendingReviewLabels(marks, ['b', 'c'])).toEqual(['línea 2']);
-    expect(pendingReviewLabels(marks, ['a', 'b'])).toEqual([]);
+    expect(pendingReviewLabels(marks, ['a', 'b', 'c'], false)).toEqual(['línea 3']);
+    expect(pendingReviewLabels(marks, ['b', 'c'], false)).toEqual(['línea 2']);
+    expect(pendingReviewLabels(marks, ['a', 'b'], false)).toEqual([]);
   });
 
   it('ignora posiciones sin fila', () => {
@@ -33,10 +33,23 @@ describe('marcas para revisar', () => {
       ...headerMarks(['total', 'perceptions', 'dueDate', 'number']),
       ...lineMarks([0], ['a']),
     ]);
-    expect(pendingReviewLabels(marks, ['a'])).toEqual([
+    expect(pendingReviewLabels(marks, ['a'], false)).toEqual([
       'número',
       'vencimiento',
       'línea 1',
+      'percepciones',
+      'total impreso',
+    ]);
+  });
+
+  it('no nombra lo que está en una sección oculta', () => {
+    const marks = new Set(headerMarks(['dueDate', 'perceptions', 'total']));
+    // Falta el tipo de cambio: no se ven líneas, percepciones ni totales.
+    expect(pendingReviewLabels(marks, [], true)).toEqual(['vencimiento']);
+    // Sin líneas no se ven los totales.
+    expect(pendingReviewLabels(marks, [], false)).toEqual(['vencimiento', 'percepciones']);
+    expect(pendingReviewLabels(marks, ['a'], false)).toEqual([
+      'vencimiento',
       'percepciones',
       'total impreso',
     ]);

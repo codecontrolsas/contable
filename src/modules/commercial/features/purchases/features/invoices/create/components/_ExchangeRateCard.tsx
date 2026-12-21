@@ -5,17 +5,19 @@ import { Button } from '@/shared/components/ui/button';
 import { Card } from '@/shared/components/ui/card';
 import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
+import type { PurchaseInvoiceReading } from '../reading.types';
 
 interface ExchangeRateCardProps {
   currency: string;
-  /** Todavía no se cargó: sin él no se muestran las líneas ni se puede guardar. */
-  isRequired: boolean;
+  /** El que se usó; null si falta: sin él no se muestran las líneas ni se puede guardar. */
+  rate: PurchaseInvoiceReading['exchangeRate'];
   onApply: (exchangeRate: number) => void;
 }
 
-/** Pide el tipo de cambio de una factura en moneda extranjera que no lo trae impreso. */
-export function _ExchangeRateCard({ currency, isRequired, onApply }: ExchangeRateCardProps) {
-  const [value, setValue] = useState('');
+/** Tipo de cambio de una factura en moneda extranjera: lo pide si no se leyó y deja corregirlo. */
+export function _ExchangeRateCard({ currency, rate: usedRate, onApply }: ExchangeRateCardProps) {
+  const isRequired = usedRate === null;
+  const [value, setValue] = useState(usedRate ? String(usedRate.value) : '');
   const [error, setError] = useState<string | null>(null);
 
   const apply = () => {
@@ -32,9 +34,14 @@ export function _ExchangeRateCard({ currency, isRequired, onApply }: ExchangeRat
     <Card className="gap-3 p-6">
       <h3 className="text-lg font-semibold">Tipo de cambio</h3>
       <p className="text-sm text-muted-foreground">
-        La factura está en {currency} y no pudimos leer el tipo de cambio. Los importes se
-        convierten a pesos con el que ingreses.
-        {!isRequired && ' Si lo cambiás, las líneas y percepciones se vuelven a cargar.'}
+        La factura está en {currency}{' '}
+        {isRequired
+          ? 'y no pudimos leer el tipo de cambio. Los importes se convierten a pesos con el que ingreses.'
+          : usedRate.isFromFile
+            ? 'y convertimos los importes a pesos con el tipo de cambio leído del archivo. Revisalo antes de guardar.'
+            : 'y convertimos los importes a pesos con el tipo de cambio que ingresaste.'}
+        {!isRequired &&
+          ' Si lo cambiás, se vuelven a cargar las líneas y percepciones leídas, sin orden de compra.'}
       </p>
       <div className="space-y-2">
         <Label htmlFor="exchange-rate">Pesos por unidad *</Label>
@@ -61,6 +68,11 @@ export function _ExchangeRateCard({ currency, isRequired, onApply }: ExchangeRat
             {isRequired ? 'Convertir a pesos' : 'Volver a convertir'}
           </Button>
         </div>
+        {usedRate && !error && Number(value) !== usedRate.value && (
+          <p className="text-sm text-muted-foreground">
+            Tocá &quot;Volver a convertir&quot; para usar este tipo de cambio.
+          </p>
+        )}
         {error && (
           <p id="exchange-rate-error" className="text-sm text-destructive">
             {error}

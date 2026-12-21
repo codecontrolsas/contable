@@ -38,6 +38,7 @@ import {
   type PurchaseInvoiceFormInput,
 } from '../../shared/validators';
 import { stalePrintedFields } from '../../shared/form-amounts';
+import { catalogValues, type CatalogFields } from '../../shared/product-fill';
 import { initialValuesFromReading, withCreatedSuppliers } from '../../shared/reading-form';
 import { lineKey } from '../../shared/reading-review';
 import { checkPrintedTotal, type TotalCheck } from '../../shared/total-check';
@@ -53,7 +54,7 @@ import { _ReadingNotices } from './_ReadingNotices';
 import { _ReviewHint } from './_ReviewHint';
 import { _TotalMismatchDialog } from './_TotalMismatchDialog';
 import moment from 'moment';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Card } from '@/shared/components/ui/card';
 import type { SupplierSelectItem, ProductSelectItem } from '../../list/actions.server';
@@ -222,6 +223,7 @@ export function _PurchaseInvoiceForm({
   useEffect(() => {
     if (watchedPurchaseOrderId) {
       form.setValue('purchaseOrderId', '');
+      if (reading?.values) review.restoreLines();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [watchedSupplierId]);
@@ -284,13 +286,26 @@ export function _PurchaseInvoiceForm({
   const lineVatRate = (index: number, rate: string) =>
     isTypeC || form.getValues(`lines.${index}.lineType`) !== 'TAXED' ? '0' : rate;
 
+  // Por fila leída, lo que completó el catálogo: se reemplaza si después se elige otro producto
+  const catalogFilled = useRef(new Map<string, Partial<CatalogFields>>());
+
   const fillProductData = async (index: number, productId: string) => {
     const product = products.find((p) => p.id === productId);
     if (!product) return;
 
-    form.setValue(`lines.${index}.description`, product.name);
-    form.setValue(`lines.${index}.unitCost`, product.costPrice.toString());
-    form.setValue(`lines.${index}.vatRate`, lineVatRate(index, product.vatRate.toString()));
+    const rowId = fields[index].id;
+    const filled = catalogFilled.current.get(rowId);
+    const values = catalogValues(
+      form.getValues(`lines.${index}`),
+      product,
+      review.isReadRow(rowId),
+      filled
+    );
+    catalogFilled.current.set(rowId, { ...filled, ...values });
+    const { description, unitCost, vatRate } = values;
+    if (description !== undefined) form.setValue(`lines.${index}.description`, description);
+    if (unitCost !== undefined) form.setValue(`lines.${index}.unitCost`, unitCost);
+    if (vatRate !== undefined) form.setValue(`lines.${index}.vatRate`, lineVatRate(index, vatRate));
 
     // Sugerir asociar si el producto no está vinculado al proveedor
     if (watchedSupplierId && !product.supplierIds?.includes(watchedSupplierId)) {
@@ -316,9 +331,9 @@ export function _PurchaseInvoiceForm({
     <Form {...form}>
       {reading && (
         <_ReadingNotices
+          form={form}
           reading={reading}
           pendingLabels={review.pendingLabels}
-          hasSupplier={Boolean(watchedSupplierId)}
           onSupplierCreated={handleSupplierCreated}
         />
       )}
@@ -603,10 +618,10 @@ export function _PurchaseInvoiceForm({
           </div>
         </Card>
 
-        {reading?.foreignCurrency && initialReading?.needsExchangeRate && (
+        {reading?.foreignCurrency && (
           <_ExchangeRateCard
             currency={reading.foreignCurrency}
-            isRequired={needsExchangeRate}
+            rate={reading.exchangeRate}
             onApply={(exchangeRate) => review.applyExchangeRate(exchangeRate, suppliers)}
           />
         )}

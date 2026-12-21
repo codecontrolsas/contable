@@ -1,3 +1,5 @@
+import { withDocumentType } from '@/shared/lib/document-ai/limits';
+
 const MAX_SIDE = 2576;
 const JPEG_QUALITY = 0.9;
 
@@ -15,9 +17,10 @@ export function fitWithin(width: number, height: number, maxSide: number) {
  * mismo archivo si no es una imagen o si el navegador no la puede abrir.
  */
 export async function downscaleImage(file: File): Promise<File> {
-  if (!file.type.startsWith('image/')) return file;
+  const image = withDocumentType(file);
+  if (!image.type.startsWith('image/')) return file;
   try {
-    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const bitmap = await createImageBitmap(image, { imageOrientation: 'from-image' });
     const { width, height } = fitWithin(bitmap.width, bitmap.height, MAX_SIDE);
     const canvas = document.createElement('canvas');
     canvas.width = width;

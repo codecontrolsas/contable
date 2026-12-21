@@ -6,6 +6,7 @@ import type { SupplierSelectItem } from '../list/actions.server';
 import {
   buildReading,
   initialValuesFromReading,
+  isReadInvoice,
   manualReading,
   mergeExchangeNote,
   withCreatedSuppliers,
@@ -62,6 +63,38 @@ describe('buildReading', () => {
       newSupplier: null,
     });
     expect(converted.values).toMatchObject({ supplierId: 'nuevo', printedTotal: '1240000' });
+  });
+});
+
+describe('tipo de cambio usado', () => {
+  it('distingue el leído del archivo del que cargó el usuario', () => {
+    expect(build().exchangeRate).toBeNull();
+    expect(build({ currency: 'USD' }).exchangeRate).toBeNull();
+    const read = build({ currency: 'USD', exchangeRate: '1.000,50' });
+    expect(read).toMatchObject({
+      needsExchangeRate: false,
+      foreignCurrency: 'dólares',
+      exchangeRate: { value: 1000.5, isFromFile: true },
+    });
+    expect(read.convert(1200, []).exchangeRate).toEqual({ value: 1200, isFromFile: false });
+  });
+});
+
+describe('isReadInvoice', () => {
+  const read = { supplierId: 's1', voucherType: 'FACTURA_A', pointOfSale: '0003', number: '00000123' };
+
+  it('es la leída aunque el punto de venta tenga otro largo', () => {
+    expect(isReadInvoice(read, { ...read, pointOfSale: '00003' })).toBe(true);
+    expect(isReadInvoice({ ...read, supplierId: undefined }, { ...read, supplierId: '' })).toBe(true);
+  });
+
+  it.each([
+    ['proveedor', { supplierId: 's2' }],
+    ['tipo', { voucherType: 'FACTURA_B' }],
+    ['punto de venta', { pointOfSale: '0004' }],
+    ['número', { number: '00000124' }],
+  ])('deja de serlo si cambia %s', (_campo, change) => {
+    expect(isReadInvoice(read, { ...read, ...change })).toBe(false);
   });
 });
 

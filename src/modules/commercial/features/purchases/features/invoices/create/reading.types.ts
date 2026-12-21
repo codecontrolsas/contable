@@ -39,6 +39,8 @@ export interface PurchaseInvoiceReading
   duplicate: { id: string; fullNumber: string } | null;
   /** Nombre de la moneda si la factura no está en pesos. */
   foreignCurrency: string | null;
+  /** Pesos por unidad con los que se convirtió; null si está en pesos o todavía no se conoce. */
+  exchangeRate: { value: number; isFromFile: boolean } | null;
   /** Vuelve a armar la lectura con el tipo de cambio que cargó el usuario. */
   convert: (exchangeRate: number, suppliers: SupplierSelectItem[]) => PurchaseInvoiceReading;
 }

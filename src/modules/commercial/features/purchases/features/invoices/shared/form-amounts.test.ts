@@ -71,7 +71,7 @@ describe('perceptionAmount', () => {
 });
 
 describe('stalePrintedFields', () => {
-  it.each(['quantity', 'unitCost', 'productId'])('cambiar %s borra el neto y el IVA impresos de esa línea', (field) => {
+  it.each(['quantity', 'unitCost'])('cambiar %s borra el neto y el IVA impresos de esa línea', (field) => {
     const line = ['lines.1.printedSubtotal', 'lines.1.printedVatAmount'];
     expect(stalePrintedFields(`lines.1.${field}`, 'create')).toEqual(line);
     expect(stalePrintedFields(`lines.1.${field}`, 'edit')).toEqual([...line, 'printedTotal']);
@@ -94,7 +94,8 @@ describe('stalePrintedFields', () => {
     expect(stalePrintedFields(field, 'create')).toEqual([]);
   });
 
-  it.each(['notes', 'number', 'lines.0.description', 'lines.0.printedSubtotal', 'lines.0.printedVatAmount', 'perceptions.0.jurisdiction', 'printedTotal'])(
+  // Elegir un producto no cambia importes: si trae otro costo o alícuota, esos cambios llegan aparte.
+  it.each(['notes', 'number', 'lines.0.productId', 'lines.0.description', 'lines.0.printedSubtotal', 'lines.0.printedVatAmount', 'perceptions.0.jurisdiction', 'printedTotal'])(
     'cambiar %s no toca los importes impresos',
     (field) => {
       expect(stalePrintedFields(field, 'edit')).toEqual([]);

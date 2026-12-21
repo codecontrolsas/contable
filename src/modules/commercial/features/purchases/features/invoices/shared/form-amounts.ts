@@ -37,15 +37,16 @@ export function perceptionAmount(rate: string, baseAmount: string): string | nul
 
 type PrintedField = `lines.${number}.${'printedSubtotal' | 'printedVatAmount'}` | 'printedTotal';
 
-const LINE_NET_FIELD = /^lines\.(\d+)\.(?:quantity|unitCost|productId)$/;
-const LINE_VAT_FIELD = /^lines\.(\d+)\.(?:quantity|unitCost|productId|vatRate|lineType)$/;
+const LINE_NET_FIELD = /^lines\.(\d+)\.(?:quantity|unitCost)$/;
+const LINE_VAT_FIELD = /^lines\.(\d+)\.(?:quantity|unitCost|vatRate|lineType)$/;
 const AMOUNT_FIELD =
-  /^(?:lines(?:\.\d+\.(?:quantity|unitCost|productId|vatRate|lineType))?|perceptions(?:\.\d+\.(?:rate|baseAmount|amount))?|untypedTaxes)$/;
+  /^(?:lines(?:\.\d+\.(?:quantity|unitCost|vatRate|lineType))?|perceptions(?:\.\d+\.(?:rate|baseAmount|amount))?|untypedTaxes)$/;
 
 /**
  * Importes impresos que dejan de valer cuando cambia `field`; si no se borran,
  * taparían la corrección del usuario. En el alta el total impreso se conserva:
  * es el del comprobante. Agregar o quitar filas llega como `lines` o `perceptions`.
+ * Elegir un producto no cuenta: si trae otro costo o alícuota, esos campos cambian aparte.
  */
 export function stalePrintedFields(field: string, mode: 'create' | 'edit'): PrintedField[] {
   const stale: PrintedField[] = [];

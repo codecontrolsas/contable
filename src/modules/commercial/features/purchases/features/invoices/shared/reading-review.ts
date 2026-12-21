@@ -64,13 +64,25 @@ export function reviewKeyOf(fieldName: string, rowIds: string[]): ReviewKey | nu
   return keys.find((key) => key === root) ?? null;
 }
 
-/** Nombres de lo que falta revisar, en el orden de la pantalla. */
-export function pendingReviewLabels(marks: ReadonlySet<ReviewKey>, rowIds: string[]): string[] {
+/**
+ * Nombres de lo que falta revisar y se ve, en el orden de la pantalla. Hasta que se carga el tipo de
+ * cambio no se muestran percepciones ni totales; los totales, tampoco sin líneas.
+ */
+export function pendingReviewLabels(
+  marks: ReadonlySet<ReviewKey>,
+  rowIds: string[],
+  needsExchangeRate: boolean
+): string[] {
   const { perceptions, total, ...header } = REVIEW_FIELD_KEYS;
   const labels = (fields: { keys: ReviewKey[]; label: string }[]) =>
     fields.filter(({ keys }) => keys.some((key) => marks.has(key))).map(({ label }) => label);
+  const amounts = needsExchangeRate
+    ? []
+    : rowIds.length === 0
+      ? [perceptions]
+      : [perceptions, total];
   const lines = rowIds.flatMap((id, index) =>
     marks.has(lineKey(id)) ? [`línea ${index + 1}`] : []
   );
-  return [...labels(Object.values(header)), ...lines, ...labels([perceptions, total])];
+  return [...labels(Object.values(header)), ...lines, ...labels(amounts)];
 }

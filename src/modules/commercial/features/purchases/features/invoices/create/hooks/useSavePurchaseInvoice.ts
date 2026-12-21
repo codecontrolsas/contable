@@ -1,13 +1,16 @@
 'use client';
 
-import { useRef } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { logger } from '@/shared/lib/logger';
+import { UserFacingError } from '@/shared/utils/action-result';
+import { describeError } from '@/shared/utils/describe-error';
 import { createPurchaseInvoice, updatePurchaseInvoice } from '../../list/actions.server';
 import type { PurchaseInvoiceFormInput } from '../../shared/validators';
 import { attachPurchaseInvoiceFile } from '../reading-actions.server';
+import { createSingleSave, type SavedInvoice } from '../single-save';
 
 interface UseSavePurchaseInvoiceParams {
   mode: 'create' | 'edit';
@@ -16,7 +19,6 @@ interface UseSavePurchaseInvoiceParams {
   file?: File;
 }
 
-/** La factura ya existe cuando se adjunta: un fallo acá se informa, nunca se vuelve a crear. */
 async function attachFile(invoiceId: string, file: File): Promise<boolean> {
   try {
     const formData = new FormData();
@@ -24,7 +26,7 @@ async function attachFile(invoiceId: string, file: File): Promise<boolean> {
     return (await attachPurchaseInvoiceFile(invoiceId, formData)).ok;
   } catch (error) {
     logger.error('No se pudo adjuntar el archivo a la factura de compra', {
-      data: { invoiceId, error: error instanceof Error ? error.name : typeof error },
+      data: { invoiceId, error: describeError(error) },
     });
     return false;
   }
@@ -33,18 +35,26 @@ async function attachFile(invoiceId: string, file: File): Promise<boolean> {
 /** Guarda una sola vez y va al detalle; `isSaving` sigue en true hasta salir de la página. */
 export function useSavePurchaseInvoice({ mode, invoiceId, file }: UseSavePurchaseInvoiceParams) {
   const router = useRouter();
+  const editedId = mode === 'edit' ? invoiceId : undefined;
+  const isEdit = editedId !== undefined;
+
   // El estado de la mutación llega un instante después del clic: esto frena el segundo.
-  const started = useRef(false);
-  const isEdit = mode === 'edit' && Boolean(invoiceId);
+  const [beginSave] = useState(() =>
+    createSingleSave({
+      save: async (data: PurchaseInvoiceFormInput) => {
+        const result =
+          editedId !== undefined
+            ? await updatePurchaseInvoice(editedId, data)
+            : await createPurchaseInvoice(data);
+        if (!result.ok) throw new UserFacingError(result.error);
+        return result.data.id;
+      },
+      attach: file && !isEdit ? (id) => attachFile(id, file) : undefined,
+    })
+  );
 
   const mutation = useMutation({
-    mutationFn: async (data: PurchaseInvoiceFormInput) => {
-      if (mode === 'edit' && invoiceId) {
-        return { id: (await updatePurchaseInvoice(invoiceId, data)).id, attached: true };
-      }
-      const { id } = await createPurchaseInvoice(data);
-      return { id, attached: file ? await attachFile(id, file) : true };
-    },
+    mutationFn: (runSave: () => Promise<SavedInvoice>) => runSave(),
     onSuccess: ({ id, attached }) => {
       if (attached) {
         toast.success(`Factura de compra ${isEdit ? 'actualizada' : 'creada'} correctamente`);
@@ -57,9 +67,8 @@ export function useSavePurchaseInvoice({ mode, invoiceId, file }: UseSavePurchas
       router.push(`/dashboard/commercial/purchases/${id}`);
     },
     onError: (error) => {
-      started.current = false;
       toast.error(
-        error instanceof Error
+        error instanceof UserFacingError
           ? error.message
           : `Error al ${isEdit ? 'actualizar' : 'crear'} la factura`
       );
@@ -68,9 +77,8 @@ export function useSavePurchaseInvoice({ mode, invoiceId, file }: UseSavePurchas
 
   return {
     save: (data: PurchaseInvoiceFormInput) => {
-      if (started.current) return;
-      started.current = true;
-      mutation.mutate(data);
+      const runSave = beginSave(data);
+      if (runSave) mutation.mutate(runSave);
     },
     isSaving: mutation.isPending || mutation.isSuccess,
   };

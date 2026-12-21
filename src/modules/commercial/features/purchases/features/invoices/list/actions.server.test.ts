@@ -10,6 +10,7 @@ const update = vi.fn();
 const findFirstSupplier = vi.fn();
 const deleteLines = vi.fn();
 const deletePerceptions = vi.fn();
+const logError = vi.fn();
 
 const tx = {
   purchaseInvoice: { update },
@@ -20,7 +21,7 @@ const tx = {
 vi.mock('@/shared/lib/permissions', () => ({ checkPermission: vi.fn(async () => undefined) }));
 vi.mock('@/shared/lib/company', () => ({ getActiveCompanyId: vi.fn(async () => 'company-1') }));
 vi.mock('@/shared/lib/current-user', () => ({ getCurrentUserId: vi.fn(async () => 'user-1') }));
-vi.mock('@/shared/lib/logger', () => ({ logger: { error: vi.fn(), info: vi.fn(), warn: vi.fn() } }));
+vi.mock('@/shared/lib/logger', () => ({ logger: { error: logError, info: vi.fn(), warn: vi.fn() } }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/modules/accounting/features/integrations/commercial', () => ({
   createJournalEntryForPurchaseInvoice: vi.fn(),
@@ -56,7 +57,7 @@ function input(overrides: Partial<PurchaseInvoiceFormInput> = {}): PurchaseInvoi
 
 describe('createPurchaseInvoice / updatePurchaseInvoice', () => {
   beforeEach(() => {
-    for (const fn of [findFirstInvoice, findUniqueInvoice, create, update, findFirstSupplier, deleteLines, deletePerceptions]) {
+    for (const fn of [findFirstInvoice, findUniqueInvoice, create, update, findFirstSupplier, deleteLines, deletePerceptions, logError]) {
       fn.mockReset();
     }
     findFirstInvoice.mockResolvedValue(null);
@@ -123,23 +124,27 @@ describe('createPurchaseInvoice / updatePurchaseInvoice', () => {
 
   it('rechaza un duplicado del mismo tipo de comprobante', async () => {
     findFirstInvoice.mockResolvedValue({ id: 'otra' });
-    await expect(createPurchaseInvoice(input())).rejects.toThrow('Ya existe una factura');
+    expect(await createPurchaseInvoice(input())).toEqual({
+      ok: false,
+      error: 'Ya existe una factura de este proveedor con el número 0001-00000123',
+    });
+    expect(logError).not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();
   });
 
   it('rechaza un proveedor de otra empresa', async () => {
     findFirstSupplier.mockResolvedValue(null);
-    await expect(createPurchaseInvoice(input())).rejects.toThrow('Proveedor no encontrado');
+    expect(await createPurchaseInvoice(input())).toEqual({ ok: false, error: 'Proveedor no encontrado' });
     expect(findFirstSupplier.mock.calls[0][0].where).toMatchObject({ id: SUPPLIER_ID, companyId: 'company-1' });
     expect(create).not.toHaveBeenCalled();
   });
 
   it('rechaza un input inválido (percepción con importe 0)', async () => {
-    await expect(
-      createPurchaseInvoice(
+    expect(
+      await createPurchaseInvoice(
         input({ perceptions: [{ type: 'IVA', rate: '3', baseAmount: '100', amount: '0' }] })
       )
-    ).rejects.toThrow();
+    ).toEqual({ ok: false, error: 'Error al crear la factura' });
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -176,7 +181,37 @@ describe('createPurchaseInvoice / updatePurchaseInvoice', () => {
 
   it('al editar rechaza un proveedor de otra empresa', async () => {
     findFirstSupplier.mockResolvedValue(null);
-    await expect(updatePurchaseInvoice('inv-1', input())).rejects.toThrow('Proveedor no encontrado');
+    expect(await updatePurchaseInvoice('inv-1', input())).toEqual({ ok: false, error: 'Proveedor no encontrado' });
     expect(update).not.toHaveBeenCalled();
+  });
+
+  it('devuelven el id de la factura guardada', async () => {
+    expect(await createPurchaseInvoice(input())).toEqual({ ok: true, data: { id: 'inv-1' } });
+    expect(await updatePurchaseInvoice('inv-1', input())).toEqual({ ok: true, data: { id: 'inv-1' } });
+  });
+
+  it.each([
+    ['otra con el mismo número', () => findFirstInvoice.mockResolvedValue({ id: 'otra' }), 'Ya existe otra factura de este proveedor con el número 0001-00000123'],
+    ['no encontrada', () => findUniqueInvoice.mockResolvedValue(null), 'Factura de compra no encontrada'],
+    ['ya confirmada', () => findUniqueInvoice.mockResolvedValue({ id: 'inv-1', companyId: 'company-1', status: 'CONFIRMED' }), 'No se puede editar una factura confirmada. Solo se pueden editar facturas en estado borrador.'],
+  ])('al editar devuelve por qué no se pudo: %s', async (_caso, arrange, error) => {
+    arrange();
+    expect(await updatePurchaseInvoice('inv-1', input())).toEqual({ ok: false, error });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('un error inesperado no llega al usuario ni registra los datos de la factura', async () => {
+    const error = Object.assign(new Error('valor 71234567890123 repetido'), {
+      name: 'PrismaClientKnownRequestError',
+      code: 'P2002',
+    });
+    create.mockRejectedValue(error);
+    update.mockRejectedValue(error);
+    const logged = { companyId: 'company-1', error: { name: 'PrismaClientKnownRequestError', code: 'P2002' } };
+
+    expect(await createPurchaseInvoice(input())).toEqual({ ok: false, error: 'Error al crear la factura' });
+    expect(logError).toHaveBeenLastCalledWith('Error al crear factura de compra', { data: logged });
+    expect(await updatePurchaseInvoice('inv-1', input())).toEqual({ ok: false, error: 'Error al actualizar la factura' });
+    expect(logError).toHaveBeenLastCalledWith('Error al actualizar factura de compra', { data: logged });
   });
 });

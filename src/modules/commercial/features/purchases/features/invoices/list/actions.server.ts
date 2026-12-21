@@ -21,7 +21,8 @@ import {
   type PurchaseInvoiceFormInput,
 } from '../shared/validators';
 import { computePurchaseAmounts } from '../shared/amounts';
-import { UserFacingError } from '@/shared/utils/action-result';
+import { toActionResult, UserFacingError, type ActionResult } from '@/shared/utils/action-result';
+import { describeError } from '@/shared/utils/describe-error';
 import type { VoucherType } from '@/generated/prisma/enums';
 import { checkPermission } from '@/shared/lib/permissions';
 import {
@@ -824,7 +825,7 @@ async function buildPurchaseInvoiceData(input: PurchaseInvoiceFormInput, company
     where: { id: parsed.supplierId, companyId },
     select: { id: true },
   });
-  if (!supplier) throw new Error('Proveedor no encontrado');
+  if (!supplier) throw new UserFacingError('Proveedor no encontrado');
 
   const pointOfSale = normalizePointOfSale(parsed.pointOfSale);
   const fullNumber = `${pointOfSale}-${parsed.number}`;
@@ -870,7 +871,7 @@ async function buildPurchaseInvoiceData(input: PurchaseInvoiceFormInput, company
 /**
  * Crea una nueva factura de compra en estado DRAFT
  */
-export async function createPurchaseInvoice(input: PurchaseInvoiceFormInput) {
+export async function createPurchaseInvoice(input: PurchaseInvoiceFormInput): Promise<ActionResult<{ id: string }>> {
   await checkPermission('commercial.purchases', 'create', { redirect: true });
   const userId = await getCurrentUserId();
   if (!userId) throw new Error('No autenticado');
@@ -878,7 +879,7 @@ export async function createPurchaseInvoice(input: PurchaseInvoiceFormInput) {
   const companyId = await getActiveCompanyId();
   if (!companyId) throw new Error('No hay empresa activa');
 
-  try {
+  return toActionResult(async () => {
     const { parsed, pointOfSale, fullNumber, amounts, linesData, perceptionsData } =
       await buildPurchaseInvoiceData(input, companyId);
 
@@ -893,7 +894,7 @@ export async function createPurchaseInvoice(input: PurchaseInvoiceFormInput) {
     });
 
     if (existing) {
-      throw new Error(
+      throw new UserFacingError(
         `Ya existe una factura de este proveedor con el número ${fullNumber}`
       );
     }
@@ -952,19 +953,18 @@ export async function createPurchaseInvoice(input: PurchaseInvoiceFormInput) {
     });
 
     revalidatePath('/dashboard/commercial/purchases');
-    return { success: true, id: invoice.id };
-  } catch (error) {
+    return { id: invoice.id };
+  }, 'Error al crear la factura', (error) =>
     logger.error('Error al crear factura de compra', {
-      data: { error, input, companyId, userId },
-    });
-    throw error;
-  }
+      data: { companyId, error: describeError(error) },
+    })
+  );
 }
 
 /**
  * Actualiza una factura de compra (solo si está en estado DRAFT)
  */
-export async function updatePurchaseInvoice(id: string, input: PurchaseInvoiceFormInput) {
+export async function updatePurchaseInvoice(id: string, input: PurchaseInvoiceFormInput): Promise<ActionResult<{ id: string }>> {
   await checkPermission('commercial.purchases', 'update', { redirect: true });
   const userId = await getCurrentUserId();
   if (!userId) throw new Error('No autenticado');
@@ -972,7 +972,7 @@ export async function updatePurchaseInvoice(id: string, input: PurchaseInvoiceFo
   const companyId = await getActiveCompanyId();
   if (!companyId) throw new Error('No hay empresa activa');
 
-  try {
+  return toActionResult(async () => {
     // Verificar que la factura existe
     const existingInvoice = await prisma.purchaseInvoice.findUnique({
       where: { id },
@@ -982,16 +982,16 @@ export async function updatePurchaseInvoice(id: string, input: PurchaseInvoiceFo
     });
 
     if (!existingInvoice) {
-      throw new Error('Factura de compra no encontrada');
+      throw new UserFacingError('Factura de compra no encontrada');
     }
 
     if (existingInvoice.companyId !== companyId) {
-      throw new Error('No tienes permiso para editar esta factura');
+      throw new UserFacingError('No tienes permiso para editar esta factura');
     }
 
     // VALIDACIÓN CRÍTICA: Solo permitir edición si está en estado DRAFT
     if (existingInvoice.status !== 'DRAFT') {
-      throw new Error(
+      throw new UserFacingError(
         'No se puede editar una factura confirmada. Solo se pueden editar facturas en estado borrador.'
       );
     }
@@ -1011,7 +1011,7 @@ export async function updatePurchaseInvoice(id: string, input: PurchaseInvoiceFo
     });
 
     if (duplicate) {
-      throw new Error(
+      throw new UserFacingError(
         `Ya existe otra factura de este proveedor con el número ${fullNumber}`
       );
     }
@@ -1080,13 +1080,12 @@ export async function updatePurchaseInvoice(id: string, input: PurchaseInvoiceFo
 
     revalidatePath('/dashboard/commercial/purchases');
     revalidatePath(`/dashboard/commercial/purchases/${id}`);
-    return { success: true, id: invoice.id };
-  } catch (error) {
+    return { id: invoice.id };
+  }, 'Error al actualizar la factura', (error) =>
     logger.error('Error al actualizar factura de compra', {
-      data: { error, id, input, companyId, userId },
-    });
-    throw error;
-  }
+      data: { companyId, error: describeError(error) },
+    })
+  );
 }
 
 /**

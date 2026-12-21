@@ -40,10 +40,15 @@ export function useReadingReview({
         ...lineMarks(initialReading?.lineReview ?? [], rowIds),
       ])
   );
+  // Filas que salieron del archivo; no las agregadas a mano ni las de una orden de compra.
+  const [readRowIds, setReadRowIds] = useState<ReadonlySet<string>>(
+    () => new Set(initialReading?.values ? rowIds : [])
+  );
   // Al reemplazar las líneas, los ids de las filas nuevas recién se conocen en el render siguiente.
   const [replaced, setReplaced] = useState<{ rows: LineRows; lineReview: number[] } | null>(null);
   if (replaced && replaced.rows !== rows) {
     setReplaced(null);
+    setReadRowIds(new Set(rowIds));
     setMarks((current) => new Set([...current, ...lineMarks(replaced.lineReview, rowIds)]));
   }
 
@@ -76,12 +81,16 @@ export function useReadingReview({
     setReplaced({ rows, lineReview: source.lineReview });
   };
 
-  /** Carga líneas, percepciones y total en pesos; la cabecera ya corregida no se toca. */
+  /**
+   * Carga líneas, percepciones y total en pesos; la cabecera ya corregida no se toca. Si había una
+   * orden de compra se desvincula: las líneas dejan de ser las suyas.
+   */
   const applyExchangeRate = (exchangeRate: number, suppliers: SupplierSelectItem[]) => {
     if (!reading) return;
     const next = reading.convert(exchangeRate, suppliers);
     setReading(next);
     setMarks((current) => new Set(marksAfterConversion(current, reading.review, next.review)));
+    form.setValue('purchaseOrderId', '');
     loadLines(next);
     form.setValue('perceptions', next.values?.perceptions ?? []);
     form.setValue('printedTotal', next.values?.printedTotal);
@@ -94,11 +103,12 @@ export function useReadingReview({
   return {
     reading,
     isMarked: (key: ReviewKey) => marks.has(key),
+    isReadRow: (rowId: string) => readRowIds.has(rowId),
     touch,
     handleBlur,
     applyExchangeRate,
     /** Líneas leídas (o ninguna): al desvincular una orden de compra. */
     restoreLines: () => (reading ? loadLines(reading) : replaceLines([])),
-    pendingLabels: pendingReviewLabels(marks, rowIds),
+    pendingLabels: pendingReviewLabels(marks, rowIds, reading?.needsExchangeRate ?? false),
   };
 }

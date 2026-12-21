@@ -1,10 +1,13 @@
 'use client';
 
 import Link from 'next/link';
+import { useWatch, type UseFormReturn } from 'react-hook-form';
 import { Info, TriangleAlert } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/shared/components/ui/alert';
 import { usePermissions } from '@/shared/hooks/usePermissions';
 import type { SupplierSelectItem } from '../../list/actions.server';
+import { isReadInvoice } from '../../shared/reading-form';
+import type { PurchaseInvoiceFormInput } from '../../shared/validators';
 import type { PurchaseInvoiceReading } from '../reading.types';
 import { _CreateSupplierFromReading } from './_CreateSupplierFromReading';
 
@@ -12,23 +15,35 @@ const LINK_CLASS = 'font-medium text-foreground underline underline-offset-4';
 const WARNING_CLASS = '[&>svg]:text-amber-600 dark:[&>svg]:text-amber-400';
 
 interface ReadingNoticesProps {
+  form: UseFormReturn<PurchaseInvoiceFormInput>;
   reading: PurchaseInvoiceReading;
   /** Lo que el usuario todavía no revisó. */
   pendingLabels: string[];
-  hasSupplier: boolean;
   onSupplierCreated: (supplier: SupplierSelectItem) => void;
 }
 
 /** Avisos de la lectura, arriba del formulario. */
 export function _ReadingNotices({
+  form,
   reading,
   pendingLabels,
-  hasSupplier,
   onSupplierCreated,
 }: ReadingNoticesProps) {
   const { hasPermission } = usePermissions();
-  const { duplicate, wrongCompany, notices } = reading;
-  const newSupplier = hasSupplier ? null : reading.newSupplier;
+  const [supplierId, voucherType, pointOfSale, number] = useWatch({
+    control: form.control,
+    name: ['supplierId', 'voucherType', 'pointOfSale', 'number'],
+  });
+  const { wrongCompany, notices } = reading;
+  // Si el usuario corrigió esos datos, ya no es la factura que figura cargada.
+  const isUnchanged = isReadInvoice(reading.values ?? {}, {
+    supplierId,
+    voucherType,
+    pointOfSale,
+    number,
+  });
+  const duplicate = isUnchanged ? reading.duplicate : null;
+  const newSupplier = supplierId ? null : reading.newSupplier;
 
   return (
     <div className="mb-6 space-y-3 empty:hidden" data-testid="reading-notices">

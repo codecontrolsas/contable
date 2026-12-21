@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { ChevronDown, ExternalLink, FileText } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Card } from '@/shared/components/ui/card';
+import { withDocumentType } from '@/shared/lib/document-ai/limits';
 import { cn } from '@/shared/lib/utils';
 
 /** Archivo elegido: al costado desde `lg`; en pantallas chicas arriba y plegable. */
@@ -12,12 +13,12 @@ export function _FilePreview({ file }: { file: File }) {
   const [isOpen, setIsOpen] = useState(false);
 
   useEffect(() => {
-    const objectUrl = URL.createObjectURL(file);
+    const objectUrl = URL.createObjectURL(withDocumentType(file));
     setUrl(objectUrl);
     return () => URL.revokeObjectURL(objectUrl);
   }, [file]);
 
-  const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+  const isPdf = withDocumentType(file).type === 'application/pdf';
 
   return (
     <Card className={cn(
