@@ -32,6 +32,7 @@ import { Prisma } from '@/generated/prisma/client';
 import { BudgetStatus, AccountNature } from '@/generated/prisma/enums';
 import { prisma } from '@/shared/lib/prisma';
 import { logger } from '@/shared/lib/logger';
+import { UserFacingError } from '@/shared/utils/action-result';
 import { isCreditNote } from '@/modules/commercial/shared/voucher-utils';
 import { resolveReceiptPaymentAccountId } from './payment-accounts';
 import { buildReversalLines } from './reversal';
@@ -493,7 +494,8 @@ export async function createJournalEntryForPurchaseInvoice(
 
       const accountId = getPerceptionAccountId(settings, perc.type, 'suffered');
       if (!accountId) {
-        throw new Error(
+        // UserFacingError: la confirmación debe frenarse y mostrarle el mensaje al usuario
+        throw new UserFacingError(
           `Configurá la cuenta de percepciones de ${perc.type} sufridas antes de confirmar esta factura`
         );
       }

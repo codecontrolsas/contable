@@ -21,6 +21,7 @@ import {
   type PurchaseInvoiceFormInput,
 } from '../shared/validators';
 import { computePurchaseAmounts } from '../shared/amounts';
+import { UserFacingError } from '@/shared/utils/action-result';
 import type { VoucherType } from '@/generated/prisma/enums';
 import { checkPermission } from '@/shared/lib/permissions';
 import {
@@ -1090,7 +1091,11 @@ export async function updatePurchaseInvoice(id: string, input: PurchaseInvoiceFo
 /**
  * Confirma una factura de compra y actualiza el stock
  */
-export async function confirmPurchaseInvoice(id: string) {
+export type ConfirmPurchaseInvoiceResult =
+  | { success: true; id: string; needsReceivingNote: boolean; supplierId: string }
+  | { success: false; error: string };
+
+export async function confirmPurchaseInvoice(id: string): Promise<ConfirmPurchaseInvoiceResult> {
   await checkPermission('commercial.purchases', 'approve', { redirect: true });
   const userId = await getCurrentUserId();
   if (!userId) throw new Error('No autenticado');
@@ -1244,8 +1249,12 @@ export async function confirmPurchaseInvoice(id: string) {
           });
         }
       } catch (error) {
-        // Re-lanzar errores de período bloqueado (el usuario debe saberlo)
-        if (error instanceof Error && error.message.includes('período está cerrado')) {
+        // Re-lanzar errores que el usuario debe saber: período cerrado o cuenta
+        // de percepciones sin configurar (la transacción hace rollback)
+        if (
+          error instanceof UserFacingError ||
+          (error instanceof Error && error.message.includes('período está cerrado'))
+        ) {
           throw error;
         }
         logger.warn('No se pudo generar asiento contable para factura de compra', {
@@ -1295,12 +1304,17 @@ export async function confirmPurchaseInvoice(id: string) {
     }
 
     return {
-      success: true,
+      success: true as const,
       id: result.id,
       needsReceivingNote,
       supplierId: invoice.supplierId,
     };
   } catch (error) {
+    // En producción Next oculta el mensaje de los errores lanzados: se devuelve
+    if (error instanceof UserFacingError) {
+      logger.warn('No se confirmó la factura de compra', { data: { id, companyId, error: error.message } });
+      return { success: false, error: error.message };
+    }
     logger.error('Error al confirmar factura de compra', {
       data: { error, id, companyId, userId },
     });
