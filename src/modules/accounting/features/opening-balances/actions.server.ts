@@ -630,6 +630,7 @@ export async function createOpeningPurchaseInvoice(
       where: {
         companyId,
         supplierId: data.supplierId,
+        voucherType: data.voucherType,
         fullNumber,
       },
     });

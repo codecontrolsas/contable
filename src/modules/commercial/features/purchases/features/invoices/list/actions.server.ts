@@ -15,7 +15,12 @@ import {
   stateToPrismaParams,
 } from '@/shared/components/common/DataTable/helpers';
 import type { Prisma } from '@/generated/prisma/client';
-import type { PurchaseInvoiceFormInput } from '../shared/validators';
+import {
+  normalizePointOfSale,
+  purchaseInvoiceFormSchema,
+  type PurchaseInvoiceFormInput,
+} from '../shared/validators';
+import { computePurchaseAmounts } from '../shared/amounts';
 import type { VoucherType } from '@/generated/prisma/enums';
 import { checkPermission } from '@/shared/lib/permissions';
 import {
@@ -276,6 +281,7 @@ export async function getPurchaseInvoiceById(id: string) {
             },
           },
         },
+        perceptions: true,
         company: {
           select: {
             name: true,
@@ -429,10 +435,19 @@ export async function getPurchaseInvoiceById(id: string) {
     return {
       ...invoice,
       subtotal: Number(invoice.subtotal),
+      netTaxed: Number(invoice.netTaxed),
+      netNonTaxed: Number(invoice.netNonTaxed),
+      netExempt: Number(invoice.netExempt),
       vatAmount: Number(invoice.vatAmount),
       otherTaxes: Number(invoice.otherTaxes),
       total: Number(invoice.total),
       receptionStatus,
+      perceptions: invoice.perceptions.map((p) => ({
+        ...p,
+        rate: Number(p.rate),
+        baseAmount: Number(p.baseAmount),
+        amount: Number(p.amount),
+      })),
       lines: invoice.lines.map((line) => ({
         ...line,
         quantity: Number(line.quantity),
@@ -797,6 +812,60 @@ export async function getPurchaseOrderLinesForInvoicing(orderId: string) {
 }
 
 /**
+ * Valida el input y arma los datos persistibles (importes calculados con la
+ * función única de cálculo, líneas, percepciones y número completo).
+ */
+async function buildPurchaseInvoiceData(input: PurchaseInvoiceFormInput, companyId: string) {
+  const parsed = purchaseInvoiceFormSchema.parse(input);
+
+  // El proveedor debe ser de la empresa activa
+  const supplier = await prisma.supplier.findFirst({
+    where: { id: parsed.supplierId, companyId },
+    select: { id: true },
+  });
+  if (!supplier) throw new Error('Proveedor no encontrado');
+
+  const pointOfSale = normalizePointOfSale(parsed.pointOfSale);
+  const fullNumber = `${pointOfSale}-${parsed.number}`;
+
+  const amounts = computePurchaseAmounts({
+    lines: parsed.lines.map((line) => ({
+      quantity: parseFloat(line.quantity),
+      unitCost: parseFloat(line.unitCost),
+      vatRate: parseFloat(line.vatRate),
+      lineType: line.lineType,
+      printedSubtotal: line.printedSubtotal ? parseFloat(line.printedSubtotal) : null,
+    })),
+    perceptions: parsed.perceptions.map((p) => ({ amount: parseFloat(p.amount) })),
+    untypedTaxes: parsed.untypedTaxes ? parseFloat(parsed.untypedTaxes) : 0,
+    printedTotal: parsed.printedTotal ? parseFloat(parsed.printedTotal) : null,
+  });
+
+  const linesData = parsed.lines.map((line, i) => ({
+    productId: line.productId || null,
+    description: line.description,
+    quantity: parseFloat(line.quantity),
+    unitCost: parseFloat(line.unitCost),
+    lineType: line.lineType,
+    vatRate: parseFloat(line.vatRate),
+    vatAmount: amounts.lines[i].vatAmount,
+    subtotal: amounts.lines[i].subtotal,
+    total: amounts.lines[i].total,
+    purchaseOrderLineId: line.purchaseOrderLineId || null,
+  }));
+
+  const perceptionsData = parsed.perceptions.map((p) => ({
+    type: p.type,
+    jurisdiction: p.jurisdiction || null,
+    rate: parseFloat(p.rate),
+    baseAmount: parseFloat(p.baseAmount),
+    amount: parseFloat(p.amount),
+  }));
+
+  return { parsed, pointOfSale, fullNumber, amounts, linesData, perceptionsData };
+}
+
+/**
  * Crea una nueva factura de compra en estado DRAFT
  */
 export async function createPurchaseInvoice(input: PurchaseInvoiceFormInput) {
@@ -808,43 +877,15 @@ export async function createPurchaseInvoice(input: PurchaseInvoiceFormInput) {
   if (!companyId) throw new Error('No hay empresa activa');
 
   try {
-    // Calcular totales
-    let subtotal = 0;
-    let vatAmount = 0;
-
-    const linesData = input.lines.map((line) => {
-      const qty = parseFloat(line.quantity);
-      const cost = parseFloat(line.unitCost);
-      const vat = parseFloat(line.vatRate);
-
-      const lineSubtotal = qty * cost;
-      const lineVat = lineSubtotal * (vat / 100);
-      const lineTotal = lineSubtotal + lineVat;
-
-      subtotal += lineSubtotal;
-      vatAmount += lineVat;
-
-      return {
-        productId: line.productId || null,
-        description: line.description,
-        quantity: qty,
-        unitCost: cost,
-        vatRate: vat,
-        vatAmount: lineVat,
-        subtotal: lineSubtotal,
-        total: lineTotal,
-        purchaseOrderLineId: line.purchaseOrderLineId || null,
-      };
-    });
-
-    const total = subtotal + vatAmount;
+    const { parsed, pointOfSale, fullNumber, amounts, linesData, perceptionsData } =
+      await buildPurchaseInvoiceData(input, companyId);
 
     // Verificar que no exista factura duplicada
-    const fullNumber = `${input.pointOfSale}-${input.number}`;
     const existing = await prisma.purchaseInvoice.findFirst({
       where: {
         companyId,
-        supplierId: input.supplierId,
+        supplierId: parsed.supplierId,
+        voucherType: parsed.voucherType as VoucherType,
         fullNumber,
       },
     });
@@ -859,29 +900,32 @@ export async function createPurchaseInvoice(input: PurchaseInvoiceFormInput) {
     const invoice = await prisma.purchaseInvoice.create({
       data: {
         companyId,
-        supplierId: input.supplierId,
-        voucherType: input.voucherType as VoucherType,
-        pointOfSale: input.pointOfSale,
-        number: input.number,
+        supplierId: parsed.supplierId,
+        voucherType: parsed.voucherType as VoucherType,
+        pointOfSale,
+        number: parsed.number,
         fullNumber,
-        issueDate: input.issueDate,
-        dueDate: input.dueDate || null,
-        cae: input.cae || null,
-        originalInvoiceId: input.originalInvoiceId || null,
-        purchaseOrderId: input.purchaseOrderId || null,
+        issueDate: parsed.issueDate,
+        dueDate: parsed.dueDate || null,
+        cae: parsed.cae || null,
+        originalInvoiceId: parsed.originalInvoiceId || null,
+        purchaseOrderId: parsed.purchaseOrderId || null,
         validated: false,
-        subtotal,
-        netTaxed: subtotal,
-        netNonTaxed: 0,
-        netExempt: 0,
-        vatAmount,
-        otherTaxes: 0,
-        total,
-        notes: input.notes || null,
+        subtotal: amounts.subtotal,
+        netTaxed: amounts.netTaxed,
+        netNonTaxed: amounts.netNonTaxed,
+        netExempt: amounts.netExempt,
+        vatAmount: amounts.vatAmount,
+        otherTaxes: amounts.otherTaxes,
+        total: amounts.total,
+        notes: parsed.notes || null,
         status: 'DRAFT',
         createdBy: userId,
         lines: {
           create: linesData,
+        },
+        perceptions: {
+          create: perceptionsData,
         },
       },
       include: {
@@ -898,8 +942,8 @@ export async function createPurchaseInvoice(input: PurchaseInvoiceFormInput) {
       data: {
         invoiceId: invoice.id,
         fullNumber: invoice.fullNumber,
-        supplierId: input.supplierId,
-        total,
+        supplierId: parsed.supplierId,
+        total: amounts.total,
         companyId,
         userId,
       },
@@ -950,43 +994,15 @@ export async function updatePurchaseInvoice(id: string, input: PurchaseInvoiceFo
       );
     }
 
-    // Calcular totales
-    let subtotal = 0;
-    let vatAmount = 0;
-
-    const linesData = input.lines.map((line) => {
-      const qty = parseFloat(line.quantity);
-      const cost = parseFloat(line.unitCost);
-      const vat = parseFloat(line.vatRate);
-
-      const lineSubtotal = qty * cost;
-      const lineVat = lineSubtotal * (vat / 100);
-      const lineTotal = lineSubtotal + lineVat;
-
-      subtotal += lineSubtotal;
-      vatAmount += lineVat;
-
-      return {
-        productId: line.productId || null,
-        description: line.description,
-        quantity: qty,
-        unitCost: cost,
-        vatRate: vat,
-        vatAmount: lineVat,
-        subtotal: lineSubtotal,
-        total: lineTotal,
-        purchaseOrderLineId: line.purchaseOrderLineId || null,
-      };
-    });
-
-    const total = subtotal + vatAmount;
+    const { parsed, pointOfSale, fullNumber, amounts, linesData, perceptionsData } =
+      await buildPurchaseInvoiceData(input, companyId);
 
     // Verificar que no exista otra factura con el mismo número
-    const fullNumber = `${input.pointOfSale}-${input.number}`;
     const duplicate = await prisma.purchaseInvoice.findFirst({
       where: {
         companyId,
-        supplierId: input.supplierId,
+        supplierId: parsed.supplierId,
+        voucherType: parsed.voucherType as VoucherType,
         fullNumber,
         id: { not: id }, // Excluir la factura actual
       },
@@ -1005,29 +1021,37 @@ export async function updatePurchaseInvoice(id: string, input: PurchaseInvoiceFo
         where: { invoiceId: id },
       });
 
-      // Actualizar factura con nuevas líneas
+      // Eliminar percepciones existentes
+      await tx.purchaseInvoicePerception.deleteMany({
+        where: { invoiceId: id },
+      });
+
+      // Actualizar factura con nuevas líneas y percepciones
       return await tx.purchaseInvoice.update({
         where: { id },
         data: {
-          supplierId: input.supplierId,
-          voucherType: input.voucherType as VoucherType,
-          pointOfSale: input.pointOfSale,
-          number: input.number,
+          supplierId: parsed.supplierId,
+          voucherType: parsed.voucherType as VoucherType,
+          pointOfSale,
+          number: parsed.number,
           fullNumber,
-          issueDate: input.issueDate,
-          dueDate: input.dueDate || null,
-          cae: input.cae || null,
-          purchaseOrderId: input.purchaseOrderId || null,
-          subtotal,
-          netTaxed: subtotal,
-          netNonTaxed: 0,
-          netExempt: 0,
-          vatAmount,
-          otherTaxes: 0,
-          total,
-          notes: input.notes || null,
+          issueDate: parsed.issueDate,
+          dueDate: parsed.dueDate || null,
+          cae: parsed.cae || null,
+          purchaseOrderId: parsed.purchaseOrderId || null,
+          subtotal: amounts.subtotal,
+          netTaxed: amounts.netTaxed,
+          netNonTaxed: amounts.netNonTaxed,
+          netExempt: amounts.netExempt,
+          vatAmount: amounts.vatAmount,
+          otherTaxes: amounts.otherTaxes,
+          total: amounts.total,
+          notes: parsed.notes || null,
           lines: {
             create: linesData,
+          },
+          perceptions: {
+            create: perceptionsData,
           },
         },
         include: {
@@ -1045,8 +1069,8 @@ export async function updatePurchaseInvoice(id: string, input: PurchaseInvoiceFo
       data: {
         invoiceId: id,
         fullNumber: invoice.fullNumber,
-        supplierId: input.supplierId,
-        total,
+        supplierId: parsed.supplierId,
+        total: amounts.total,
         companyId,
         userId,
       },

@@ -102,6 +102,7 @@ export function _PurchaseInvoiceForm({
       cae: '',
       notes: '',
       lines: [],
+      perceptions: [],
     },
   });
 
@@ -223,6 +224,7 @@ export function _PurchaseInvoiceForm({
           quantity: String(line.pendingQty),
           unitCost: String(line.unitCost),
           vatRate: String(line.vatRate),
+          lineType: 'TAXED' as const,
           purchaseOrderLineId: line.id,
         }))
       );
@@ -291,6 +293,7 @@ export function _PurchaseInvoiceForm({
       quantity: '1',
       unitCost: '0',
       vatRate: isTypeC ? '0' : '21',
+      lineType: 'TAXED',
       purchaseOrderLineId: '',
     });
   };

@@ -139,10 +139,10 @@ export async function importPurchaseInvoicesFromAFIP(
     // Cachear facturas existentes para detectar duplicados
     const existingInvoices = await prisma.purchaseInvoice.findMany({
       where: { companyId },
-      select: { supplierId: true, fullNumber: true },
+      select: { supplierId: true, voucherType: true, fullNumber: true },
     });
     const existingInvoiceKeys = new Set(
-      existingInvoices.map((inv) => `${inv.supplierId}|${inv.fullNumber}`)
+      existingInvoices.map((inv) => `${inv.supplierId}|${inv.voucherType}|${inv.fullNumber}`)
     );
 
     const errors: Array<{ row: number; error: string }> = [];
@@ -285,7 +285,7 @@ export async function importPurchaseInvoicesFromAFIP(
 
         // Verificar duplicado
         const fullNumber = `${rowData.pointOfSale}-${rowData.number}`;
-        const invoiceKey = `${supplierId}|${fullNumber}`;
+        const invoiceKey = `${supplierId}|${rowData.voucherType}|${fullNumber}`;
         if (existingInvoiceKeys.has(invoiceKey)) {
           skipped++;
           continue;

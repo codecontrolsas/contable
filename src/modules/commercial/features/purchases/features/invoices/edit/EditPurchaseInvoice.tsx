@@ -60,6 +60,15 @@ export async function EditPurchaseInvoice({ invoiceId }: EditPurchaseInvoiceProp
       quantity: line.quantity.toString(),
       unitCost: line.unitCost.toString(),
       vatRate: line.vatRate.toString(),
+      lineType: line.lineType,
+    })),
+    // La Tarea 3 agrega la edición de percepciones; se conservan las guardadas.
+    perceptions: invoice.perceptions.map((p) => ({
+      type: p.type,
+      jurisdiction: p.jurisdiction ?? undefined,
+      rate: p.rate.toString(),
+      baseAmount: p.baseAmount.toString(),
+      amount: p.amount.toString(),
     })),
   };
 
