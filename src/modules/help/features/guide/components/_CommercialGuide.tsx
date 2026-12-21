@@ -977,6 +977,13 @@ export function _CommercialGuide() {
             vencimiento. Los filtros se pueden combinar entre sí.
           </p>
 
+          <p className="mt-3">
+            Además del <strong>Monto</strong>, la lista muestra cuánto se lleva{' '}
+            <strong>Pagado</strong> (suma de las órdenes de pago confirmadas) y el{' '}
+            <strong>Saldo</strong> pendiente de cada gasto, útil para seguir los
+            gastos parcialmente pagados.
+          </p>
+
           <p className="text-sm text-muted-foreground mt-3">
             Las <strong>categorías de gasto</strong> se gestionan desde el botón
             de configuración en la lista de gastos. Los pagos se registran desde{' '}
