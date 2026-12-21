@@ -8,7 +8,8 @@ import { cn } from '@/shared/lib/utils';
 import moment from 'moment';
 import { VOUCHER_TYPE_LABELS, INVOICE_STATUS_LABELS } from '../../invoices/shared/validators';
 import { customerTaxConditionLabels } from '@/shared/utils/mappers';
-import { formatCurrency } from '@/shared/utils/formatters';
+import { formatCurrency, formatPercentage } from '@/shared/utils/formatters';
+import { _SharePieChart } from '@/shared/components/common/_SharePieChart';
 import { CheckCircle, FileText, XCircle } from 'lucide-react';
 
 // Tipo de datos por período
@@ -42,6 +43,7 @@ interface SalesByCustomerData {
     subtotal: number;
     vatAmount: number;
     total: number;
+    share: number | null;
   }>;
   totals: {
     subtotal: number;
@@ -356,70 +358,90 @@ export function _SalesReportTable({ reportType, data, startDate, endDate }: Prop
     const customers = sortData(data.salesByCustomer || [], sortConfig);
 
     return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Ventas por Cliente</CardTitle>
-          <CardDescription>
-            {startDate && endDate && (
-              <>
-                {moment(startDate).format('DD/MM/YYYY')} - {moment(endDate).format('DD/MM/YYYY')}
-              </>
-            )}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {customers.length === 0 ? (
-            <p className="text-center text-muted-foreground py-8">
-              No hay ventas en el período seleccionado
-            </p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="border-b">
-                  <tr className="text-left">
-                    <SortableHeader label="Cliente" sortKey="customerName" {...headerProps} />
-                    <SortableHeader label="CUIT" sortKey="taxId" {...headerProps} />
-                    <SortableHeader label="Cant. Facturas" sortKey="invoiceCount" align="right" {...headerProps} />
-                    <SortableHeader label="Subtotal" sortKey="subtotal" align="right" {...headerProps} />
-                    <SortableHeader label="IVA" sortKey="vatAmount" align="right" {...headerProps} />
-                    <SortableHeader label="Total" sortKey="total" align="right" {...headerProps} />
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {customers.map((customer) => (
-                    <tr key={customer.customerId}>
-                      <td className="py-3">{customer.customerName}</td>
-                      <td className="py-3 font-mono">{customer.taxId || '-'}</td>
-                      <td className="py-3 text-right">{customer.invoiceCount}</td>
-                      <td className="py-3 text-right font-mono">
-                        {formatCurrency(customer.subtotal)}
-                      </td>
-                      <td className="py-3 text-right font-mono">{formatCurrency(customer.vatAmount)}</td>
-                      <td className="py-3 text-right font-mono font-semibold">
-                        {formatCurrency(customer.total)}
-                      </td>
+      <>
+        {customers.length > 1 && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Participación por Cliente</CardTitle>
+              <CardDescription>Porcentaje del total del período, neto de notas de crédito</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <_SharePieChart
+                items={customers.map(({ customerName, total }) => ({ name: customerName, total }))}
+                entityLabel="clientes"
+                emptyMessage="No hay ventas en el período seleccionado"
+              />
+            </CardContent>
+          </Card>
+        )}
+        <Card>
+          <CardHeader>
+            <CardTitle>Ventas por Cliente</CardTitle>
+            <CardDescription>
+              {startDate && endDate && (
+                <>
+                  {moment(startDate).format('DD/MM/YYYY')} - {moment(endDate).format('DD/MM/YYYY')}
+                </>
+              )}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {customers.length === 0 ? (
+              <p className="text-center text-muted-foreground py-8">
+                No hay ventas en el período seleccionado
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="border-b">
+                    <tr className="text-left">
+                      <SortableHeader label="Cliente" sortKey="customerName" {...headerProps} />
+                      <SortableHeader label="CUIT" sortKey="taxId" {...headerProps} />
+                      <SortableHeader label="Cant. Facturas" sortKey="invoiceCount" align="right" {...headerProps} />
+                      <SortableHeader label="Subtotal" sortKey="subtotal" align="right" {...headerProps} />
+                      <SortableHeader label="IVA" sortKey="vatAmount" align="right" {...headerProps} />
+                      <SortableHeader label="Total" sortKey="total" align="right" {...headerProps} />
+                      <SortableHeader label="Participación" sortKey="share" align="right" {...headerProps} />
                     </tr>
-                  ))}
-                </tbody>
-                <tfoot className="border-t-2 font-semibold">
-                  <tr>
-                    <td className="pt-3" colSpan={3}>
-                      TOTALES ({data.totals?.customerCount || 0} clientes)
-                    </td>
-                    <td className="pt-3 text-right font-mono">
-                      {formatCurrency(data.totals?.subtotal || 0)}
-                    </td>
-                    <td className="pt-3 text-right font-mono">
-                      {formatCurrency(data.totals?.vatAmount || 0)}
-                    </td>
-                    <td className="pt-3 text-right font-mono">{formatCurrency(data.totals?.total || 0)}</td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+                  </thead>
+                  <tbody className="divide-y">
+                    {customers.map((customer) => (
+                      <tr key={customer.customerId}>
+                        <td className="py-3">{customer.customerName}</td>
+                        <td className="py-3 font-mono">{customer.taxId || '-'}</td>
+                        <td className="py-3 text-right">{customer.invoiceCount}</td>
+                        <td className="py-3 text-right font-mono">
+                          {formatCurrency(customer.subtotal)}
+                        </td>
+                        <td className="py-3 text-right font-mono">{formatCurrency(customer.vatAmount)}</td>
+                        <td className="py-3 text-right font-mono font-semibold">
+                          {formatCurrency(customer.total)}
+                        </td>
+                        <td className="py-3 text-right font-mono">{formatPercentage(customer.share)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot className="border-t-2 font-semibold">
+                    <tr>
+                      <td className="pt-3" colSpan={3}>
+                        TOTALES ({data.totals?.customerCount || 0} clientes)
+                      </td>
+                      <td className="pt-3 text-right font-mono">
+                        {formatCurrency(data.totals?.subtotal || 0)}
+                      </td>
+                      <td className="pt-3 text-right font-mono">
+                        {formatCurrency(data.totals?.vatAmount || 0)}
+                      </td>
+                      <td className="pt-3 text-right font-mono">{formatCurrency(data.totals?.total || 0)}</td>
+                      <td></td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </>
     );
   };
 

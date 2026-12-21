@@ -4,6 +4,8 @@ import {
   getDashboardKPIs,
   getSalesTrend,
   getPurchasesTrend,
+  getSalesShareByCustomer,
+  getPurchasesShareBySupplier,
   getProfitabilityTrend,
   getExpenseCategories,
   getCriticalStockProducts,
@@ -28,12 +30,15 @@ export async function DashboardContent({ period, monthsRange = 6 }: DashboardCon
   const displayPeriod = validPeriod || moment().format('YYYY-MM');
   const isCurrentMonth = !validPeriod || moment(validPeriod, 'YYYY-MM').isSame(moment(), 'month');
   const periodLabel = moment(displayPeriod, 'YYYY-MM').format('MMMM YYYY');
+  const rangeStart = moment(displayPeriod, 'YYYY-MM').subtract(monthsRange - 1, 'months');
+  const rangeLabel = `De ${rangeStart.format('MMMM YYYY')} a ${periodLabel}`;
 
   const companyId = (await getActiveCompanyId()) ?? '';
 
   const [
     kpis, salesTrend, purchasesTrend, profitabilityTrend, expenseCategories, criticalStock, alerts,
     topClientDebts, topSupplierDebts, topProducts, weeklySales, paymentMethods, upcomingDueDates,
+    salesByCustomer, purchasesBySupplier,
   ] = await Promise.all([
     getDashboardKPIs(validPeriod),
     getSalesTrend(validPeriod, monthsRange),
@@ -48,6 +53,8 @@ export async function DashboardContent({ period, monthsRange = 6 }: DashboardCon
     getWeeklySalesComparison(),
     getPaymentMethodBreakdown(),
     getUpcomingDueDates(),
+    getSalesShareByCustomer(validPeriod, monthsRange),
+    getPurchasesShareBySupplier(validPeriod, monthsRange),
   ]);
 
   return (
@@ -56,12 +63,15 @@ export async function DashboardContent({ period, monthsRange = 6 }: DashboardCon
         companyId={companyId}
         isCurrentMonth={isCurrentMonth}
         periodLabel={periodLabel}
+        rangeLabel={rangeLabel}
         displayPeriod={displayPeriod}
         monthsRange={monthsRange}
         validPeriod={validPeriod}
         kpis={kpis}
         salesTrend={salesTrend}
         purchasesTrend={purchasesTrend}
+        salesByCustomer={salesByCustomer}
+        purchasesBySupplier={purchasesBySupplier}
         profitabilityTrend={profitabilityTrend}
         expenseCategories={expenseCategories}
         criticalStock={criticalStock}

@@ -11,6 +11,7 @@ import {
   Landmark,
 } from 'lucide-react';
 import { formatCurrency } from '@/shared/utils/formatters';
+import type { ShareItem } from '@/shared/utils/share';
 import { useDashboardPreferences } from '../hooks/useDashboardPreferences';
 import { _DashboardSettingsDialog } from './_DashboardSettingsDialog';
 import { _PeriodSelector } from './_PeriodSelector';
@@ -18,6 +19,7 @@ import { _MonthsRangeSelector } from './_MonthsRangeSelector';
 import { _SalesTrendChart } from './_SalesTrendChart';
 import { _PurchasesTrendChart } from './_PurchasesTrendChart';
 import { _ProfitabilityChart } from './_ProfitabilityChart';
+import { _ShareWidget } from './_ShareWidget';
 import { _WeeklySalesChart } from './_WeeklySalesChart';
 import { _PaymentMethodsWidget } from './_PaymentMethodsWidget';
 import { _TopDebtsWidget } from './_TopDebtsWidget';
@@ -116,6 +118,8 @@ interface DashboardGridProps {
   kpis: KpiData;
   salesTrend: TrendItem[];
   purchasesTrend: TrendItem[];
+  salesByCustomer: ShareItem[];
+  purchasesBySupplier: ShareItem[];
   profitabilityTrend: ProfitabilityItem[];
   expenseCategories: ExpenseCategory[];
   criticalStock: CriticalStockProduct[];
@@ -128,6 +132,7 @@ interface DashboardGridProps {
   upcomingDueDates: DueItem[];
   displayPeriod: string;
   periodLabel: string;
+  rangeLabel: string;
   isCurrentMonth: boolean;
   validPeriod: string | undefined;
   monthsRange: number;
@@ -138,6 +143,8 @@ export function _DashboardGrid({
   kpis,
   salesTrend,
   purchasesTrend,
+  salesByCustomer,
+  purchasesBySupplier,
   profitabilityTrend,
   expenseCategories,
   criticalStock,
@@ -150,6 +157,7 @@ export function _DashboardGrid({
   upcomingDueDates,
   displayPeriod,
   periodLabel,
+  rangeLabel,
   isCurrentMonth,
   validPeriod,
   monthsRange,
@@ -336,6 +344,32 @@ export function _DashboardGrid({
           )}
           {isWidgetVisible('chart-purchases-trend') && (
             <_PurchasesTrendChart data={purchasesTrend} defaultOpen={accordionsOpen} />
+          )}
+        </div>
+      )}
+
+      {/* Sales by Customer + Purchases by Supplier */}
+      {(isWidgetVisible('chart-sales-by-customer') || isWidgetVisible('chart-purchases-by-supplier')) && (
+        <div className="grid gap-4 md:grid-cols-2">
+          {isWidgetVisible('chart-sales-by-customer') && (
+            <_ShareWidget
+              title="Ventas por Cliente"
+              rangeLabel={rangeLabel}
+              data={salesByCustomer}
+              entityLabel="clientes"
+              emptyMessage="Sin ventas en el período seleccionado"
+              defaultOpen={accordionsOpen}
+            />
+          )}
+          {isWidgetVisible('chart-purchases-by-supplier') && (
+            <_ShareWidget
+              title="Compras por Proveedor"
+              rangeLabel={rangeLabel}
+              data={purchasesBySupplier}
+              entityLabel="proveedores"
+              emptyMessage="Sin compras en el período seleccionado"
+              defaultOpen={accordionsOpen}
+            />
           )}
         </div>
       )}

@@ -6,6 +6,7 @@ import {
   Calendar,
   DollarSign,
   Info,
+  PieChart,
   TrendingUp,
 } from 'lucide-react';
 
@@ -148,6 +149,32 @@ export function _DashboardGuide() {
           </ul>
           <p className="text-sm text-muted-foreground">
             Pasa el cursor sobre las barras para ver el detalle de cada mes.
+          </p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <PieChart className="h-5 w-5" />
+            Clientes y Proveedores Críticos
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p>Dos gráficos de torta muestran cómo se reparten tus ventas y tus compras:</p>
+          <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
+            <li>
+              <strong>Ventas por Cliente</strong>: qué porcentaje de lo vendido corresponde a cada
+              cliente
+            </li>
+            <li>
+              <strong>Compras por Proveedor</strong>: qué porcentaje de lo comprado corresponde a
+              cada proveedor
+            </li>
+          </ul>
+          <p className="text-sm text-muted-foreground">
+            Toman los últimos 3, 6 o 12 meses hasta el mes elegido, según el selector superior. Se
+            ven los 5 principales y el resto queda en «Otros». Las notas de crédito se restan.
           </p>
         </CardContent>
       </Card>
