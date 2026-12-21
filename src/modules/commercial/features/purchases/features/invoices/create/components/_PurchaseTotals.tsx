@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { useWatch, type UseFormReturn } from 'react-hook-form';
 import { Card } from '@/shared/components/ui/card';
 import { Separator } from '@/shared/components/ui/separator';
@@ -18,7 +19,7 @@ const AMOUNT_FIELDS = ['lines', 'perceptions', 'untypedTaxes', 'printedTotal'] a
  * que entrega puede ser anterior al borrado de los importes impresos, que ocurre durante
  * el mismo aviso de cambio. Por eso se leen con `getValues`.
  */
-function useAmountValues(form: PurchaseInvoiceForm): Partial<PurchaseInvoiceFormInput> {
+export function useAmountValues(form: PurchaseInvoiceForm): Partial<PurchaseInvoiceFormInput> {
   useWatch({ control: form.control, name: AMOUNT_FIELDS });
   const [lines, perceptions, untypedTaxes, printedTotal] = form.getValues(AMOUNT_FIELDS);
   return { lines, perceptions, untypedTaxes, printedTotal };
@@ -37,7 +38,14 @@ export function _PurchaseLineTotals({ form, index }: { form: PurchaseInvoiceForm
   );
 }
 
-export function _PurchaseTotals({ form }: { form: PurchaseInvoiceForm }) {
+interface PurchaseTotalsProps {
+  form: PurchaseInvoiceForm;
+  label?: string;
+  /** Contenido debajo del total. */
+  children?: ReactNode;
+}
+
+export function _PurchaseTotals({ form, label = 'Total:', children }: PurchaseTotalsProps) {
   const values = useAmountValues(form);
   const amounts = formAmounts(values);
 
@@ -62,9 +70,10 @@ export function _PurchaseTotals({ form }: { form: PurchaseInvoiceForm }) {
         ))}
         {rows.length > 0 && <Separator />}
         <div className="flex justify-between gap-4 text-lg font-semibold">
-          <span>Total:</span>
+          <span>{label}</span>
           <span className="font-mono">{formatCurrency(amounts.total)}</span>
         </div>
+        {children}
       </div>
     </Card>
   );

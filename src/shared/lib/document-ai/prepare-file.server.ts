@@ -2,9 +2,9 @@ import 'server-only';
 
 import { extractText, getDocumentProxy } from 'unpdf';
 import { DocumentAiError } from './errors';
+import { MAX_DOCUMENT_BYTES } from './limits';
 import type { DocumentAiProviderName, DocumentInput } from './types';
 
-export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
 /** Menos caracteres (sin espacios) que esto = PDF escaneado, sin texto real. */
 const MIN_TEXT_CHARS = 40;
 

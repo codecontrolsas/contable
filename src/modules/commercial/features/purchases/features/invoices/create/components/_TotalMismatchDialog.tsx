@@ -1,0 +1,53 @@
+'use client';
+
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/shared/components/ui/alert-dialog';
+import { formatCurrency } from '@/shared/utils/formatters';
+import type { TotalCheck } from '../../shared/total-check';
+
+interface TotalMismatchDialogProps {
+  /** null: cerrado. */
+  check: TotalCheck | null;
+  isForeign: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}
+
+/** Confirmación antes de guardar una factura cuyo total no coincide con el impreso. */
+export function _TotalMismatchDialog({
+  check,
+  isForeign,
+  onConfirm,
+  onClose,
+}: TotalMismatchDialogProps) {
+  return (
+    <AlertDialog open={check !== null} onOpenChange={(open) => !open && onClose()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>El total no coincide con el impreso</AlertDialogTitle>
+          {check && (
+            <AlertDialogDescription>
+              El total calculado es {formatCurrency(check.calculated)} y el impreso{' '}
+              {formatCurrency(check.printed)}: hay {formatCurrency(check.difference)} de diferencia.
+              {isForeign &&
+                ' En una factura en moneda extranjera, una diferencia chica puede venir de la conversión a pesos.'}{' '}
+              ¿Querés guardarla con el total calculado?
+            </AlertDialogDescription>
+          )}
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Volver a revisar</AlertDialogCancel>
+          <AlertDialogAction onClick={onConfirm}>Guardar igual</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}

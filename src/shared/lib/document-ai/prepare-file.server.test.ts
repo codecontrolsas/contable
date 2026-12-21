@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 
-const { prepareFile, MAX_DOCUMENT_BYTES } = await import('./prepare-file.server');
+const { prepareFile } = await import('./prepare-file.server');
+const { MAX_DOCUMENT_BYTES } = await import('./limits');
 const { DocumentAiError } = await import('./errors');
 
 const fixture = (name: string) => readFileSync(resolve(__dirname, '__fixtures__', name));

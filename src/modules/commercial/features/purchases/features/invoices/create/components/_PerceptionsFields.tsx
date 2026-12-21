@@ -10,6 +10,7 @@ import { IIBB_JURISDICTIONS } from '@/modules/commercial/shared/iibb-jurisdictio
 import { perceptionAmount } from '../../shared/form-amounts';
 import { PERCEPTION_TYPE_LABELS, type PurchaseInvoiceFormInput } from '../../shared/validators';
 import { _OptionSelect } from './_OptionSelect';
+import { _ReviewHint } from './_ReviewHint';
 
 const NUMERIC_FIELDS = [
   { name: 'rate', label: 'Alícuota % *', step: '0.001' },
@@ -25,7 +26,13 @@ const jurisdictionOptions = (saved = ''): [string, string][] => {
   return (known ? IIBB_JURISDICTIONS : [saved, ...IIBB_JURISDICTIONS]).map((name) => [name, name]);
 };
 
-export function _PerceptionsFields({ form }: { form: UseFormReturn<PurchaseInvoiceFormInput> }) {
+interface PerceptionsFieldsProps {
+  form: UseFormReturn<PurchaseInvoiceFormInput>;
+  /** Percepciones leídas de un archivo que conviene revisar. */
+  isMarked?: boolean;
+}
+
+export function _PerceptionsFields({ form, isMarked = false }: PerceptionsFieldsProps) {
   const { fields, append, remove } = useFieldArray({ control: form.control, name: 'perceptions' });
   // El campo aparece solo si la factura ya traía tributos sin detalle, y no se va al vaciarlo.
   const hasUntypedTaxes = Boolean(form.formState.defaultValues?.untypedTaxes);
@@ -40,9 +47,12 @@ export function _PerceptionsFields({ form }: { form: UseFormReturn<PurchaseInvoi
   };
 
   return (
-    <Card className="p-6">
+    <Card className="p-6" data-review-scope="perceptions">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-        <h3 className="text-lg font-semibold">Percepciones</h3>
+        <div className="space-y-1">
+          <h3 className="text-lg font-semibold">Percepciones</h3>
+          <_ReviewHint show={isMarked} />
+        </div>
         <Button
           type="button"
           variant="outline"
@@ -78,7 +88,7 @@ export function _PerceptionsFields({ form }: { form: UseFormReturn<PurchaseInvoi
                 </Button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+              <div className="grid grid-cols-1 items-start @md:grid-cols-2 @3xl:grid-cols-5 gap-4">
                 <FormField
                   control={form.control}
                   name={`perceptions.${index}.type`}
