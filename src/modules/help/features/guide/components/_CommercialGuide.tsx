@@ -422,10 +422,10 @@ export function _CommercialGuide() {
             <strong>Al confirmar puede aparecer</strong> «Configurá la cuenta de percepciones de
             IVA sufridas antes de confirmar esta factura» (o de IIBB). Significa que la
             contabilidad todavía no tiene la cuenta donde se registran esas percepciones, y por
-            eso la factura no se confirma. Esa cuenta hoy no se puede elegir desde{' '}
-            <strong>Contabilidad → Configuración</strong>: pedile al administrador del sistema que
-            configure las cuentas de <strong>percepciones de IVA y de IIBB sufridas</strong> y
-            volvé a confirmar. Las percepciones municipales no necesitan una cuenta propia: se
+            eso la factura no se confirma. Elegila en{' '}
+            <strong>Contabilidad → Configuración</strong>, sección Integración Comercial →{' '}
+            <strong>Percepciones</strong> (Perc. IVA Sufrida y Perc. IIBB Sufrida), y volvé a
+            confirmar. Las percepciones municipales no necesitan una cuenta propia: se
             suman a Compras.
           </p>
           <p className="text-sm text-muted-foreground mt-2">

@@ -215,6 +215,19 @@ Cuentas contables asignadas a funciones del sistema:
 - Emitidas: IVA, Ganancias, IIBB, SUSS
 - Sufridas: IVA, Ganancias, IIBB, SUSS
 
+### Cuentas de Percepciones (4 campos)
+
+| Campo | Funcion | Tipo Cuenta |
+|-------|---------|-------------|
+| `perceptionIvaCollectedAccountId` | Percepcion IVA percibida (ventas, Haber) | LIABILITY |
+| `perceptionIibbCollectedAccountId` | Percepcion IIBB percibida (ventas, Haber) | LIABILITY |
+| `perceptionIvaSufferedAccountId` | Percepcion IVA sufrida (compras, Debe) | ASSET |
+| `perceptionIibbSufferedAccountId` | Percepcion IIBB sufrida (compras, Debe) | ASSET |
+
+Sin la cuenta sufrida de IVA o IIBB, confirmar una factura de compra con esa percepcion devuelve error y no se confirma. Sin la percibida, la factura de venta se confirma y la percepcion queda fuera del asiento (warning en el log).
+
+El esquema del formulario esta en `features/settings/integration-schema.ts`. `integrationDefaults(settings)` arma los valores iniciales con una entrada por cada cuenta del esquema (null si no esta configurada): un campo sin valor inicial hace fallar la validacion de Zod y el formulario no se guarda. Al agregar una cuenta, alcanza con sumarla al esquema y a un selector.
+
 ### Cuentas de Activos Fijos (4 campos)
 
 | Campo | Funcion | Tipo Cuenta |
