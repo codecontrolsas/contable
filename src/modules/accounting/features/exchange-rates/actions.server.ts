@@ -8,6 +8,7 @@ import { JournalEntryStatus } from '@/generated/prisma/enums';
 import { getCurrentUserId } from '@/shared/lib/current-user';
 import { revalidatePath } from 'next/cache';
 import moment from 'moment';
+import { IN_BOOKS } from '@/modules/accounting/shared/utils/book-entries';
 
 // ============================================
 // CRUD DE TIPOS DE CAMBIO
@@ -212,7 +213,7 @@ export async function previewExchangeDifference(
         JOIN journal_entries je ON je.id = jel.entry_id
         WHERE jel.account_id = ${account.id}::uuid
           AND je.company_id = ${companyId}::uuid
-          AND je.status = 'POSTED'
+          AND ${IN_BOOKS}
           AND je.date <= ${closingDate}
       `;
 

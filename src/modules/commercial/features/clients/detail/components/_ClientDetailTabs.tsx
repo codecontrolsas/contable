@@ -3,6 +3,7 @@
 import { Building2, DollarSign, FileText, FolderOpen, Package, Truck, Users } from 'lucide-react';
 
 import { UrlTabs, UrlTabsList, UrlTabsTrigger } from '@/shared/components/ui/url-tabs';
+import { cn } from '@/shared/lib/utils';
 
 export type ClientDetailTab =
   | 'general'
@@ -16,10 +17,26 @@ export type ClientDetailTab =
 interface Props {
   clientId: string;
   currentTab: ClientDetailTab;
+  showVehicles: boolean;
+  showEmployees: boolean;
   children: React.ReactNode;
 }
 
-export function _ClientDetailTabs({ clientId, currentTab, children }: Props) {
+const SM_GRID_COLS: Record<number, string> = {
+  5: 'sm:grid-cols-5',
+  6: 'sm:grid-cols-6',
+  7: 'sm:grid-cols-7',
+};
+
+export function _ClientDetailTabs({
+  clientId,
+  currentTab,
+  showVehicles,
+  showEmployees,
+  children,
+}: Props) {
+  const tabCount = 5 + (showVehicles ? 1 : 0) + (showEmployees ? 1 : 0);
+
   return (
     <UrlTabs
       value={currentTab}
@@ -27,7 +44,7 @@ export function _ClientDetailTabs({ clientId, currentTab, children }: Props) {
       baseUrl={`/dashboard/company/commercial/clients/${clientId}`}
       className="w-full"
     >
-      <UrlTabsList className="grid w-full grid-cols-4 h-auto sm:grid-cols-7 sm:h-10">
+      <UrlTabsList className={cn('grid w-full grid-cols-4 h-auto sm:h-10', SM_GRID_COLS[tabCount])}>
         <UrlTabsTrigger
           value="general"
           className="flex items-center justify-center gap-2 py-2 sm:py-1.5"
@@ -36,22 +53,26 @@ export function _ClientDetailTabs({ clientId, currentTab, children }: Props) {
           <span className="hidden sm:inline">Información General</span>
           <span className="sm:hidden text-xs">General</span>
         </UrlTabsTrigger>
-        <UrlTabsTrigger
-          value="vehicles"
-          className="flex items-center justify-center gap-2 py-2 sm:py-1.5"
-        >
-          <Truck className="h-4 w-4" />
-          <span className="hidden sm:inline">Vehículos</span>
-          <span className="sm:hidden text-xs">Vehículos</span>
-        </UrlTabsTrigger>
-        <UrlTabsTrigger
-          value="employees"
-          className="flex items-center justify-center gap-2 py-2 sm:py-1.5"
-        >
-          <Users className="h-4 w-4" />
-          <span className="hidden sm:inline">Empleados</span>
-          <span className="sm:hidden text-xs">Empleados</span>
-        </UrlTabsTrigger>
+        {showVehicles && (
+          <UrlTabsTrigger
+            value="vehicles"
+            className="flex items-center justify-center gap-2 py-2 sm:py-1.5"
+          >
+            <Truck className="h-4 w-4" />
+            <span className="hidden sm:inline">Vehículos</span>
+            <span className="sm:hidden text-xs">Vehículos</span>
+          </UrlTabsTrigger>
+        )}
+        {showEmployees && (
+          <UrlTabsTrigger
+            value="employees"
+            className="flex items-center justify-center gap-2 py-2 sm:py-1.5"
+          >
+            <Users className="h-4 w-4" />
+            <span className="hidden sm:inline">Empleados</span>
+            <span className="sm:hidden text-xs">Empleados</span>
+          </UrlTabsTrigger>
+        )}
         <UrlTabsTrigger
           value="deliveries"
           className="flex items-center justify-center gap-2 py-2 sm:py-1.5"

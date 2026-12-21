@@ -35,6 +35,7 @@ import { logger } from '@/shared/lib/logger';
 import { isCreditNote } from '@/modules/commercial/shared/voucher-utils';
 import { resolveReceiptPaymentAccountId } from './payment-accounts';
 import { buildReversalLines } from './reversal';
+import { IN_BOOKS } from '@/modules/accounting/shared/utils/book-entries';
 
 // Tipo para el cliente de transacción de Prisma
 type PrismaTransactionClient = Omit<
@@ -1101,7 +1102,7 @@ export async function checkBudgetForExpense(
       JOIN journal_entries je ON jel.entry_id = je.id
       WHERE jel.account_id = ${accountId}::uuid
         AND je.company_id = ${companyId}::uuid
-        AND je.status = 'POSTED'
+        AND ${IN_BOOKS}
         AND je.date >= ${monthStart}
         AND je.date <= ${monthEnd}
     `;

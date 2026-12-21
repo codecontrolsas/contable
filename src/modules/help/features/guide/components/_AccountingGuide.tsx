@@ -10,7 +10,6 @@ import {
   Link2,
   Lock,
   PiggyBank,
-  Receipt,
   RefreshCcw,
   Settings,
   TrendingDown,
@@ -44,15 +43,10 @@ export function _AccountingGuide() {
             <BookOpen className="h-5 w-5" />
             Plan de Cuentas
           </CardTitle>
-          <CardDescription>
-            Estructura jerárquica de cuentas contables
-          </CardDescription>
+          <CardDescription>Estructura jerárquica de cuentas contables</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          <p>
-            El plan de cuentas organiza las cuentas contables en un árbol
-            jerárquico:
-          </p>
+          <p>El plan de cuentas organiza las cuentas contables en un árbol jerárquico:</p>
           <ol className="list-decimal pl-6 space-y-2 text-muted-foreground">
             <li>
               Ve a <strong>Contabilidad → Plan de Cuentas</strong>
@@ -70,12 +64,12 @@ export function _AccountingGuide() {
                   <strong>Nombre</strong> de la cuenta
                 </li>
                 <li>
-                  <strong>Tipo</strong>: Activo (1), Pasivo (2), Patrimonio (3),
-                  Ingresos (4), Gastos (5)
+                  <strong>Tipo</strong>: Activo (1), Pasivo (2), Patrimonio (3), Ingresos (4),
+                  Gastos (5)
                 </li>
                 <li>
-                  <strong>Naturaleza</strong>: se asigna automáticamente según
-                  el tipo (deudora o acreedora)
+                  <strong>Naturaleza</strong>: se asigna automáticamente según el tipo (deudora o
+                  acreedora)
                 </li>
                 <li>
                   <strong>Cuenta padre</strong>: para crear subcuentas
@@ -97,9 +91,7 @@ export function _AccountingGuide() {
             <Calculator className="h-5 w-5" />
             Asientos Contables (Libro Diario)
           </CardTitle>
-          <CardDescription>
-            Registro de movimientos contables
-          </CardDescription>
+          <CardDescription>Registro de movimientos contables</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <p>
@@ -112,7 +104,9 @@ export function _AccountingGuide() {
             <li>
               Haz clic en <strong>Nuevo Asiento</strong>
             </li>
-            <li>Indica la <strong>fecha</strong> y <strong>descripción</strong></li>
+            <li>
+              Indica la <strong>fecha</strong> y <strong>descripción</strong>
+            </li>
             <li>
               Agrega <strong>líneas</strong> (mínimo 2):
               <ul className="list-disc pl-6 mt-1 space-y-1">
@@ -120,9 +114,7 @@ export function _AccountingGuide() {
                 <li>Indica el monto en Debe o Haber (no ambos)</li>
               </ul>
             </li>
-            <li>
-              El total del Debe debe ser igual al total del Haber
-            </li>
+            <li>El total del Debe debe ser igual al total del Haber</li>
             <li>
               Haz clic en <strong>Guardar</strong> (queda en Borrador)
             </li>
@@ -143,14 +135,14 @@ export function _AccountingGuide() {
               <strong>Registrar</strong>: confirma el asiento (irreversible)
             </li>
             <li>
-              <strong>Reversar</strong>: crea un asiento inverso que anula el
-              original
+              <strong>Anular</strong>: crea un asiento inverso con fecha de hoy. Los dos quedan en
+              los libros y se compensan, así que el saldo de las cuentas vuelve a ser el anterior
             </li>
           </ul>
 
           <p className="mt-3 text-sm text-muted-foreground">
-            Los asientos muestran su <strong>origen</strong>: Manual, Fact.
-            Venta, Fact. Compra, Recibo, Orden de Pago o Reversión.
+            Los asientos muestran su <strong>origen</strong>: Manual, Fact. Venta, Fact. Compra,
+            Recibo, Orden de Pago o Reversión.
           </p>
         </CardContent>
       </Card>
@@ -168,16 +160,15 @@ export function _AccountingGuide() {
         </CardHeader>
         <CardContent className="space-y-3">
           <p>
-            El sistema puede generar asientos contables automáticamente al
-            confirmar documentos comerciales:
+            El sistema puede generar asientos contables automáticamente al confirmar documentos
+            comerciales:
           </p>
           <ol className="list-decimal pl-6 space-y-2 text-muted-foreground">
             <li>
               Ve a <strong>Contabilidad → Configuración</strong>
             </li>
             <li>
-              En la sección <strong>Integración Comercial</strong>, mapea las
-              cuentas contables:
+              En la sección <strong>Integración Comercial</strong>, mapea las cuentas contables:
               <ul className="list-disc pl-6 mt-1 space-y-1">
                 <li>Cuenta de Ventas</li>
                 <li>Cuenta de Compras</li>
@@ -186,15 +177,12 @@ export function _AccountingGuide() {
                 <li>IVA Débito Fiscal e IVA Crédito Fiscal</li>
                 <li>Caja y Banco</li>
                 <li>Gastos</li>
-                <li>
-                  Retenciones (IVA, Ganancias, IIBB, SUSS - emitidas y
-                  sufridas)
-                </li>
+                <li>Retenciones (IVA, Ganancias, IIBB, SUSS - emitidas y sufridas)</li>
               </ul>
             </li>
             <li>
-              Una vez configurado, cada factura, recibo u orden de pago
-              confirmado genera su asiento automáticamente
+              Una vez configurado, cada factura, recibo u orden de pago confirmado genera su asiento
+              automáticamente
             </li>
           </ol>
         </CardContent>
@@ -209,27 +197,23 @@ export function _AccountingGuide() {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          <p>
-            Para asientos que se repiten periódicamente (amortizaciones,
-            alquileres, etc.):
-          </p>
+          <p>Para asientos que se repiten periódicamente (amortizaciones, alquileres, etc.):</p>
           <ol className="list-decimal pl-6 space-y-1 text-muted-foreground">
             <li>
               Ve a <strong>Contabilidad → Asientos Recurrentes</strong>
             </li>
-            <li>Crea una <strong>plantilla</strong> con nombre, descripción y líneas</li>
             <li>
-              Selecciona la <strong>frecuencia</strong>: mensual, bimestral,
-              trimestral, semestral o anual
+              Crea una <strong>plantilla</strong> con nombre, descripción y líneas
+            </li>
+            <li>
+              Selecciona la <strong>frecuencia</strong>: mensual, bimestral, trimestral, semestral o
+              anual
             </li>
             <li>Indica fecha de inicio y opcionalmente fecha de fin</li>
             <li>
-              El sistema te notifica cuando hay asientos{' '}
-              <strong>pendientes de generar</strong>
+              El sistema te notifica cuando hay asientos <strong>pendientes de generar</strong>
             </li>
-            <li>
-              Puedes generar uno a uno o todos los pendientes de una vez
-            </li>
+            <li>Puedes generar uno a uno o todos los pendientes de una vez</li>
           </ol>
         </CardContent>
       </Card>
@@ -248,19 +232,17 @@ export function _AccountingGuide() {
           </p>
           <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
             <li>
-              <strong>Balance de Sumas y Saldos</strong>: resumen de débitos,
-              créditos y saldos por cuenta
+              <strong>Balance de Sumas y Saldos</strong>: resumen de débitos, créditos y saldos por
+              cuenta
             </li>
             <li>
               <strong>Balance General</strong>: Activo, Pasivo y Patrimonio
             </li>
             <li>
-              <strong>Estado de Resultados</strong>: Ingresos menos Gastos =
-              Resultado neto
+              <strong>Estado de Resultados</strong>: Ingresos menos Gastos = Resultado neto
             </li>
             <li>
-              <strong>Libro Diario</strong>: todos los asientos en orden
-              cronológico
+              <strong>Libro Diario</strong>: todos los asientos en orden cronológico
             </li>
             <li>
               <strong>Libro Mayor</strong>: movimientos agrupados por cuenta
@@ -272,16 +254,13 @@ export function _AccountingGuide() {
           </p>
           <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
             <li>
-              <strong>Asientos sin respaldo</strong>: asientos manuales no
-              vinculados a documentos
+              <strong>Asientos sin respaldo</strong>: asientos manuales no vinculados a documentos
             </li>
             <li>
-              <strong>Registro de reversiones</strong>: historial de asientos
-              reversados
+              <strong>Registro de reversiones</strong>: historial de asientos reversados
             </li>
             <li>
-              <strong>Trazabilidad</strong>: vínculo entre documentos
-              comerciales y asientos
+              <strong>Trazabilidad</strong>: vínculo entre documentos comerciales y asientos
             </li>
           </ul>
 
@@ -290,21 +269,18 @@ export function _AccountingGuide() {
           </p>
           <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
             <li>
-              <strong>Posicion Mensual de IVA</strong>: calcula el IVA Debito
-              Fiscal (ventas) menos el IVA Credito Fiscal (compras) para estimar
-              el IVA a pagar o a favor del periodo, con detalle por alicuota.
-              Debajo incluye el <strong>Detalle de Comprobantes</strong> que
-              componen el libro IVA del mes, en dos pestañas (Ventas y
-              Compras): fecha, comprobante, cliente/proveedor con CUIT, Neto,
-              IVA, Otros impuestos y Total. Las notas de crédito se muestran en
-              negativo para que los totales coincidan con la posición. Cada
-              pestaña se puede exportar a Excel (Libro IVA Ventas / Compras)
+              <strong>Posicion Mensual de IVA</strong>: calcula el IVA Debito Fiscal (ventas) menos
+              el IVA Credito Fiscal (compras) para estimar el IVA a pagar o a favor del periodo, con
+              detalle por alicuota. Debajo incluye el <strong>Detalle de Comprobantes</strong> que
+              componen el libro IVA del mes, en dos pestañas (Ventas y Compras): fecha, comprobante,
+              cliente/proveedor con CUIT, Neto, IVA, Otros impuestos y Total. Las notas de crédito
+              se muestran en negativo para que los totales coincidan con la posición. Cada pestaña
+              se puede exportar a Excel (Libro IVA Ventas / Compras)
             </li>
           </ul>
 
           <p className="text-sm text-muted-foreground mt-2">
-            Todos los reportes permiten filtrar por rango de fechas y exportar a
-            Excel.
+            Todos los reportes permiten filtrar por rango de fechas y exportar a Excel.
           </p>
         </CardContent>
       </Card>
@@ -320,23 +296,17 @@ export function _AccountingGuide() {
         <CardContent className="space-y-3">
           <ol className="list-decimal pl-6 space-y-2 text-muted-foreground">
             <li>
-              Configura las fechas del ejercicio en{' '}
-              <strong>Contabilidad → Configuración</strong>
+              Configura las fechas del ejercicio en <strong>Contabilidad → Configuración</strong>
             </li>
             <li>
-              Asegúrate de que la <strong>cuenta de resultado</strong> esté
-              configurada
+              Asegúrate de que la <strong>cuenta de resultado</strong> esté configurada
             </li>
             <li>
               Ve a <strong>Contabilidad → Cierre de Ejercicio</strong>
             </li>
+            <li>Revisa la vista previa del asiento de cierre (cancela cuentas de resultado)</li>
             <li>
-              Revisa la vista previa del asiento de cierre (cancela cuentas de
-              resultado)
-            </li>
-            <li>
-              Confirma el cierre: se genera el asiento y el ejercicio queda{' '}
-              <strong>cerrado</strong>
+              Confirma el cierre: se genera el asiento y el ejercicio queda <strong>cerrado</strong>
             </li>
           </ol>
         </CardContent>
@@ -359,8 +329,8 @@ export function _AccountingGuide() {
               <strong>Ejercicio fiscal</strong>: fecha de inicio y fin
             </li>
             <li>
-              <strong>Cuentas de integración</strong>: mapeo de cuentas para
-              asientos automáticos desde el módulo comercial
+              <strong>Cuentas de integración</strong>: mapeo de cuentas para asientos automáticos
+              desde el módulo comercial
             </li>
           </ul>
         </CardContent>
@@ -373,15 +343,12 @@ export function _AccountingGuide() {
             <PiggyBank className="h-5 w-5" />
             Presupuestos
           </CardTitle>
-          <CardDescription>
-            Control presupuestario por cuenta y período
-          </CardDescription>
+          <CardDescription>Control presupuestario por cuenta y período</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <p>
-            Los presupuestos permiten definir montos planificados por cuenta
-            contable y año fiscal, y luego comparar lo ejecutado vs lo
-            presupuestado.
+            Los presupuestos permiten definir montos planificados por cuenta contable y año fiscal,
+            y luego comparar lo ejecutado vs lo presupuestado.
           </p>
           <p>
             <strong>Crear un presupuesto:</strong>
@@ -420,16 +387,14 @@ export function _AccountingGuide() {
           </div>
           <ul className="list-disc pl-6 space-y-1 text-muted-foreground mt-2">
             <li>
-              <strong>Borrador</strong>: se puede editar libremente los montos
-              mensuales
+              <strong>Borrador</strong>: se puede editar libremente los montos mensuales
             </li>
             <li>
-              <strong>Activo</strong>: el presupuesto está vigente, se compara
-              contra la ejecución real
+              <strong>Activo</strong>: el presupuesto está vigente, se compara contra la ejecución
+              real
             </li>
             <li>
-              <strong>Cerrado</strong>: el presupuesto fue cerrado al finalizar
-              el período
+              <strong>Cerrado</strong>: el presupuesto fue cerrado al finalizar el período
             </li>
           </ul>
 
@@ -439,13 +404,12 @@ export function _AccountingGuide() {
           <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
             <li>
               En el detalle del presupuesto puedes ver mes a mes:{' '}
-              <strong>monto presupuestado</strong>,{' '}
-              <strong>monto ejecutado</strong> y{' '}
+              <strong>monto presupuestado</strong>, <strong>monto ejecutado</strong> y{' '}
               <strong>porcentaje de ejecución</strong>
             </li>
             <li>
-              Los montos ejecutados se calculan automáticamente desde los
-              asientos contables registrados en la cuenta
+              Los montos ejecutados se calculan automáticamente desde los asientos contables
+              registrados en la cuenta
             </li>
           </ul>
 
@@ -454,12 +418,10 @@ export function _AccountingGuide() {
           </p>
           <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
             <li>
-              Un presupuesto activo puede tener <strong>revisiones</strong> si
-              necesitas ajustar los montos
+              Un presupuesto activo puede tener <strong>revisiones</strong> si necesitas ajustar los
+              montos
             </li>
-            <li>
-              Cada revisión registra los nuevos montos y el motivo del ajuste
-            </li>
+            <li>Cada revisión registra los nuevos montos y el motivo del ajuste</li>
             <li>Se mantiene un historial completo de revisiones</li>
           </ul>
         </CardContent>
@@ -472,43 +434,36 @@ export function _AccountingGuide() {
             <Lock className="h-5 w-5" />
             Bloqueo de Períodos
           </CardTitle>
-          <CardDescription>
-            Impedir modificaciones en períodos cerrados
-          </CardDescription>
+          <CardDescription>Impedir modificaciones en períodos cerrados</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <p>
-            El bloqueo de períodos impide que se registren o modifiquen asientos
-            contables en meses ya cerrados, protegiendo la integridad de la
-            información contable.
+            El bloqueo de períodos impide que se registren o modifiquen asientos contables en meses
+            ya cerrados, protegiendo la integridad de la información contable.
           </p>
           <ol className="list-decimal pl-6 space-y-2 text-muted-foreground">
             <li>
               Ve a <strong>Contabilidad → Configuración</strong>
             </li>
             <li>
-              En la sección <strong>Bloqueo de Períodos</strong>, verás una
-              grilla con los meses del ejercicio fiscal
+              En la sección <strong>Bloqueo de Períodos</strong>, verás una grilla con los meses del
+              ejercicio fiscal
             </li>
             <li>
-              Cada mes muestra un icono de candado (bloqueado) o candado abierto
-              (desbloqueado)
+              Cada mes muestra un icono de candado (bloqueado) o candado abierto (desbloqueado)
             </li>
             <li>
-              Haz clic en el <strong>primer mes desbloqueado</strong> para
-              bloquearlo
+              Haz clic en el <strong>primer mes desbloqueado</strong> para bloquearlo
             </li>
             <li>
-              Haz clic en el <strong>último mes bloqueado</strong> para
-              desbloquearlo
+              Haz clic en el <strong>último mes bloqueado</strong> para desbloquearlo
             </li>
             <li>Confirma la acción en el diálogo</li>
           </ol>
           <p className="text-sm text-muted-foreground mt-2">
-            Al bloquear un período, cualquier intento de registrar un asiento
-            con fecha dentro de ese período será rechazado por el sistema. El
-            bloqueo es progresivo: se bloquean todos los meses hasta el
-            seleccionado.
+            Al bloquear un período, cualquier intento de registrar un asiento con fecha dentro de
+            ese período será rechazado por el sistema. El bloqueo es progresivo: se bloquean todos
+            los meses hasta el seleccionado.
           </p>
         </CardContent>
       </Card>
@@ -520,34 +475,28 @@ export function _AccountingGuide() {
             <BookOpenCheck className="h-5 w-5" />
             Saldos de Apertura
           </CardTitle>
-          <CardDescription>
-            Carga inicial de saldos contables y facturas pendientes
-          </CardDescription>
+          <CardDescription>Carga inicial de saldos contables y facturas pendientes</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <p>
-            Al comenzar a usar el sistema, puedes cargar los saldos iniciales de
-            tus cuentas contables y las facturas pendientes de cobro/pago para
-            arrancar con datos reales.
+            Al comenzar a usar el sistema, puedes cargar los saldos iniciales de tus cuentas
+            contables y las facturas pendientes de cobro/pago para arrancar con datos reales.
           </p>
           <p>
             <strong>La pantalla de apertura tiene tres pestañas:</strong>
           </p>
           <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
             <li>
-              <strong>Saldos de Cuentas</strong>: ingresa el debe y haber de
-              cada cuenta contable. El sistema valida que el total del debe sea
-              igual al total del haber
+              <strong>Saldos de Cuentas</strong>: ingresa el debe y haber de cada cuenta contable.
+              El sistema valida que el total del debe sea igual al total del haber
             </li>
             <li>
-              <strong>Facturas de Venta Pendientes</strong>: carga facturas de
-              venta que aún no fueron cobradas (cliente, tipo de comprobante,
-              número, fecha, total)
+              <strong>Facturas de Venta Pendientes</strong>: carga facturas de venta que aún no
+              fueron cobradas (cliente, tipo de comprobante, número, fecha, total)
             </li>
             <li>
-              <strong>Facturas de Compra Pendientes</strong>: carga facturas de
-              compra que aún no fueron pagadas (proveedor, tipo de comprobante,
-              número, fecha, total)
+              <strong>Facturas de Compra Pendientes</strong>: carga facturas de compra que aún no
+              fueron pagadas (proveedor, tipo de comprobante, número, fecha, total)
             </li>
           </ul>
           <p className="mt-3">
@@ -558,8 +507,8 @@ export function _AccountingGuide() {
               Ve a <strong>Contabilidad → Saldos de Apertura</strong>
             </li>
             <li>
-              Selecciona las cuentas y carga los montos en <strong>Debe</strong>{' '}
-              y <strong>Haber</strong>
+              Selecciona las cuentas y carga los montos en <strong>Debe</strong> y{' '}
+              <strong>Haber</strong>
             </li>
             <li>
               Verifica que el total cuadre (<strong>Debe = Haber</strong>)
@@ -567,57 +516,64 @@ export function _AccountingGuide() {
             <li>Confirma para generar el asiento de apertura</li>
           </ol>
           <p className="text-sm text-muted-foreground mt-2">
-            Las facturas de apertura se pueden cargar manualmente una por una o
-            importar desde un archivo Excel.
+            Las facturas de apertura se pueden cargar manualmente una por una o importar desde un
+            archivo Excel.
           </p>
         </CardContent>
       </Card>
 
-      {/* Depreciación de Activos Fijos */}
+      {/* Bienes de Uso */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <TrendingDown className="h-5 w-5" />
-            Depreciación de Activos Fijos
+            Bienes de Uso y Amortizaciones
           </CardTitle>
           <CardDescription>
-            Generación automática de asientos de depreciación
+            Registro de bienes de la empresa (muebles, equipos, rodados, máquinas) con su
+            amortización y sus asientos contables
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <p>
-            El sistema genera automáticamente asientos contables de
-            depreciación para los equipos configurados en el módulo de
-            Equipamiento.
+            En <strong>Contabilidad → Bienes de Uso</strong> cargás cada bien con su descripción,
+            número interno, número de serie, fecha de alta, valor de origen y centro de costo. El
+            listado se divide en <strong>Activos</strong> y <strong>Dados de baja</strong>.
           </p>
           <p>
-            <strong>Cómo funciona:</strong>
+            <strong>Cómo amortizar un bien:</strong>
           </p>
-          <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
+          <ol className="list-decimal pl-6 space-y-1 text-muted-foreground">
             <li>
-              Desde el detalle de un equipo (módulo Equipamiento), se configura
-              la <strong>depreciación</strong> con valor de origen, vida útil y
+              Tocá <strong>Nuevo bien</strong>, completá los datos y guardá
+            </li>
+            <li>
+              Entrá al detalle del bien (<strong>Ver y amortizar</strong>) y configurá la{' '}
+              <strong>depreciación</strong>: valor de origen, valor residual, vida útil en meses y
               método
             </li>
             <li>
-              El sistema calcula el <strong>plan de depreciación</strong> mes a
-              mes
+              El sistema calcula el <strong>plan de amortización</strong> mes a mes
             </li>
             <li>
-              Desde Contabilidad, puedes <strong>generar los asientos</strong>{' '}
-              de depreciación para el período actual
+              Contabilizá cada período desde el detalle, o todos los pendientes juntos con{' '}
+              <strong>Contabilizar amortizaciones</strong> en el listado
             </li>
-            <li>
-              Los asientos se crean automáticamente con las cuentas de
-              depreciación configuradas en la integración comercial
-            </li>
-          </ul>
+          </ol>
           <p className="text-sm text-muted-foreground mt-2">
-            Los métodos de depreciación disponibles son:{' '}
-            <strong>Línea recta</strong> (cuotas iguales) y{' '}
-            <strong>Saldo decreciente</strong> (cuotas decrecientes). Consulta
-            la guía de Equipamiento para configurar la depreciación en cada
-            equipo.
+            Métodos disponibles: <strong>Línea recta</strong> (cuotas iguales) y{' '}
+            <strong>Saldo decreciente</strong> (cuotas decrecientes). También podés registrar una{' '}
+            <strong>revaluación o deterioro</strong> desde el detalle.
+          </p>
+          <p className="text-sm text-muted-foreground">
+            <strong>Baja de un bien:</strong> con <strong>Dar de baja</strong> elegís el motivo. Si
+            el bien tiene amortización configurada, la venta, la destrucción total y la devolución
+            generan el asiento de baja automáticamente (con el resultado por venta o pérdida). Con
+            el motivo &quot;Otro&quot; no se genera asiento.
+          </p>
+          <p className="text-sm text-muted-foreground">
+            Los reportes <strong>Registro de Bienes de Uso</strong> y{' '}
+            <strong>Depreciaciones del Período</strong> están en Contabilidad → Informes.
           </p>
         </CardContent>
       </Card>
@@ -630,30 +586,28 @@ export function _AccountingGuide() {
           <strong>Relación con otros módulos:</strong>
           <ul className="list-disc pl-6 mt-1 space-y-1">
             <li>
-              <strong>Comercial</strong>: las facturas de venta y compra generan
-              asientos automáticos al confirmarse
+              <strong>Comercial</strong>: las facturas de venta y compra generan asientos
+              automáticos al confirmarse
             </li>
             <li>
-              <strong>Tesorería</strong>: los recibos y órdenes de pago generan
-              asientos automáticos al confirmarse
+              <strong>Tesorería</strong>: los recibos y órdenes de pago generan asientos automáticos
+              al confirmarse
             </li>
             <li>
-              <strong>Dashboard</strong>: los reportes contables alimentan
-              indicadores financieros
+              <strong>Dashboard</strong>: los reportes contables alimentan indicadores financieros
             </li>
             <li>
-              <strong>Equipamiento</strong>: la depreciación de activos fijos
-              genera asientos contables automáticos
+              <strong>Bienes de Uso</strong>: las amortizaciones y las bajas generan asientos
+              contables automáticos
             </li>
             <li>
-              <strong>Presupuestos</strong>: los asientos registrados alimentan
-              la ejecución presupuestaria automáticamente
+              <strong>Presupuestos</strong>: los asientos registrados alimentan la ejecución
+              presupuestaria automáticamente
             </li>
           </ul>
           <p className="mt-2">
-            <strong>Requisito previo</strong>: para que la integración funcione,
-            debes configurar las cuentas contables de integración en
-            Contabilidad → Configuración.
+            <strong>Requisito previo</strong>: para que la integración funcione, debes configurar
+            las cuentas contables de integración en Contabilidad → Configuración.
           </p>
         </AlertDescription>
       </Alert>

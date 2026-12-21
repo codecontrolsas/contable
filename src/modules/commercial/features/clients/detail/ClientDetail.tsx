@@ -3,28 +3,29 @@ import { notFound } from 'next/navigation';
 import { PermissionGuard } from '@/shared/components/common/PermissionGuard';
 import { Card, CardContent } from '@/shared/components/ui/card';
 import { UrlTabsContent } from '@/shared/components/ui/url-tabs';
-import { formatDateTime } from '@/shared/utils/formatters';
-import { checkPermission } from '@/shared/lib/permissions';
 import { logger } from '@/shared/lib/logger';
+import { isModuleGloballyDisabled } from '@/shared/lib/modules';
+import { checkPermission } from '@/shared/lib/permissions';
+import { formatDateTime } from '@/shared/utils/formatters';
 import { withFallback } from '@/shared/utils/with-fallback';
 
 import {
-  getClientDetailById,
   getClientAccountStatement,
   getClientDeliveryNotes,
+  getClientDetailById,
   getClientQuotes,
   type ClientQuote,
 } from './actions.server';
 import { getClientAttachments } from './attachment-actions.server';
-import { _ClientHeader } from './components/_ClientHeader';
-import { _ClientDetailTabs, type ClientDetailTab } from './components/_ClientDetailTabs';
-import { _GeneralInfoTab } from './components/_GeneralInfoTab';
-import { _VehiclesTab } from './components/_VehiclesTab';
-import { _EmployeesTab } from './components/_EmployeesTab';
-import { _DeliveryNotesTab } from './components/_DeliveryNotesTab';
 import { _AccountStatementTab } from './components/_AccountStatementTab';
-import { _QuotesTab } from './components/_QuotesTab';
+import { _ClientDetailTabs, type ClientDetailTab } from './components/_ClientDetailTabs';
+import { _ClientHeader } from './components/_ClientHeader';
+import { _DeliveryNotesTab } from './components/_DeliveryNotesTab';
 import { _DocumentsTab } from './components/_DocumentsTab';
+import { _EmployeesTab } from './components/_EmployeesTab';
+import { _GeneralInfoTab } from './components/_GeneralInfoTab';
+import { _QuotesTab } from './components/_QuotesTab';
+import { _VehiclesTab } from './components/_VehiclesTab';
 
 interface Props {
   id: string;
@@ -48,11 +49,13 @@ export async function ClientDetail({ id, searchParams }: Props) {
       getClientDeliveryNotes(id),
       // Pestañas secundarias: si fallan, la ficha se sigue mostrando
       withFallback(getClientAttachments(id), [], (error) =>
-        logger.error('Error al cargar documentos del cliente', { data: { clientId: id, error } }),
+        logger.error('Error al cargar documentos del cliente', { data: { clientId: id, error } })
       ),
       canViewQuotes
         ? withFallback(getClientQuotes(id), [], (error) =>
-            logger.error('Error al cargar cotizaciones del cliente', { data: { clientId: id, error } }),
+            logger.error('Error al cargar cotizaciones del cliente', {
+              data: { clientId: id, error },
+            })
           )
         : Promise.resolve([]),
     ]);
@@ -60,10 +63,14 @@ export async function ClientDetail({ id, searchParams }: Props) {
     notFound();
   }
 
+  // Vehículos y Empleados asignados dependen de módulos que pueden estar apagados
+  const showVehicles = !isModuleGloballyDisabled('equipment');
+  const showEmployees = !isModuleGloballyDisabled('employees');
+
   const validTabs: ClientDetailTab[] = [
     'general',
-    'vehicles',
-    'employees',
+    ...(showVehicles ? (['vehicles'] as const) : []),
+    ...(showEmployees ? (['employees'] as const) : []),
     'deliveries',
     'account',
     'quotes',
@@ -78,18 +85,27 @@ export async function ClientDetail({ id, searchParams }: Props) {
       <div className="space-y-6">
         <_ClientHeader client={client} />
 
-        <_ClientDetailTabs clientId={client.id} currentTab={currentTab}>
+        <_ClientDetailTabs
+          clientId={client.id}
+          currentTab={currentTab}
+          showVehicles={showVehicles}
+          showEmployees={showEmployees}
+        >
           <UrlTabsContent value="general" className="mt-6">
             <_GeneralInfoTab client={client} />
           </UrlTabsContent>
 
-          <UrlTabsContent value="vehicles" className="mt-6">
-            <_VehiclesTab client={client} />
-          </UrlTabsContent>
+          {showVehicles && (
+            <UrlTabsContent value="vehicles" className="mt-6">
+              <_VehiclesTab client={client} />
+            </UrlTabsContent>
+          )}
 
-          <UrlTabsContent value="employees" className="mt-6">
-            <_EmployeesTab client={client} />
-          </UrlTabsContent>
+          {showEmployees && (
+            <UrlTabsContent value="employees" className="mt-6">
+              <_EmployeesTab client={client} />
+            </UrlTabsContent>
+          )}
 
           <UrlTabsContent value="deliveries" className="mt-6">
             <_DeliveryNotesTab deliveryNotes={deliveryNotes} />

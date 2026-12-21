@@ -1,6 +1,15 @@
 'use server';
 
-import type { DocumentAppliesTo, Gender, CostType } from '@/generated/prisma/enums';
+import type { CostType, DocumentAppliesTo, Gender } from '@/generated/prisma/enums';
+import {
+  searchCollectiveAgreementsForSelect,
+  searchContractTypesForSelect,
+  searchJobCategoriesForSelect,
+  searchJobPositionsForSelect,
+  searchUnionsForSelect,
+  searchVehicleBrandsForSelect,
+  searchVehicleTypesForSelect,
+} from '@/shared/actions/catalogSearch.server';
 import type { DataTableSearchParams } from '@/shared/components/common/DataTable';
 import {
   buildFiltersWhere,
@@ -10,19 +19,10 @@ import {
 } from '@/shared/components/common/DataTable/helpers';
 import { getActiveCompanyId } from '@/shared/lib/company';
 import { logger } from '@/shared/lib/logger';
-import { checkPermission } from '@/shared/lib/permissions';
+import { checkPermission, type Action } from '@/shared/lib/permissions';
 import { prisma } from '@/shared/lib/prisma';
 import { slugify } from '@/shared/utils/slugify';
 import { revalidatePath } from 'next/cache';
-import {
-  searchJobPositionsForSelect,
-  searchContractTypesForSelect,
-  searchJobCategoriesForSelect,
-  searchUnionsForSelect,
-  searchCollectiveAgreementsForSelect,
-  searchVehicleBrandsForSelect,
-  searchVehicleTypesForSelect,
-} from '@/shared/actions/catalogSearch.server';
 
 // ============================================
 // TIPOS
@@ -84,6 +84,34 @@ export type DocumentTypeTab = 'ALL' | DocumentAppliesTo;
 // QUERIES
 // ============================================
 
+// ============================================
+// PERMISOS
+// ============================================
+
+/**
+ * Los tipos de documento de empresa se gestionan desde Documentos de Empresa
+ * (permiso company.documents). Los de empleados y equipos usan el módulo
+ * Documentos (permiso documents), que puede estar apagado a nivel sistema.
+ */
+async function checkDocumentTypePermission(
+  action: Action,
+  appliesTo: DocumentTypeTab | null
+): Promise<void> {
+  const permissionModule = appliesTo === 'COMPANY' ? 'company.documents' : 'documents';
+  await checkPermission(permissionModule, action, { redirect: true });
+}
+
+async function getDocumentTypeAppliesTo(
+  id: string,
+  companyId: string
+): Promise<DocumentAppliesTo | null> {
+  const documentType = await prisma.documentType.findFirst({
+    where: { id, companyId },
+    select: { appliesTo: true },
+  });
+  return documentType?.appliesTo ?? null;
+}
+
 /**
  * Obtiene tipos de documento con paginación server-side para DataTable
  */
@@ -91,7 +119,7 @@ export async function getDocumentTypesPaginated(
   searchParams: DataTableSearchParams,
   tab: DocumentTypeTab = 'ALL'
 ) {
-  await checkPermission('documents', 'view', { redirect: true });
+  await checkDocumentTypePermission('view', tab);
   const companyId = await getActiveCompanyId();
   if (!companyId) throw new Error('No hay empresa activa');
 
@@ -270,9 +298,9 @@ export async function getInitialConditionOptions() {
  * Obtiene un tipo de documento con sus condiciones (para edición)
  */
 export async function getDocumentTypeWithConditions(id: string) {
-  await checkPermission('documents', 'view', { redirect: true });
   const companyId = await getActiveCompanyId();
   if (!companyId) throw new Error('No hay empresa activa');
+  await checkDocumentTypePermission('view', await getDocumentTypeAppliesTo(id, companyId));
 
   try {
     const documentType = await prisma.documentType.findFirst({
@@ -324,7 +352,7 @@ export async function getDocumentTypeWithConditions(id: string) {
  * Crea un nuevo tipo de documento
  */
 export async function createDocumentType(input: CreateDocumentTypeInput) {
-  await checkPermission('documents', 'create', { redirect: true });
+  await checkDocumentTypePermission('create', input.appliesTo);
   const companyId = await getActiveCompanyId();
   if (!companyId) throw new Error('No hay empresa activa');
 
@@ -349,9 +377,8 @@ export async function createDocumentType(input: CreateDocumentTypeInput) {
     // Usar transacción para crear tipo + condiciones
     const documentType = await prisma.$transaction(async (tx) => {
       // Forzar isMultiResource a false si appliesTo es COMPANY
-      const isMultiResourceValue = basicData.appliesTo === 'COMPANY'
-        ? false
-        : (basicData.isMultiResource ?? false);
+      const isMultiResourceValue =
+        basicData.appliesTo === 'COMPANY' ? false : (basicData.isMultiResource ?? false);
 
       // Crear tipo de documento
       const docType = await tx.documentType.create({
@@ -464,9 +491,14 @@ export async function createDocumentType(input: CreateDocumentTypeInput) {
  * Actualiza un tipo de documento existente
  */
 export async function updateDocumentType(id: string, input: UpdateDocumentTypeInput) {
-  await checkPermission('documents', 'update', { redirect: true });
   const companyId = await getActiveCompanyId();
   if (!companyId) throw new Error('No hay empresa activa');
+  const currentAppliesTo = await getDocumentTypeAppliesTo(id, companyId);
+  await checkDocumentTypePermission('update', currentAppliesTo);
+  // Cambiar a qué aplica también requiere permiso sobre el destino
+  if (input.appliesTo && input.appliesTo !== currentAppliesTo) {
+    await checkDocumentTypePermission('update', input.appliesTo);
+  }
 
   try {
     // Verificar que existe
@@ -620,9 +652,9 @@ export async function updateDocumentType(id: string, input: UpdateDocumentTypeIn
  * Elimina un tipo de documento
  */
 export async function deleteDocumentType(id: string) {
-  await checkPermission('documents', 'delete', { redirect: true });
   const companyId = await getActiveCompanyId();
   if (!companyId) throw new Error('No hay empresa activa');
+  await checkDocumentTypePermission('delete', await getDocumentTypeAppliesTo(id, companyId));
 
   try {
     // Verificar que no tenga documentos asociados

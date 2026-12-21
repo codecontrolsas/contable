@@ -158,6 +158,7 @@ Si necesitas correr varias instancias simultáneamente, usa puertos diferentes e
 | `npm run db:migrate:deploy` | Aplica migraciones en producción |
 | `npm run db:studio` | Abre Prisma Studio (GUI para la BD) |
 | `npm run db:seed` | Ejecuta el seed para poblar datos |
+| `npm run db:seed:demo` | Regenera datos de prueba en Comercial y Contabilidad (sólo base local; borra los datos de la empresa) |
 
 ### Calidad de Código
 

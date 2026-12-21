@@ -66,7 +66,11 @@ Creados como `isAutomatic = true`, `createdBy = 'system'`.
 Solo asientos POSTED pueden reversarse. La reversion:
 1. Crea un nuevo asiento con Debe/Haber invertidos
 2. Marca el original como REVERSED con `reversalEntryId`
-3. El nuevo asiento se crea como POSTED directamente
+3. El nuevo asiento se crea como POSTED directamente, con los mismos auxiliares, centro de costo y moneda
+
+**Saldos y libros:** el original (REVERSED) y su contraasiento (POSTED) cuentan los dos, y juntos suman cero. Toda
+consulta que sume asientos debe usar `IN_BOOKS` (SQL) o `BOOK_ENTRY_STATUSES` (Prisma), de
+`src/modules/accounting/shared/utils/book-entries.ts`. Filtrar sólo por POSTED deja suelto el contraasiento.
 
 ### Numeracion
 
@@ -221,6 +225,50 @@ Cuentas contables asignadas a funciones del sistema:
 | `assetDisposalGainLossAccountId` | Resultado Venta/Baja | REVENUE/EXPENSE |
 
 Sin estas cuentas configuradas, los asientos de depreciacion y baja de activos no se generan (degradacion suave).
+
+---
+
+## Bienes de Uso
+
+Registro de bienes de la empresa con amortización y asientos de alta de cuotas y de baja.
+
+- **Ruta**: `/dashboard/company/accounting/fixed-assets` (listado) y `/[id]` (detalle)
+- **Permiso**: `accounting.fixed-assets` (view, create, update, delete)
+- **Código**: `src/modules/accounting/features/fixed-assets/` (`list/`, `detail/`, `depreciation/`, `lib/labels.ts`)
+
+### Tabla compartida con Equipos
+
+Los bienes se guardan en `vehicles` (la misma tabla del módulo Equipos, hoy apagado). La migración
+`20261221120000_fixed_assets_on_vehicles` agregó `description` y `acquisition_date`, y volvió opcionales
+`engine`, `year`, `type_id` y `type_of_vehicle_id` para poder cargar bienes que no son vehículos.
+`20261221120100_fixed_assets_permissions` copió los permisos de `equipment` a `accounting.fixed-assets`.
+
+El nombre visible sale de `getFixedAssetLabel()`: descripción → N° interno → dominio.
+
+### Modelos
+
+| Modelo | Descripción |
+|--------|-------------|
+| `Vehicle` | Bien de uso (descripción, N° interno, serie, fecha de alta, valor de origen, moneda, centro de costo) |
+| `VehicleDepreciation` | Configuración de amortización (método, valores, vida útil, estado) |
+| `DepreciationScheduleEntry` | Cuota del plan (monto, fecha, asiento contable) |
+| `AssetValueAdjustment` | Revaluación o deterioro del bien |
+
+### Flujo
+
+1. Alta del bien con **Nuevo bien** (`createFixedAsset`). El alta no genera asiento: el valor entra por la factura de compra o el asiento manual.
+2. En el detalle, configurar la depreciación (`createVehicleDepreciation`): genera el plan completo.
+3. Contabilizar cuotas una por una (`postDepreciationEntry`) o en lote con **Contabilizar amortizaciones** (`postAllPendingDepreciations`): Debe Gasto de Depreciación / Haber Depreciación Acumulada.
+4. Ajustes de valor (`createValueAdjustment`) recalculan el plan desde la cuota siguiente. La revaluación aumenta el
+   valor de origen y el deterioro la amortización acumulada, igual que en su asiento. Siempre se cumple
+   valor de origen − amortización acumulada = valor libro.
+5. Baja (`deactivateFixedAsset`): venta, destrucción total y devolución generan el asiento de baja; "Otro" no. La depreciación queda `COMPLETED`. `reactivateFixedAsset` no revierte asientos.
+
+### Métodos y estados
+
+- `STRAIGHT_LINE`: (valor de origen - residual) / vida útil en meses
+- `DECLINING_BALANCE`: valor libro × (tasa anual / 12)
+- `ACTIVE` (en curso), `SUSPENDED` (pausada), `COMPLETED` (vida útil agotada o bien dado de baja)
 
 ---
 

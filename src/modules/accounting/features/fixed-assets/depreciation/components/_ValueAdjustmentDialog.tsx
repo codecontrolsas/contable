@@ -1,12 +1,12 @@
 'use client';
 
-import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
+import { Loader2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { useForm } from 'react-hook-form';
+import { toast } from 'sonner';
 
 import { Button } from '@/shared/components/ui/button';
 import {
@@ -21,9 +21,9 @@ import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
 import { Textarea } from '@/shared/components/ui/textarea';
 
-import { valueAdjustmentSchema, type ValueAdjustmentInput } from '../validators';
-import { createValueAdjustment } from '../actions.server';
 import { DateInput } from '@/shared/components/common/_DateInput';
+import { createValueAdjustment } from '../actions.server';
+import { valueAdjustmentSchema, type ValueAdjustmentInput } from '../validators';
 
 interface Props {
   vehicleId: string;
@@ -36,12 +36,7 @@ function formatCurrency(value: number): string {
   return `$ ${value.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-export function _ValueAdjustmentDialog({
-  vehicleId,
-  currentBookValue,
-  open,
-  onOpenChange,
-}: Props) {
+export function _ValueAdjustmentDialog({ vehicleId, currentBookValue, open, onOpenChange }: Props) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -80,7 +75,7 @@ export function _ValueAdjustmentDialog({
         <DialogHeader>
           <DialogTitle>Ajustar Valor del Activo</DialogTitle>
           <DialogDescription>
-            Registre una revaluación o deterioro del valor del equipo
+            Registre una revaluación o deterioro del valor del bien
           </DialogDescription>
         </DialogHeader>
 
@@ -98,7 +93,9 @@ export function _ValueAdjustmentDialog({
               <DateInput
                 id="adjustDate"
                 value={form.watch('date')}
-                onChange={(date) => date && form.setValue('date', date, { shouldDirty: true, shouldValidate: true })}
+                onChange={(date) =>
+                  date && form.setValue('date', date, { shouldDirty: true, shouldValidate: true })
+                }
               />
               {form.formState.errors.date && (
                 <p className="text-xs text-destructive">{form.formState.errors.date.message}</p>
@@ -116,9 +113,7 @@ export function _ValueAdjustmentDialog({
                 {...form.register('newValue', { valueAsNumber: true })}
               />
               {form.formState.errors.newValue && (
-                <p className="text-xs text-destructive">
-                  {form.formState.errors.newValue.message}
-                </p>
+                <p className="text-xs text-destructive">{form.formState.errors.newValue.message}</p>
               )}
             </div>
           </div>

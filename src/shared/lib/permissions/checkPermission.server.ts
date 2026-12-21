@@ -3,10 +3,11 @@
 import { redirect } from 'next/navigation';
 
 import { logger } from '@/shared/lib/logger';
+import { isModuleGloballyDisabled } from '@/shared/lib/modules';
 
 import type { Action, Module } from './constants';
-import type { CheckPermissionOptions, CheckPermissionResult } from './types';
 import { getCurrentUserPermissions } from './getPermissions.server';
+import type { CheckPermissionOptions, CheckPermissionResult } from './types';
 
 const log = logger;
 
@@ -46,6 +47,20 @@ export async function checkPermission(
       const result: CheckPermissionResult = {
         allowed: false,
         message: 'No tienes acceso a esta empresa',
+      };
+
+      if (shouldRedirect) {
+        redirect(redirectTo);
+      }
+
+      return result;
+    }
+
+    // Módulos apagados a nivel sistema: nadie tiene acceso (ni owners)
+    if (isModuleGloballyDisabled(module)) {
+      const result: CheckPermissionResult = {
+        allowed: false,
+        message: 'Este módulo no está disponible',
       };
 
       if (shouldRedirect) {

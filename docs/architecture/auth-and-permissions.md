@@ -218,6 +218,24 @@ El sidebar aplica 4 capas en orden:
 
 La capa 4 usa `resolveEffectiveWorkspace(pathname, accessibleWorkspaces, saved)` para determinar el espacio efectivo y **oculta** cada `NavItem` donde `getWorkspaceForModule(item.module) !== effectiveWorkspace`.
 
+### Modulos Apagados a Nivel Sistema
+
+Ademas de la activacion por empresa (`activeModules`), hay modulos **apagados para todo el sistema** en `DISABLED_MODULES` (`src/shared/lib/modules/constants.ts`). Hoy: `employees`, `equipment` y `documents` (diciembre 2026: el sistema no los necesita).
+
+Un modulo apagado:
+
+- No aparece en el sidebar aunque `activeModules` este vacio (`isModuleActiveForCompany` devuelve `false`).
+- No aparece en la pantalla de activacion (`getAvailableModules()`) ni en la configuracion de roles.
+- `checkPermission` lo rechaza para todos, incluidos owners (`isModuleGloballyDisabled`).
+- Sus rutas devuelven 404 desde `src/proxy.ts` (`isRouteDisabled`): `DISABLED_ROUTE_PREFIXES` bloquea la ruta y sus subrutas.
+- Los catalogos de Empresa que dependen de el (RRHH, Equipos, Tipos de Documento) se ocultan via `PERMISSION_MODULE_MAP`.
+
+El codigo y las tablas se conservan. Para reactivar un modulo: quitarlo de `DISABLED_MODULES` y sus rutas de `DISABLED_ROUTE_PREFIXES`.
+
+**Documentos de Empresa sigue activo** aunque `documents` este apagado: usa el permiso `company.documents` (no mapeado a ningun modulo activable). La pagina `/dashboard/company/documents` tiene la carga de documentos y la gestion de tipos de documento de empresa; las acciones de `document-types` piden `company.documents` cuando el tipo aplica a `COMPANY` y `documents` en el resto.
+
+`company.cost-centers` se mapea a `accounting` (lo usan asientos y facturas de compra), no a `employees`.
+
 ### Persistencia
 
 El espacio activo se persiste en `UserPreference.activeWorkspaceId`. Se accede via:

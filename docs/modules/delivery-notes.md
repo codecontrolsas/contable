@@ -90,6 +90,8 @@ PENDING_DELIVERY (creacion, stock descontado)
 3. Precio unitario y tasa IVA se toman del producto
 4. Tipo de comprobante se determina por condicion fiscal del cliente
 5. Los remitos pasan a INVOICED con referencia a la factura
+6. Al confirmar la factura no se vuelve a descontar lo entregado: el stock ya salió al crear el remito
+7. Si se anula la factura, los remitos vuelven a ACCEPTED y se pueden facturar de nuevo o anular
 
 ### Validaciones
 - Todos los remitos deben ser del mismo cliente

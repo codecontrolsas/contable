@@ -86,6 +86,7 @@ export const MODULES = {
   'accounting.recurring-entries': 'accounting.recurring-entries',
   'accounting.opening-balances': 'accounting.opening-balances',
   'accounting.budgets': 'accounting.budgets',
+  'accounting.fixed-assets': 'accounting.fixed-assets',
 
   // Espacios de Trabajo
   'workspace.gestion': 'workspace.gestion',
@@ -181,6 +182,7 @@ export const MODULE_LABELS: Record<Module, string> = {
   'accounting.recurring-entries': 'Asientos Recurrentes',
   'accounting.opening-balances': 'Saldos de Apertura',
   'accounting.budgets': 'Presupuestos Contables',
+  'accounting.fixed-assets': 'Bienes de Uso',
   // Espacios de Trabajo
   'workspace.gestion': 'Espacio Gestión',
   'workspace.contable': 'Espacio Contable',
@@ -283,6 +285,7 @@ export const MODULE_GROUPS = {
       'accounting.recurring-entries',
       'accounting.opening-balances',
       'accounting.budgets',
+      'accounting.fixed-assets',
       'accounting.reports',
       'accounting.settings',
       'accounting.fiscal-year-close',

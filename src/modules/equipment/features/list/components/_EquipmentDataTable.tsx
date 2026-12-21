@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, Calculator, CheckCircle2, Circle, Clock, Plus, XCircle } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Circle, Clock, Plus, XCircle } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
@@ -50,7 +50,6 @@ import {
   type VehicleTypeOption,
 } from '../actions.server';
 import { getColumns } from '../columns';
-import { _BulkDepreciationDialog } from './_BulkDepreciationDialog';
 
 interface FacetCounts {
   status: Record<string, number>;
@@ -98,7 +97,6 @@ export function _EquipmentDataTable({
 
   // Dialog states
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [bulkDepreciationOpen, setBulkDepreciationOpen] = useState(false);
   const [selectedVehicle, setSelectedVehicle] = useState<EquipmentListItem | null>(null);
   const [terminationReason, setTerminationReason] = useState<VehicleTerminationReason>('SALE');
 
@@ -194,7 +192,9 @@ export function _EquipmentDataTable({
           label: vehicleStatusLabels[value],
           icon: statusIcons[value],
         })),
-        externalCounts: facetCounts?.status ? new Map(Object.entries(facetCounts.status)) : undefined,
+        externalCounts: facetCounts?.status
+          ? new Map(Object.entries(facetCounts.status))
+          : undefined,
       },
       {
         columnId: 'condition',
@@ -203,7 +203,9 @@ export function _EquipmentDataTable({
           value,
           label: vehicleConditionLabels[value],
         })),
-        externalCounts: facetCounts?.condition ? new Map(Object.entries(facetCounts.condition)) : undefined,
+        externalCounts: facetCounts?.condition
+          ? new Map(Object.entries(facetCounts.condition))
+          : undefined,
       },
       {
         columnId: 'type',
@@ -230,7 +232,9 @@ export function _EquipmentDataTable({
           { value: 'true', label: 'Activo' },
           { value: 'false', label: 'Inactivo' },
         ],
-        externalCounts: facetCounts?.isActive ? new Map(Object.entries(facetCounts.isActive)) : undefined,
+        externalCounts: facetCounts?.isActive
+          ? new Map(Object.entries(facetCounts.isActive))
+          : undefined,
       },
     ],
     [vehicleTypes, vehicleBrands, facetCounts]
@@ -239,13 +243,6 @@ export function _EquipmentDataTable({
   // Botones del toolbar
   const toolbarActions = (
     <div className="flex gap-2">
-      {permissions.canUpdate && (
-        <Button variant="outline" onClick={() => setBulkDepreciationOpen(true)}>
-          <Calculator className="mr-2 h-4 w-4" />
-          <span className="hidden sm:inline">Contabilizar Depreciaciones</span>
-          <span className="sm:hidden">Deprec.</span>
-        </Button>
-      )}
       {permissions.canCreate && (
         <Button asChild data-testid="new-equipment-button">
           <Link href="/dashboard/equipment/new">
@@ -342,12 +339,6 @@ export function _EquipmentDataTable({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      {/* Dialog de contabilización masiva de depreciaciones */}
-      <_BulkDepreciationDialog
-        open={bulkDepreciationOpen}
-        onOpenChange={setBulkDepreciationOpen}
-      />
     </div>
   );
 }

@@ -20,6 +20,7 @@ import type {
 } from '../../shared/validators';
 import type { CheckListItem, CheckWithDetails } from '../../shared/types';
 import { checkPermission } from '@/shared/lib/permissions';
+import { revertCheckDeposit } from './shared/deposit-reversal';
 
 // ============================================
 // CONSULTAS
@@ -416,12 +417,7 @@ export async function rejectCheck(checkId: string, reason: string) {
     if (check.status !== 'DEPOSITED') throw new Error('Solo se pueden rechazar cheques depositados');
 
     await prisma.$transaction(async (tx) => {
-      // Eliminar movimiento bancario asociado
-      if (check.bankMovementId) {
-        await tx.bankMovement.delete({
-          where: { id: check.bankMovementId },
-        });
-      }
+      await revertCheckDeposit(tx, check.bankMovementId);
 
       // Actualizar cheque
       await tx.check.update({
@@ -506,11 +502,8 @@ export async function voidCheck(checkId: string) {
     }
 
     await prisma.$transaction(async (tx) => {
-      // Si estaba depositado, eliminar movimiento bancario
-      if (check.status === 'DEPOSITED' && check.bankMovementId) {
-        await tx.bankMovement.delete({
-          where: { id: check.bankMovementId },
-        });
+      if (check.status === 'DEPOSITED') {
+        await revertCheckDeposit(tx, check.bankMovementId);
       }
 
       await tx.check.update({

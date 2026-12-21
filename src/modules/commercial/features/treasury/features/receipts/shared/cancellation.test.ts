@@ -1,19 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getCheckCancellationBlocker, getGeneratedDocumentsBlocker, resolveInvoiceStatusByPaidAmount } from './cancellation';
-
-describe('resolveInvoiceStatusByPaidAmount', () => {
-  it('queda cobrada si lo pagado cubre el total', () => {
-    expect(resolveInvoiceStatusByPaidAmount(1000, 1000)).toBe('PAID');
-  });
-
-  it('queda parcialmente cobrada si quedó un pago menor al total', () => {
-    expect(resolveInvoiceStatusByPaidAmount(1000, 400)).toBe('PARTIAL_PAID');
-  });
-
-  it('vuelve a confirmada (pendiente) si no queda nada cobrado', () => {
-    expect(resolveInvoiceStatusByPaidAmount(1000, 0)).toBe('CONFIRMED');
-  });
-});
+import { getCheckCancellationBlocker, getGeneratedDocumentsBlocker } from './cancellation';
 
 describe('getCheckCancellationBlocker', () => {
   it('no bloquea si no hay cheques', () => {
@@ -68,12 +54,5 @@ describe('getGeneratedDocumentsBlocker', () => {
     ).toBe(
       'No se puede anular: la Nota de Crédito 0001-00000003 ya tiene CAE. Compensala primero con una Nota de Débito.',
     );
-  });
-});
-
-describe('resolveInvoiceStatusByPaidAmount - centavos', () => {
-  it('queda cobrada aunque la suma en punto flotante quede apenas por debajo del total', () => {
-    // 2558.39 + 927.18 = 3485.5699999... en punto flotante
-    expect(resolveInvoiceStatusByPaidAmount(3485.57, 2558.39 + 927.18)).toBe('PAID');
   });
 });

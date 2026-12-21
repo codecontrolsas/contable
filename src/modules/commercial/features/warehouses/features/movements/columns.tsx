@@ -19,6 +19,7 @@ import { DataTableColumnHeader } from '@/shared/components/common/DataTable';
 import type { StockMovement } from '../../shared/types';
 import { STOCK_MOVEMENT_TYPE_LABELS } from '../../shared/types';
 import { cn } from '@/shared/lib/utils';
+import { formatMovementQuantity } from '@/modules/commercial/shared/stock-movements';
 
 const REFERENCE_TYPE_LABELS: Record<string, string> = {
   transfer: 'Transferencia',
@@ -50,16 +51,15 @@ const MOVEMENT_TYPE_CONFIG: Record<string, {
   icon: typeof ShoppingCart;
   variant: 'default' | 'secondary' | 'outline' | 'destructive';
   color: string;
-  sign: string;
 }> = {
-  PURCHASE: { icon: ShoppingCart, variant: 'default', color: 'text-green-600', sign: '+' },
-  SALE: { icon: Package, variant: 'secondary', color: 'text-blue-600', sign: '-' },
-  ADJUSTMENT: { icon: Settings, variant: 'outline', color: 'text-purple-600', sign: '±' },
-  TRANSFER_OUT: { icon: ArrowUp, variant: 'destructive', color: 'text-red-600', sign: '-' },
-  TRANSFER_IN: { icon: ArrowDown, variant: 'default', color: 'text-green-600', sign: '+' },
-  RETURN: { icon: RotateCcw, variant: 'secondary', color: 'text-orange-600', sign: '+' },
-  PRODUCTION: { icon: Factory, variant: 'default', color: 'text-cyan-600', sign: '+' },
-  LOSS: { icon: AlertTriangle, variant: 'destructive', color: 'text-red-600', sign: '-' },
+  PURCHASE: { icon: ShoppingCart, variant: 'default', color: 'text-green-600' },
+  SALE: { icon: Package, variant: 'secondary', color: 'text-blue-600' },
+  ADJUSTMENT: { icon: Settings, variant: 'outline', color: 'text-purple-600' },
+  TRANSFER_OUT: { icon: ArrowUp, variant: 'destructive', color: 'text-red-600' },
+  TRANSFER_IN: { icon: ArrowDown, variant: 'default', color: 'text-green-600' },
+  RETURN: { icon: RotateCcw, variant: 'secondary', color: 'text-orange-600' },
+  PRODUCTION: { icon: Factory, variant: 'default', color: 'text-cyan-600' },
+  LOSS: { icon: AlertTriangle, variant: 'destructive', color: 'text-red-600' },
 };
 
 export function getColumns(): ColumnDef<StockMovement>[] {
@@ -117,21 +117,18 @@ export function getColumns(): ColumnDef<StockMovement>[] {
       meta: { title: 'Cantidad' },
       header: ({ column }) => <DataTableColumnHeader column={column} title="Cantidad" />,
       cell: ({ row }) => {
-        const config = MOVEMENT_TYPE_CONFIG[row.original.type];
-        const isPositive = config?.sign === '+';
-        const isNegative = config?.sign === '-';
+        const { quantity } = row.original;
 
         return (
           <div className="text-right">
             <span
               className={cn(
                 'font-mono font-semibold',
-                isPositive && 'text-green-600',
-                isNegative && 'text-red-600'
+                quantity > 0 && 'text-green-600',
+                quantity < 0 && 'text-red-600'
               )}
             >
-              {config?.sign}
-              {row.original.quantity.toLocaleString()}
+              {formatMovementQuantity(quantity)}
             </span>
             <span className="text-xs text-muted-foreground ml-1">
               {row.original.product?.unitOfMeasure}
