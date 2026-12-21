@@ -30,6 +30,7 @@ import {
   CardTitle,
 } from '@/shared/components/ui/card';
 import { Separator } from '@/shared/components/ui/separator';
+import { _PurchaseInvoiceFromFileGuide } from './_PurchaseInvoiceFromFileGuide';
 import { _QuotesGuideSection } from './_QuotesGuideSection';
 
 export function _CommercialGuide() {
@@ -391,8 +392,14 @@ export function _CommercialGuide() {
           <p className="text-sm text-muted-foreground mt-2">
             Los pagos se registran desde <strong>Tesorería → Órdenes de Pago</strong>.
           </p>
+          <p className="text-sm text-muted-foreground">
+            También podés cargar la factura subiendo el PDF o una foto: mirá la sección
+            siguiente.
+          </p>
         </CardContent>
       </Card>
+
+      <_PurchaseInvoiceFromFileGuide />
 
       {/* Cuenta Corriente */}
       <Card>

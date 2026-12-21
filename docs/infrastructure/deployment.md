@@ -25,6 +25,16 @@ Requisitos:
 
 ---
 
+## Migracion de facturas de compra (carga desde archivo)
+
+El release que agrega la carga de facturas de compra desde archivo incluye la migracion `20261221140000_purchase_invoice_unique_voucher_type`. Se aplica con el paso normal del deploy (`prisma migrate deploy` del entrypoint), sin pasos manuales. **Cambia el indice unico de `purchase_invoices`** para incluir el tipo de comprobante: pasa de `(company_id, supplier_id, full_number)` a `(company_id, supplier_id, voucher_type, full_number)`. Solo relaja la restriccion, asi que no puede fallar por datos existentes.
+
+## Variables de IA en el deploy
+
+La funcion es opcional. Para activarla, cargar en el entorno del servicio (nunca en el repo ni en `NEXT_PUBLIC_*`) `DOCUMENT_AI_PROVIDER` (opcional), la clave del proveedor (`ANTHROPIC_API_KEY` o `MINIMAX_API_KEY`) y, si se quiere, `DOCUMENT_AI_MODEL`. Detalle, defaults y limites de cada proveedor en `docs/infrastructure/setup.md`. Sin clave la funcion queda oculta. Las lecturas envian el archivo a un servicio externo.
+
+---
+
 ## Build de Produccion
 
 ```bash
@@ -113,6 +123,7 @@ Cada instancia tiene su propio `docker-compose.yml` con puertos unicos.
 3. Configurar credenciales en `.env`:
    - `CLERK_SECRET_KEY` y `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`
    - `RESEND_API_KEY`
+   - Opcional, lectura de facturas con IA: `ANTHROPIC_API_KEY` o `MINIMAX_API_KEY` (ver setup.md)
    - Credenciales de storage (S3/R2)
 4. Levantar servicios: `docker-compose --profile storage up -d`
 5. Generar Prisma: `npm run db:generate`

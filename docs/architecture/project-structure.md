@@ -193,6 +193,7 @@ src/shared/
 │   ├── company.ts                 # Multi-tenancy (getActiveCompanyId)
 │   ├── logger.ts                  # Logger (reemplaza console.*)
 │   ├── storage.ts                 # S3 presigned URLs
+│   ├── document-ai/               # Lectura de comprobantes con IA (Claude / MiniMax): config, archivo, extracción, factura de compra
 │   ├── attachments.server.ts      # Lectura/validación de FormData y borrado seguro de adjuntos
 │   ├── utils.ts                   # cn() y utilidades generales
 │   ├── email.ts                   # Servicio Resend
