@@ -319,12 +319,50 @@ describe('purchaseFormFromReading: líneas', () => {
 
   it('redondea la cantidad a tres decimales y marca la línea si cambió', () => {
     const result = withLines(
-      line({ quantity: 1.2345, subtotal: 1000 }),
-      line({ quantity: 1.234, subtotal: 1000 }),
+      line({ quantity: 1.2345, unitPrice: null }),
+      line({ quantity: 1.234, unitPrice: null }),
       line({ quantity: 0, subtotal: 1000 })
     );
     expect(result.values.lines?.map((l) => l.quantity)).toEqual(['1.235', '1.234', '1']);
     expect(result.lineReview).toEqual([0, 2]);
+  });
+
+  it.each([
+    ['difiere en más del 1%', { subtotal: 989 }, [0]],
+    ['difiere en el 1% justo', { quantity: 1, unitPrice: 101, subtotal: 100 }, []],
+    ['es cero', { subtotal: 0 }, [0]],
+    ['difiere en un centavo', { quantity: 1, unitPrice: 0.11, subtotal: 0.1 }, []],
+    ['difiere en más de un centavo', { quantity: 1, unitPrice: 0.12, subtotal: 0.1 }, [0]],
+  ])('compara cantidad × precio con el importe: %s', (_name, overrides, lineReview) => {
+    const result = withLines(line(overrides));
+    expect(result.lineReview).toEqual(lineReview);
+    expect(result.values.lines?.[0].printedSubtotal).toBe(String(overrides.subtotal));
+  });
+
+  it('marca la línea si el producto coincidió solo por el código interno', () => {
+    const result = withLines(
+      line({ code: 'ART-1', description: 'x' }),
+      line({ code: 'ART-1', description: 'Tornillo' }),
+      line({ code: 'PT-9', description: 'x' })
+    );
+    expect(result.values.lines?.map((l) => l.productId)).toEqual(['p1', 'p1', 'p1']);
+    expect(result.lineReview).toEqual([0]);
+  });
+
+  it('marca una línea exenta o no gravada que se leyó con alícuota', () => {
+    const lines = [
+      line({ lineType: 'EXEMPT', vatRate: 21 }),
+      line({ lineType: 'NON_TAXED', vatRate: 10.5 }),
+      line({ lineType: 'EXEMPT', vatRate: 0 }),
+    ];
+    const result = withLines(...lines);
+    expect(result.values.lines).toMatchObject([
+      { lineType: 'EXEMPT', vatRate: '0' },
+      { lineType: 'NON_TAXED', vatRate: '0' },
+      { lineType: 'EXEMPT', vatRate: '0' },
+    ]);
+    expect(result.lineReview).toEqual([0, 1]);
+    expect(map({ ...facturaB, lines }).lineReview).toEqual([]);
   });
 
   it('avisa si no se leyó ninguna línea', () => {
@@ -341,11 +379,11 @@ describe('purchaseFormFromReading: descuentos', () => {
 
   it('reparte el descuento entre las líneas gravadas sin perder centavos', () => {
     const result = withLines(
-      line({ quantity: 1, subtotal: 100 }),
-      line({ lineType: 'EXEMPT', quantity: 1, subtotal: 500 }),
+      line({ quantity: 1, unitPrice: 100, subtotal: 100 }),
+      line({ lineType: 'EXEMPT', vatRate: null, quantity: 1, subtotal: 500 }),
       discount(-100),
-      line({ quantity: 1, subtotal: 100 }),
-      line({ quantity: 1, subtotal: 100, doubtful: true })
+      line({ quantity: 1, unitPrice: 100, subtotal: 100 }),
+      line({ quantity: 1, unitPrice: 100, subtotal: 100, doubtful: true })
     );
     expect(result.values.lines?.map((l) => l.printedSubtotal)).toEqual([
       '66.67',
@@ -360,6 +398,28 @@ describe('purchaseFormFromReading: descuentos', () => {
     expect(result.lineReview).toEqual([3]); // índice en el formulario, ya sin el descuento
     expect(result.notices).toEqual([expect.stringMatching(/Bonificación.*100,00/)]);
   });
+
+  it('un descuento dudoso marca las líneas entre las que se repartió', () => {
+    const result = withLines(
+      line(),
+      line({ lineType: 'EXEMPT', vatRate: null }),
+      discount(-100, { doubtful: true }),
+      line()
+    );
+    expect(result.lineReview).toEqual([0, 2]);
+  });
+
+  it.each(['FACTURA_B', 'FACTURA_C'] as const)(
+    'en %s se reparte entre todas las líneas',
+    (type) => {
+      const lines = [line(), line({ lineType: 'NON_TAXED', vatRate: null }), discount(-100)];
+      const result = map({ ...facturaA, voucherType: type, lines });
+      expect(result.values.lines?.map((l) => l.printedSubtotal)).toEqual(['950', '950']);
+      expect(result.notices).toEqual([expect.stringMatching(/Repartimos.*entre las líneas\.$/)]);
+      const tooBig = map({ ...facturaA, voucherType: type, lines: [line(), discount(-2000)] });
+      expect(tooBig.notices).toEqual([expect.stringMatching(/No cargamos.*no hay líneas que lo/)]);
+    }
+  );
 
   it('un descuento sin línea que lo absorba queda afuera, con aviso', () => {
     for (const lines of [
@@ -399,6 +459,27 @@ describe('purchaseFormFromReading: percepciones', () => {
     expect(result.values.lines).toHaveLength(1);
     expect(result.review).toEqual(['perceptions']);
     expect(result.notices).toEqual([expect.stringContaining('Percepción X')]);
+  });
+
+  it('la línea de otro tributo se marca si las percepciones son dudosas', () => {
+    expect(map(conGanancias).lineReview).toEqual([]);
+    expect(map({ ...conGanancias, doubtful: ['perceptions'] }).lineReview).toEqual([1]);
+  });
+
+  it.each(['IIBB', 'OTHER'] as const)('importe cero con alícuota y base (%s): avisa', (type) => {
+    const result = withPerceptions(perception({ type, amount: 0, description: 'Percepción X' }));
+    expect(result.values.perceptions).toEqual([]);
+    expect(result.values.lines).toHaveLength(1);
+    expect(result.review).toEqual(['perceptions']);
+    expect(result.notices).toEqual([expect.stringContaining('Percepción X')]);
+  });
+
+  it('una percepción en cero sin alícuota o sin base se ignora', () => {
+    const result = withPerceptions(
+      perception({ amount: 0, rate: 0 }),
+      perception({ amount: 0, baseAmount: null })
+    );
+    expect(result).toMatchObject({ values: { perceptions: [] }, review: [], notices: [] });
   });
 
   it('completa con cero la alícuota o la base que falta, y lo marca', () => {

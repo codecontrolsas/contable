@@ -77,31 +77,46 @@ function exchangeRateNote(currency: ReadInvoice['currency'], rate: number): stri
   return `Factura en ${name}, tipo de cambio ${formatted}`;
 }
 
-/** El único producto cuyo código, código del proveedor o nombre coincide; si hay varios, ninguno. */
-function findProductId(
+/**
+ * El único producto cuyo código, código del proveedor o nombre coincide; si hay varios, ninguno.
+ * `onlyByOwnCode`: el código impreso es del proveedor, así que coincidir solo con el nuestro
+ * puede ser casualidad.
+ */
+function matchProduct(
   line: ReadLine,
   products: ProductSelectItem[],
   supplierId: string | undefined
-): string | undefined {
+): { productId?: string; onlyByOwnCode: boolean } {
   const code = normalizeText(line.code);
   const name = normalizeText(line.description);
-  const matches = products.filter((product) => {
-    // Cada proveedor tiene sus propios códigos: los de otro no identifican el producto.
-    const codes = product.productSuppliers
-      .filter((item) => item.supplierId === supplierId)
-      .map((item) => item.supplierCode);
-    return (
-      (code !== '' && [product.code, ...codes].some((item) => normalizeText(item) === code)) ||
-      (name !== '' && normalizeText(product.name) === name)
-    );
-  });
-  return matches.length === 1 ? matches[0].id : undefined;
+  const matchesOwnCode = (product: ProductSelectItem) =>
+    code !== '' && normalizeText(product.code) === code;
+  // Cada proveedor tiene sus propios códigos: los de otro no identifican el producto.
+  const matchesSupplierCodeOrName = (product: ProductSelectItem) =>
+    (code !== '' &&
+      product.productSuppliers.some(
+        (item) => item.supplierId === supplierId && normalizeText(item.supplierCode) === code
+      )) ||
+    (name !== '' && normalizeText(product.name) === name);
+
+  const matches = products.filter(
+    (product) => matchesOwnCode(product) || matchesSupplierCodeOrName(product)
+  );
+  if (matches.length !== 1) return { onlyByOwnCode: false };
+  return { productId: matches[0].id, onlyByOwnCode: !matchesSupplierCodeOrName(matches[0]) };
 }
 
 /** Alícuota como la ofrece el formulario; vacía si falta o no existe, para que la elija el usuario. */
 function lineVatRate(line: ReadLine, vatIncluded: boolean): string {
   if (vatIncluded || line.lineType !== 'TAXED') return '0';
   return line.vatRate !== null && VAT_RATES.includes(line.vatRate) ? String(line.vatRate) : '';
+}
+
+/** Cantidad × precio no da el importe impreso: más de 1% y de un centavo de diferencia. */
+function amountsDisagree({ quantity, unitPrice, subtotal }: ReadLine): boolean {
+  if (quantity === null || unitPrice === null || subtotal === null) return false;
+  const difference = roundTo(Math.abs(quantity * unitPrice - subtotal), 4);
+  return difference > 0.01 && difference > roundTo(Math.abs(subtotal) * 0.01, 4);
 }
 
 function draftLine(line: ReadLine, rate: number, vatIncluded: boolean): DraftLine {
@@ -121,30 +136,47 @@ function draftLine(line: ReadLine, rate: number, vatIncluded: boolean): DraftLin
       amount === null ||
       vatRate === '' ||
       quantity === null ||
-      quantity !== line.quantity,
+      quantity !== line.quantity ||
+      amountsDisagree(line) ||
+      // Exenta o no gravada, pero con alícuota: alguno de los dos datos está mal leído.
+      (!vatIncluded && line.lineType !== 'TAXED' && (line.vatRate ?? 0) > 0),
   };
 }
 
-/** Reparte un descuento entre las líneas gravadas, en proporción; null si no alcanzan a absorberlo. */
-function absorbDiscount(lines: DraftLine[], discountCents: number): DraftLine[] | null {
-  const taxedCents = (line: DraftLine) => (line.lineType === 'TAXED' ? (line.cents ?? 0) : 0);
-  const base = lines.reduce((acc, line) => acc + taxedCents(line), 0);
-  if (base === 0 || discountCents > base) return null;
+/**
+ * Reparte un descuento en proporción entre las líneas que cumplen `absorbs`; null si no lo cubren.
+ * Si el descuento es dudoso, también lo es el importe de cada línea que recibió una parte.
+ */
+function absorbDiscount(
+  lines: DraftLine[],
+  discount: { cents: number; needsReview: boolean },
+  absorbs: (line: DraftLine) => boolean
+): DraftLine[] | null {
+  const availableCents = (line: DraftLine) => (absorbs(line) ? (line.cents ?? 0) : 0);
+  const base = lines.reduce((acc, line) => acc + availableCents(line), 0);
+  if (base === 0 || discount.cents > base) return null;
 
   // Se redondea el acumulado, no cada parte: así la suma da exacto el descuento.
   let accumulated = 0;
-  const discountUpTo = (cents: number) => Math.round((discountCents * cents) / base);
+  const discountUpTo = (cents: number) => Math.round((discount.cents * cents) / base);
   return lines.map((line) => {
-    const cents = taxedCents(line);
+    const cents = availableCents(line);
     if (cents === 0) return line;
     const share = discountUpTo(accumulated + cents) - discountUpTo(accumulated);
     accumulated += cents;
-    return { ...line, cents: cents - share };
+    return {
+      ...line,
+      cents: cents - share,
+      needsReview: line.needsReview || (discount.needsReview && share > 0),
+    };
   });
 }
 
-/** El formulario no acepta importes negativos: los descuentos bajan el importe de las otras líneas. */
-function applyDiscounts(drafts: DraftLine[], notices: string[]): DraftLine[] {
+/**
+ * El formulario no acepta importes negativos: los descuentos bajan el importe de las líneas
+ * gravadas, o de todas si el comprobante no discrimina IVA (letras B y C).
+ */
+function applyDiscounts(drafts: DraftLine[], vatIncluded: boolean, notices: string[]): DraftLine[] {
   const isDiscount = (line: DraftLine) => line.cents !== null && line.cents < 0;
   const discounts = drafts.filter(isDiscount);
   const lines = drafts.filter((line) => !isDiscount(line));
@@ -153,11 +185,16 @@ function applyDiscounts(drafts: DraftLine[], notices: string[]): DraftLine[] {
   const discountCents = -discounts.reduce((acc, line) => acc + (line.cents ?? 0), 0);
   const names = discounts.map((line) => line.description || 'Descuento').join(', ');
   const label = `"${names}" (${formatCurrency(discountCents / 100)})`;
-  const discounted = absorbDiscount(lines, discountCents);
+  const target = vatIncluded ? 'líneas' : 'líneas gravadas';
+  const discounted = absorbDiscount(
+    lines,
+    { cents: discountCents, needsReview: discounts.some((line) => line.needsReview) },
+    (line) => vatIncluded || line.lineType === 'TAXED'
+  );
   notices.push(
     discounted
-      ? `Repartimos el descuento ${label} entre las líneas gravadas.`
-      : `No cargamos el descuento ${label}: no hay líneas gravadas que lo cubran. Restalo a mano.`
+      ? `Repartimos el descuento ${label} entre las ${target}.`
+      : `No cargamos el descuento ${label}: no hay ${target} que lo cubran. Restalo a mano.`
   );
   return discounted ?? lines;
 }
@@ -178,6 +215,7 @@ function toFormLine(line: DraftLine): PurchaseInvoiceLineInput {
 function mapPerceptions(
   read: ReadInvoice['perceptions'],
   rate: number,
+  doubtful: boolean,
   notices: string[]
 ): { perceptions: PurchaseInvoicePerceptionInput[]; taxLines: DraftLine[]; incomplete: boolean } {
   const perceptions: PurchaseInvoicePerceptionInput[] = [];
@@ -187,8 +225,9 @@ function mapPerceptions(
   for (const item of read) {
     const name = item.description || 'Otros tributos';
     const cents = item.amount === null ? null : toCents(item.amount * rate);
-    if (cents === 0) continue; // figura en cero: no suma nada
-    if (cents === null || cents < 0) {
+    const hasRateAndBase = (item.rate ?? 0) > 0 && (item.baseAmount ?? 0) > 0;
+    if (cents === 0 && !hasRateAndBase) continue; // figura en cero: no suma nada
+    if (cents === null || cents <= 0) {
       incomplete = true;
       notices.push(`No cargamos "${name}": su importe falta o no es válido. Cargalo a mano.`);
       continue;
@@ -200,7 +239,7 @@ function mapPerceptions(
         cents,
         vatRate: '0',
         lineType: 'NON_TAXED',
-        needsReview: false,
+        needsReview: doubtful,
       });
       notices.push(`Cargamos "${name}" (${formatCurrency(cents / 100)}) como línea no gravada.`);
       continue;
@@ -293,20 +332,26 @@ export function purchaseFormFromReading(
   }
 
   const vatIncluded = /_[BC]$/.test(voucherType ?? '');
-  const drafts = reading.lines.map((line) => ({
-    ...draftLine(line, rate, vatIncluded),
-    productId: findProductId(line, ctx.products, supplier?.id),
-  }));
+  const drafts = reading.lines.map((line) => {
+    const draft = draftLine(line, rate, vatIncluded);
+    const { productId, onlyByOwnCode } = matchProduct(line, ctx.products, supplier?.id);
+    return { ...draft, productId, needsReview: draft.needsReview || onlyByOwnCode };
+  });
   if (drafts.length === 0)
     notices.push('No pudimos leer las líneas de la factura. Cargalas a mano.');
-  const invoiceLines = applyDiscounts(drafts, notices);
+  const invoiceLines = applyDiscounts(drafts, vatIncluded, notices);
   invoiceLines.forEach((line, index) => {
     if (line.cents === null) {
       notices.push(`No pudimos leer el importe de la línea ${index + 1}. Completalo a mano.`);
     }
   });
 
-  const { perceptions, taxLines, incomplete } = mapPerceptions(reading.perceptions, rate, notices);
+  const { perceptions, taxLines, incomplete } = mapPerceptions(
+    reading.perceptions,
+    rate,
+    reading.doubtful.includes('perceptions'),
+    notices
+  );
   if (incomplete) review.add('perceptions');
   const lines = [...invoiceLines, ...taxLines];
   const isForeign = reading.currency === 'USD' || reading.currency === 'OTHER';
