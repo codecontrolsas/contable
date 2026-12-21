@@ -42,7 +42,17 @@ export interface ReadInvoice {
   doubtful: ReviewField[];
 }
 
-const DATE_FORMATS = ['DD/MM/YYYY', 'DD/MM/YY', 'YYYY-MM-DD'];
+const DATE_FORMATS = [
+  'DD/MM/YYYY',
+  'D/M/YYYY',
+  'D/MM/YYYY',
+  'DD/M/YYYY',
+  'DD-MM-YYYY',
+  'DD/MM/YY',
+  'YYYY-MM-DD',
+];
+const MIN_DATE = '2000-01-01';
+const MAX_YEARS_AHEAD = 5;
 const CUIT_WEIGHTS = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
 const VOUCHER_PREFIXES = {
   INVOICE: 'FACTURA',
@@ -60,10 +70,27 @@ function isThousandsGrouping(groups: string[], separators: string[]): boolean {
   );
 }
 
+/** Quita moneda y signo. `null` si el signo no es claro ('100-' puede ser un guion suelto). */
+function splitSign(raw: string): { digits: string; negative: boolean } | null {
+  const text = raw
+    .replace(/\s/g, ' ')
+    .trim()
+    .replace(/^([-−–(]?) *(?:u\$s|us\$|usd|ars|\$) */i, '$1')
+    .replace(/ *(?:u\$s|us\$|usd|ars|\$)(\)?)$/i, '$1')
+    .replace(/[−–]/g, '-')
+    .replace(/[.,] *-$/, ''); // "100.-": el guion reemplaza a los centavos
+  const negative = /^- *(.+)$|^(.+[.,]\d{1,2}) *-$|^\( *(.+?) *\)$/.exec(text);
+  const digits = negative ? (negative[1] ?? negative[2] ?? negative[3]) : text;
+  return /^\d+([., ]\d+)*$/.test(digits) ? { digits, negative: negative !== null } : null;
+}
+
+function withSign(value: number, negative: boolean): number {
+  return negative && value !== 0 ? -value : value;
+}
+
 function parseUnsignedAmount(text: string): number | null {
-  if (!/^\d+([.,]\d+)*$/.test(text)) return null;
-  const groups = text.split(/[.,]/);
-  const separators = text.match(/[.,]/g) ?? [];
+  const groups = text.split(/[., ]/);
+  const separators = text.match(/[., ]/g) ?? [];
   if (separators.length === 0) return Number(text);
 
   if (isThousandsGrouping(groups, separators)) {
@@ -71,22 +98,47 @@ function parseUnsignedAmount(text: string): number | null {
     return separators.length === 1 && separators[0] === ',' ? null : Number(groups.join(''));
   }
   const integer = groups.slice(0, -1);
-  if (integer.length > 1 && !isThousandsGrouping(integer, separators.slice(0, -1))) return null;
+  const thousands = separators.slice(0, -1);
+  const decimal = separators[separators.length - 1];
+  if (decimal === ' ' || thousands.includes(decimal)) return null;
+  if (integer.length > 1 && !isThousandsGrouping(integer, thousands)) return null;
   return Number(`${integer.join('')}.${groups[groups.length - 1]}`);
 }
 
 /**
- * Importe impreso a número, con punto o coma decimal. Negativo con signo (adelante o atrás) o entre
- * paréntesis. `null` si está vacío, no es un importe o es ambiguo ('1,234').
+ * Importe impreso a número, con punto o coma decimal. Negativo con signo adelante, entre paréntesis
+ * o con signo atrás si tiene decimales. `null` si está vacío, no es un importe o es ambiguo ('1,234').
  */
 export function parseAmount(raw: string): number | null {
-  const text = raw
-    .replace(/u\$s|us\$|usd|ars|\$|\s/gi, '')
-    .replace(/[−–]/g, '-')
-    .replace(/[.,]-$/, ''); // "100.-": el guion reemplaza a los centavos
-  const negative = /^-(.+)$|^(.+)-$|^\((.+)\)$/.exec(text);
-  const value = parseUnsignedAmount(negative ? (negative[1] ?? negative[2] ?? negative[3]) : text);
-  return negative && value ? -value : value;
+  const parts = splitSign(raw);
+  const value = parts && parseUnsignedAmount(parts.digits);
+  return parts === null || value === null ? null : withSign(value, parts.negative);
+}
+
+/** Las dos lecturas de '1.000' o '1,000' (mil, o uno con tres decimales); `null` si no es el caso. */
+function ambiguousReadings(raw: string): number[] | null {
+  const parts = splitSign(raw);
+  if (!parts || !/^[1-9]\d{0,2}[.,]\d{3}$/.test(parts.digits)) return null;
+  return [parts.digits.replace(/[.,]/, ''), parts.digits.replace(',', '.')].map((digits) =>
+    withSign(Number(digits), parts.negative)
+  );
+}
+
+/**
+ * Cantidad o precio de una línea. Si la escritura es ambigua, vale solo la lectura que confirma
+ * subtotal ÷ el otro factor (1% de tolerancia); sin confirmación, o si el otro factor también es
+ * ambiguo, es `null`: un valor mil veces mayor pasaría inadvertido.
+ */
+function parseFactor(raw: string, rawOther: string, rawSubtotal: string): number | null {
+  const readings = ambiguousReadings(raw);
+  if (!readings) return parseAmount(raw);
+  if (ambiguousReadings(rawOther)) return null;
+
+  const other = parseAmount(rawOther);
+  const subtotal = parseAmount(rawSubtotal);
+  if (!other || !subtotal) return null;
+  const expected = Math.abs(subtotal / other);
+  return readings.find((value) => Math.abs(Math.abs(value) - expected) <= expected * 0.01) ?? null;
 }
 
 /** Alícuota en porcentaje. Nunca lleva separador de miles: '3,000' y '3.000' son 3. */
@@ -114,9 +166,12 @@ function padDigits(raw: string, minLength: number, maxLength: number): string | 
   return digits && digits.length <= maxLength ? digits.padStart(minLength, '0') : null;
 }
 
+/** YYYY-MM-DD; `null` si no existe en el calendario o el año no es creíble para una factura. */
 function normalizeDate(raw: string): string | null {
   const date = moment(raw.trim(), DATE_FORMATS, true);
-  return date.isValid() ? date.format('YYYY-MM-DD') : null;
+  if (!date.isValid()) return null;
+  const latest = moment().add(MAX_YEARS_AHEAD, 'years');
+  return date.isBetween(MIN_DATE, latest, 'day', '[]') ? date.format('YYYY-MM-DD') : null;
 }
 
 function normalizeCae(raw: string): string | null {
@@ -142,8 +197,11 @@ function wasDiscarded(raw: string, value: unknown): boolean {
 
 function normalizeLine(raw: RawInvoice['lines'][number]): ReadInvoice['lines'][number] {
   const description = raw.description.trim();
-  const quantity = parseAmount(raw.quantity);
-  const unitPrice = parseAmount(raw.unitPrice);
+  const quantity = parseFactor(raw.quantity, raw.unitPrice, raw.subtotal);
+  // Con una cantidad ambigua no hay con qué confirmar el precio: queda la regla de parseAmount.
+  const unitPrice = ambiguousReadings(raw.quantity)
+    ? parseAmount(raw.unitPrice)
+    : parseFactor(raw.unitPrice, raw.quantity, raw.subtotal);
   const subtotal = parseAmount(raw.subtotal);
   const vatRate = parseRate(raw.vatRate);
   return {
@@ -172,7 +230,8 @@ function isEmptyLine(line: RawInvoice['lines'][number]): boolean {
 
 /**
  * Pasa la lectura del modelo a datos validados. Lo que no se leyó queda en `null`; lo que se leyó
- * pero no es válido (fecha inexistente, CUIT mal, importe ambiguo) también, y se marca en `doubtful`.
+ * pero no es válido (fecha inexistente, CUIT del emisor mal, importe ambiguo) también, y se marca en
+ * `doubtful`. Excepción: un CUIT inválido del receptor queda en `null` sin marcar.
  */
 export function normalizeInvoice(raw: RawInvoice): ReadInvoice {
   const doubtful = new Set<ReviewField>(raw.doubtful);

@@ -1,3 +1,4 @@
+import moment from 'moment';
 import { describe, expect, it } from 'vitest';
 import { validRaw } from './__fixtures__/raw-invoice';
 import { INVOICE_INSTRUCTIONS } from './invoice-prompt';
@@ -61,6 +62,32 @@ describe('parseAmount', () => {
     'no adivina %s',
     (value) => expect(parseAmount(value)).toBeNull()
   );
+
+  it.each(['12.345.67', '1.234.5678', '1,234,56'])(
+    '%s usa el mismo separador para miles y decimales',
+    (value) => expect(parseAmount(value)).toBeNull()
+  );
+
+  it.each([
+    ['1 234,56', 1234.56],
+    ['100 200', 100200],
+    ['1\xa0234\xa0567.8', 1234567.8],
+    ['  $  1 234,5  ', 1234.5],
+    ['- 100,50', -100.5],
+    ['100 USD', 100],
+    ['10 20', null],
+    ['1 23', null],
+    ['1  234', null],
+    ['1234 567', null],
+    ['10 $ 20', null],
+  ])('espacios: "%s" = %s', (value, expected) => expect(parseAmount(value)).toBe(expected));
+
+  it('un guion al final solo es signo si hay decimales', () => {
+    expect(parseAmount('100-')).toBeNull();
+    expect(parseAmount('1.234-')).toBeNull();
+    expect(parseAmount('100,50-')).toBe(-100.5);
+    expect(parseAmount('100.-')).toBe(100);
+  });
 });
 
 describe('normalizeCuit', () => {
@@ -153,6 +180,16 @@ describe('normalizeInvoice', () => {
     ['31/02/2026', null],
     ['29/02/2026', null],
     ['marzo 2026', null],
+    ['5/3/2026', '2026-03-05'],
+    ['5/03/2026', '2026-03-05'],
+    ['05/3/2026', '2026-03-05'],
+    ['05-03-2026', '2026-03-05'],
+    ['01/01/2000', '2000-01-01'],
+    ['31/12/1999', null],
+    ['05/03/0206', null],
+    ['05/03/2206', null],
+    [moment().add(5, 'years').format('DD/MM/YYYY'), moment().add(5, 'years').format('YYYY-MM-DD')],
+    [moment().add(5, 'years').add(1, 'day').format('DD/MM/YYYY'), null],
   ])('fecha %s = %s', (value, expected) =>
     expect(normalizeInvoice(raw({ issueDate: value })).issueDate).toBe(expected)
   );
@@ -221,6 +258,42 @@ describe('normalizeInvoice', () => {
     expect(line({ doubtful: true }).doubtful).toBe(true);
     expect(line({ description: '' })).toMatchObject({ description: '', doubtful: true });
   });
+
+  it('una fecha con año imposible queda marcada', () =>
+    expect(normalizeInvoice(raw({ issueDate: '05/03/2206' })).doubtful).toEqual(['issueDate']));
+
+  // quantity, unitPrice, subtotal → cantidad y precio esperados, y si queda dudosa
+  it.each([
+    ['1.000', '100,00', '100,00', 1, 100, false],
+    ['1.000', '100,00', '100.000,00', 1000, 100, false],
+    ['2.500', '100,00', '250,00', 2.5, 100, false],
+    ['1,000', '100,00', '100,00', 1, 100, false],
+    ['2,500', '10,00', '25.000,00', 2500, 10, false],
+    ['-1.000', '100,00', '-100,00', -1, 100, false],
+    ['1.000', '100,00', '100,90', 1, 100, false],
+    ['1.000', '100,00', '90,00', null, 100, true],
+    ['1.000', '100,00', '', null, 100, true],
+    ['1.000', '', '100,00', null, null, true],
+    ['1.000', '0', '0', null, 0, true],
+    ['1.000', '2.500', '2.500,00', null, 2500, true],
+    ['1.000', '2,50', '2.500', 1000, 2.5, false],
+    ['1.000', '2,50', '2,500', null, 2.5, true],
+    ['2', '2.500', '5.000', 2, 2500, false],
+    ['1', '1.000', '1.000', 1, 1000, false],
+    ['2', '2.500', '5.000,00', 2, 2500, false],
+    ['2', '2.500', '5,00', 2, 2.5, false],
+    ['2', '1,234', '2.468,00', 2, 1234, false],
+    ['2', '$ 2.500', '700,00', 2, null, true],
+    ['1050.000', '1,00', '1.050,00', 1050, 1, false],
+  ])(
+    'cantidad %s × precio %s = %s',
+    (quantity, unitPrice, subtotal, expectedQuantity, expectedPrice, doubtful) =>
+      expect(line({ quantity, unitPrice, subtotal })).toMatchObject({
+        quantity: expectedQuantity,
+        unitPrice: expectedPrice,
+        doubtful,
+      })
+  );
 
   it.each([
     ['21', 21],

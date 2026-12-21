@@ -8,6 +8,7 @@ export type DocumentAiErrorCode =
   | 'UNREADABLE_PDF'
   | 'NOT_READABLE'
   | 'REFUSED'
+  | 'FILE_NOT_ACCEPTED'
   | 'PROVIDER_ERROR';
 
 export const DOCUMENT_AI_MESSAGES: Record<DocumentAiErrorCode, string> = {
@@ -19,6 +20,8 @@ export const DOCUMENT_AI_MESSAGES: Record<DocumentAiErrorCode, string> = {
   UNREADABLE_PDF: 'No se puede abrir el PDF: está dañado o tiene contraseña.',
   NOT_READABLE: 'No se pudieron leer los datos. Probá con una foto más nítida o cargala a mano.',
   REFUSED: 'El modelo rechazó este archivo y no devolvió datos.',
+  FILE_NOT_ACCEPTED:
+    'El servicio de lectura no pudo procesar este archivo. Probá con otra foto o PDF, o cargala a mano. Si pasa con todos los archivos, avisale al administrador.',
   PROVIDER_ERROR: 'El servicio de lectura no respondió. Probá de nuevo en unos minutos.',
 };
 

@@ -182,6 +182,19 @@ describe('extractStructured con MiniMax', () => {
     expect(body).not.toHaveProperty('output_config');
   });
 
+  it.each(['X-Api-Key', 'x-api-key', 'Authorization', 'authorization'])(
+    'ANTHROPIC_CUSTOM_HEADERS con %s no llega a MiniMax',
+    async (name) => {
+      vi.stubEnv('ANTHROPIC_CUSTOM_HEADERS', `${name}: clave-del-entorno`);
+      reply(toolReply(validRaw));
+      await extractStructured(minimaxArgs);
+      const { headers } = firstRequest();
+      expect(headers.get('authorization')).toBe('Bearer clave-minimax');
+      expect(headers.get('x-api-key')).toBeNull();
+      expect(JSON.stringify([...headers.entries()])).not.toContain('del-entorno');
+    }
+  );
+
   it('MiniMax reintenta una vez si la salida no valida', async () => {
     const create = vi.spyOn(Anthropic.Messages.prototype, 'create');
     create
@@ -210,7 +223,7 @@ describe('extractStructured con MiniMax', () => {
 
 describe('errores del proveedor', () => {
   it.each([
-    [400, 'invalid_request_error', 'NOT_READABLE', 'BadRequestError'],
+    [400, 'invalid_request_error', 'FILE_NOT_ACCEPTED', 'BadRequestError'],
     [401, 'authentication_error', 'PROVIDER_ERROR', 'AuthenticationError'],
     [429, 'rate_limit_error', 'PROVIDER_ERROR', 'RateLimitError'],
     [500, 'api_error', 'PROVIDER_ERROR', 'InternalServerError'],
@@ -227,12 +240,87 @@ describe('errores del proveedor', () => {
     }
   });
 
+  it('un 400 no le echa la culpa a la foto', async () => {
+    apiError(400, 'invalid_request_error');
+    await expect(extractStructured(claudeArgs)).rejects.toThrow(
+      'El servicio de lectura no pudo procesar este archivo. Probá con otra foto o PDF, o cargala a mano. Si pasa con todos los archivos, avisale al administrador.'
+    );
+  });
+
   it('un corte de red o una respuesta que no es un mensaje es PROVIDER_ERROR', async () => {
     const create = vi.spyOn(Anthropic.Messages.prototype, 'create');
     create.mockRejectedValueOnce(new Anthropic.APIConnectionError({ message: SECRET }));
     await expect(extractStructured(minimaxArgs)).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
     create.mockResolvedValueOnce('<html>mantenimiento</html>' as never);
     await expect(extractStructured(minimaxArgs)).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
+  });
+});
+
+describe('tiempo máximo', () => {
+  const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+  const shortDeadline = () =>
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => realTimeout(40));
+  const expectDeadlineError = async (args: typeof claudeArgs | typeof minimaxArgs) => {
+    await expect(extractStructured(args)).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(log.error).toHaveBeenCalledWith(expect.any(String), {
+      data: expect.objectContaining({ errorType: 'DeadlineExceeded', result: 'PROVIDER_ERROR' }),
+    });
+  };
+
+  afterEach(() => vi.useRealTimers());
+
+  it.each([
+    ['Claude', claudeArgs],
+    ['MiniMax', minimaxArgs],
+  ])('corta un pedido de %s que nunca responde', { timeout: 1000 }, async (_name, args) => {
+    const timeout = shortDeadline();
+    fetchMock.mockImplementation(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+        })
+    );
+    await expectDeadlineError(args);
+    expect(timeout).toHaveBeenCalledWith(120_000);
+  });
+
+  it('corta la espera de retry-after del SDK', { timeout: 1000 }, async () => {
+    shortDeadline();
+    fetchMock.mockImplementation(
+      async () => new Response('{}', { status: 429, headers: { 'retry-after': '60' } })
+    );
+    await expectDeadlineError(claudeArgs);
+  });
+
+  it('corta una respuesta que empieza y no termina', { timeout: 1000 }, async () => {
+    shortDeadline();
+    fetchMock.mockImplementation(async (_url, init) => {
+      const body = new ReadableStream({
+        start(controller) {
+          init?.signal?.addEventListener('abort', () => controller.error(init.signal?.reason));
+        },
+      });
+      return new Response(body, { headers: { 'content-type': 'application/json' } });
+    });
+    await expectDeadlineError(claudeArgs);
+  });
+
+  it.each([
+    [99, 2, 'dos intentos con el mismo límite'],
+    [101, 1, 'sin segundo intento'],
+  ])('si el primer intento tarda %s s: %s pedido(s), %s', async (seconds, requests) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    fetchMock.mockImplementation(async () => {
+      vi.setSystemTime(Date.now() + seconds * 1000);
+      return new Response(JSON.stringify(claudeReply('no es json')), {
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+    await expect(extractStructured(claudeArgs)).rejects.toMatchObject({ code: 'NOT_READABLE' });
+    expect(fetchMock).toHaveBeenCalledTimes(requests);
+    expect(timeout).toHaveBeenCalledTimes(1);
   });
 });
 
