@@ -47,6 +47,9 @@ interface DraftLine {
   cents: number | null;
   vatRate: string;
   lineType: InvoiceLineType;
+  /** Marcada como dudosa en la lectura. */
+  doubtful: boolean;
+  /** Dudosa, o con datos que faltan o no cierran. */
   needsReview: boolean;
 }
 
@@ -131,6 +134,7 @@ function draftLine(line: ReadLine, rate: number, vatIncluded: boolean): DraftLin
     cents: amount === null ? null : toCents(amount * rate),
     vatRate,
     lineType: line.lineType,
+    doubtful: line.doubtful,
     needsReview:
       line.doubtful ||
       amount === null ||
@@ -146,10 +150,11 @@ function draftLine(line: ReadLine, rate: number, vatIncluded: boolean): DraftLin
 /**
  * Reparte un descuento en proporción entre las líneas que cumplen `absorbs`; null si no lo cubren.
  * Si el descuento es dudoso, también lo es el importe de cada línea que recibió una parte.
+ * Que le falte cantidad, precio o alícuota es normal en un descuento, y no cuenta.
  */
 function absorbDiscount(
   lines: DraftLine[],
-  discount: { cents: number; needsReview: boolean },
+  discount: { cents: number; doubtful: boolean },
   absorbs: (line: DraftLine) => boolean
 ): DraftLine[] | null {
   const availableCents = (line: DraftLine) => (absorbs(line) ? (line.cents ?? 0) : 0);
@@ -167,7 +172,7 @@ function absorbDiscount(
     return {
       ...line,
       cents: cents - share,
-      needsReview: line.needsReview || (discount.needsReview && share > 0),
+      needsReview: line.needsReview || (discount.doubtful && share > 0),
     };
   });
 }
@@ -188,7 +193,7 @@ function applyDiscounts(drafts: DraftLine[], vatIncluded: boolean, notices: stri
   const target = vatIncluded ? 'líneas' : 'líneas gravadas';
   const discounted = absorbDiscount(
     lines,
-    { cents: discountCents, needsReview: discounts.some((line) => line.needsReview) },
+    { cents: discountCents, doubtful: discounts.some((line) => line.doubtful) },
     (line) => vatIncluded || line.lineType === 'TAXED'
   );
   notices.push(
@@ -239,6 +244,7 @@ function mapPerceptions(
         cents,
         vatRate: '0',
         lineType: 'NON_TAXED',
+        doubtful,
         needsReview: doubtful,
       });
       notices.push(`Cargamos "${name}" (${formatCurrency(cents / 100)}) como línea no gravada.`);

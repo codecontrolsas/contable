@@ -409,6 +409,20 @@ describe('purchaseFormFromReading: descuentos', () => {
     expect(result.lineReview).toEqual([0, 2]);
   });
 
+  it.each([
+    [false, []],
+    [true, [0, 1]],
+  ])(
+    'en un descuento es normal que falten datos: solo cuenta si es dudoso (%s)',
+    (doubtful, lineReview) => {
+      const incomplete = { quantity: null, unitPrice: null, vatRate: null, doubtful };
+      // El código coincide con uno interno: en un descuento tampoco cuenta.
+      const result = withLines(line(), line(), discount(-100, { ...incomplete, code: 'ART-2' }));
+      expect(result.values.lines?.map((l) => l.printedSubtotal)).toEqual(['950', '950']);
+      expect(result.lineReview).toEqual(lineReview);
+    }
+  );
+
   it.each(['FACTURA_B', 'FACTURA_C'] as const)(
     'en %s se reparte entre todas las líneas',
     (type) => {
