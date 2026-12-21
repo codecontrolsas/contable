@@ -9,6 +9,7 @@ import { type CreateJournalEntryInput } from '../../shared/types';
 import { validateJournalEntryAccounts, validateJournalEntryBalance, validateJournalEntryDate, validateJournalEntryAmounts, validateAccountNatures, validatePeriodLock, validateAuxiliaries, resolveFiscalPeriod } from './validators';
 
 import { JournalEntryStatus } from '@/generated/prisma/enums';
+import { buildReversalLines } from '../integrations/commercial/reversal';
 
 /**
  * Crea un nuevo asiento contable
@@ -99,7 +100,7 @@ export async function createJournalEntry(companyId: string, input: CreateJournal
     logger.info('Asiento contable creado', { data: { entryId: result.id, userId } });
     revalidateAccountingRoutes(companyId);
 
-    return result;
+    return { id: result.id, number: result.number };
   } catch (error) {
     logger.error('Error al crear asiento contable', { data: { error, userId } });
     throw error;
@@ -199,7 +200,7 @@ export async function postJournalEntry(companyId: string, entryId: string) {
     logger.info('Asiento contable registrado', { data: { entryId, userId } });
     revalidateAccountingRoutes(companyId);
 
-    return updatedEntry;
+    return { id: updatedEntry.id, number: updatedEntry.number };
   } catch (error) {
     logger.error('Error al registrar asiento contable', { data: { error, entryId, userId } });
     throw error;
@@ -236,6 +237,12 @@ export async function reverseJournalEntry(companyId: string, entryId: string) {
             description: true,
             debit: true,
             credit: true,
+            customerId: true,
+            supplierId: true,
+            costCenterId: true,
+            currency: true,
+            originalAmount: true,
+            exchangeRate: true,
           },
         },
       },
@@ -259,6 +266,18 @@ export async function reverseJournalEntry(companyId: string, entryId: string) {
     // Resolver período para la fecha actual (la reversión se registra hoy)
     const fiscal = await resolveFiscalPeriod(companyId, new Date());
 
+    const reversalDescription = `Anulación del asiento N° ${entry.number} - ${entry.description}`;
+    const reversalLines = buildReversalLines(
+      entry.lines.map((line) => ({
+        ...line,
+        debit: Number(line.debit),
+        credit: Number(line.credit),
+        originalAmount: line.originalAmount != null ? Number(line.originalAmount) : null,
+        exchangeRate: line.exchangeRate != null ? Number(line.exchangeRate) : null,
+      })),
+      reversalDescription
+    );
+
     // Crear asiento de reversión
     const result = await prisma.$transaction(async (tx) => {
       // Incremento atómico: UPDATE ... RETURNING evita race conditions
@@ -275,7 +294,7 @@ export async function reverseJournalEntry(companyId: string, entryId: string) {
           companyId,
           number: nextNumber,
           date: new Date(),
-          description: `Anulación del asiento N° ${entry.number} - ${entry.description}`,
+          description: reversalDescription,
           status: JournalEntryStatus.POSTED,
           postDate: new Date(),
           createdBy: userId,
@@ -283,12 +302,7 @@ export async function reverseJournalEntry(companyId: string, entryId: string) {
           fiscalYearId: fiscal?.fiscalYearId,
           periodId: fiscal?.periodId,
           lines: {
-            create: entry.lines.map(line => ({
-              accountId: line.accountId,
-              description: line.description,
-              debit: line.credit,
-              credit: line.debit,
-            })),
+            create: reversalLines,
           },
         },
         select: {
@@ -338,7 +352,7 @@ export async function reverseJournalEntry(companyId: string, entryId: string) {
     logger.info('Asiento contable anulado', { data: { entryId, reversalId: result.id, userId } });
     revalidateAccountingRoutes(companyId);
 
-    return result;
+    return { id: result.id, number: result.number };
   } catch (error) {
     logger.error('Error al anular asiento contable', { data: { error, entryId, userId } });
     throw error;

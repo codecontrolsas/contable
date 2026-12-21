@@ -1,5 +1,8 @@
 # Modulo Empleados
 
+> **Modulo apagado (diciembre 2026).** Este modulo esta en `DISABLED_MODULES`: no aparece en el sistema y sus rutas devuelven 404. Ver [Modulos Apagados a Nivel Sistema](../architecture/auth-and-permissions.md#modulos-apagados-a-nivel-sistema).
+
+
 **Rutas:** `/dashboard/employees`, `/dashboard/employees/new`, `/dashboard/employees/[id]`, `/dashboard/employees/[id]/edit`
 **Archivos:** `src/modules/employees/`
 

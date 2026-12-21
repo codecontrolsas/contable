@@ -1,19 +1,23 @@
 ﻿'use server';
 
-import moment from 'moment';
 import { Prisma } from '@/generated/prisma/client';
 import { getActiveCompanyId } from '@/shared/lib/company';
+import { getCurrentUserId } from '@/shared/lib/current-user';
 import { logger } from '@/shared/lib/logger';
 import { checkPermission } from '@/shared/lib/permissions';
 import { prisma } from '@/shared/lib/prisma';
+import moment from 'moment';
 import { revalidatePath } from 'next/cache';
-import { getCurrentUserId } from '@/shared/lib/current-user';
+
+import { FIXED_ASSETS_PATH } from '../constants';
+import { getFixedAssetLabel } from '../lib/labels';
 
 import {
-  generateDepreciationSchedule,
   calculateEndDate,
+  generateDepreciationSchedule,
   recalculateScheduleFromPeriod,
 } from './lib/calculations';
+import { applyValueAdjustment } from './lib/value-adjustment';
 import {
   depreciationConfigSchema,
   valueAdjustmentSchema,
@@ -50,10 +54,10 @@ async function resolveFiscalPeriodTx(companyId: string, date: Date, tx: PrismaTr
 // ============================================
 
 /**
- * Obtiene la configuración de depreciación de un equipo con su schedule
+ * Obtiene la configuración de depreciación de un bien de uso con su schedule
  */
 export async function getVehicleDepreciation(vehicleId: string) {
-  await checkPermission('equipment', 'view', { redirect: true });
+  await checkPermission('accounting.fixed-assets', 'view', { redirect: true });
   const companyId = await getActiveCompanyId();
   if (!companyId) throw new Error('No hay empresa activa');
 
@@ -70,7 +74,7 @@ export async function getVehicleDepreciation(vehicleId: string) {
           },
         },
         vehicle: {
-          select: { id: true, internNumber: true, domain: true },
+          select: { id: true, internNumber: true, domain: true, description: true },
         },
       },
     });
@@ -105,10 +109,10 @@ export async function getVehicleDepreciation(vehicleId: string) {
 }
 
 /**
- * Obtiene los ajustes de valor de un equipo
+ * Obtiene los ajustes de valor de un bien de uso
  */
 export async function getVehicleValueAdjustments(vehicleId: string) {
-  await checkPermission('equipment', 'view', { redirect: true });
+  await checkPermission('accounting.fixed-assets', 'view', { redirect: true });
   const companyId = await getActiveCompanyId();
   if (!companyId) throw new Error('No hay empresa activa');
 
@@ -140,10 +144,10 @@ export async function getVehicleValueAdjustments(vehicleId: string) {
 // ============================================
 
 /**
- * Configura la depreciación para un equipo
+ * Configura la depreciación para un bien de uso
  */
 export async function createVehicleDepreciation(vehicleId: string, input: DepreciationConfigInput) {
-  await checkPermission('equipment', 'create', { redirect: true });
+  await checkPermission('accounting.fixed-assets', 'create', { redirect: true });
   const companyId = await getActiveCompanyId();
   if (!companyId) throw new Error('No hay empresa activa');
 
@@ -158,14 +162,14 @@ export async function createVehicleDepreciation(vehicleId: string, input: Deprec
   const data = parsed.data;
 
   try {
-    // Verificar que el equipo existe y pertenece a la empresa
+    // Verificar que el bien existe y pertenece a la empresa
     const vehicle = await prisma.vehicle.findUnique({
       where: { id: vehicleId },
       select: { id: true, companyId: true, internNumber: true },
     });
 
     if (!vehicle || vehicle.companyId !== companyId) {
-      throw new Error('Equipo no encontrado');
+      throw new Error('Bien de uso no encontrado');
     }
 
     // Verificar que no tenga depreciación configurada
@@ -174,7 +178,7 @@ export async function createVehicleDepreciation(vehicleId: string, input: Deprec
     });
 
     if (existing) {
-      throw new Error('El equipo ya tiene depreciación configurada');
+      throw new Error('El bien ya tiene depreciación configurada');
     }
 
     // Generar schedule
@@ -228,7 +232,7 @@ export async function createVehicleDepreciation(vehicleId: string, input: Deprec
       data: { vehicleId, depreciationId: result.id, method: data.method },
     });
 
-    revalidatePath(`/dashboard/equipment/${vehicleId}`);
+    revalidatePath(`${FIXED_ASSETS_PATH}/${vehicleId}`);
 
     return {
       ...result,
@@ -255,9 +259,9 @@ export async function createVehicleDepreciation(vehicleId: string, input: Deprec
  */
 export async function updateVehicleDepreciation(
   depreciationId: string,
-  input: DepreciationConfigInput,
+  input: DepreciationConfigInput
 ) {
-  await checkPermission('equipment', 'update', { redirect: true });
+  await checkPermission('accounting.fixed-assets', 'update', { redirect: true });
   const companyId = await getActiveCompanyId();
   if (!companyId) throw new Error('No hay empresa activa');
 
@@ -332,7 +336,7 @@ export async function updateVehicleDepreciation(
     });
 
     logger.info('Depreciación actualizada', { data: { depreciationId } });
-    revalidatePath(`/dashboard/equipment/${depreciation.vehicleId}`);
+    revalidatePath(`${FIXED_ASSETS_PATH}/${depreciation.vehicleId}`);
   } catch (error) {
     logger.error('Error updating vehicle depreciation', { data: { error, depreciationId } });
     throw error instanceof Error ? error : new Error('Error al actualizar la depreciación');
@@ -344,9 +348,9 @@ export async function updateVehicleDepreciation(
  */
 export async function toggleDepreciationStatus(
   depreciationId: string,
-  status: 'ACTIVE' | 'SUSPENDED',
+  status: 'ACTIVE' | 'SUSPENDED'
 ) {
-  await checkPermission('equipment', 'update', { redirect: true });
+  await checkPermission('accounting.fixed-assets', 'update', { redirect: true });
   const companyId = await getActiveCompanyId();
   if (!companyId) throw new Error('No hay empresa activa');
 
@@ -373,7 +377,7 @@ export async function toggleDepreciationStatus(
       data: { depreciationId, newStatus: status },
     });
 
-    revalidatePath(`/dashboard/equipment/${depreciation.vehicleId}`);
+    revalidatePath(`${FIXED_ASSETS_PATH}/${depreciation.vehicleId}`);
   } catch (error) {
     logger.error('Error toggling depreciation status', { data: { error, depreciationId } });
     throw error instanceof Error ? error : new Error('Error al cambiar el estado');
@@ -384,7 +388,7 @@ export async function toggleDepreciationStatus(
  * Elimina la depreciación (solo si no hay períodos contabilizados)
  */
 export async function deleteVehicleDepreciation(depreciationId: string) {
-  await checkPermission('equipment', 'delete', { redirect: true });
+  await checkPermission('accounting.fixed-assets', 'delete', { redirect: true });
   const companyId = await getActiveCompanyId();
   if (!companyId) throw new Error('No hay empresa activa');
 
@@ -409,7 +413,7 @@ export async function deleteVehicleDepreciation(depreciationId: string) {
     });
 
     logger.info('Depreciación eliminada', { data: { depreciationId } });
-    revalidatePath(`/dashboard/equipment/${depreciation.vehicleId}`);
+    revalidatePath(`${FIXED_ASSETS_PATH}/${depreciation.vehicleId}`);
   } catch (error) {
     logger.error('Error deleting vehicle depreciation', { data: { error, depreciationId } });
     throw error instanceof Error ? error : new Error('Error al eliminar la depreciación');
@@ -424,7 +428,7 @@ export async function deleteVehicleDepreciation(depreciationId: string) {
  * Contabiliza un período individual de depreciación
  */
 export async function postDepreciationEntry(scheduleEntryId: string) {
-  await checkPermission('equipment', 'update', { redirect: true });
+  await checkPermission('accounting.fixed-assets', 'update', { redirect: true });
   const companyId = await getActiveCompanyId();
   if (!companyId) throw new Error('No hay empresa activa');
 
@@ -438,7 +442,7 @@ export async function postDepreciationEntry(scheduleEntryId: string) {
         depreciation: {
           include: {
             vehicle: {
-              select: { id: true, internNumber: true, domain: true },
+              select: { id: true, internNumber: true, domain: true, description: true },
             },
           },
         },
@@ -488,7 +492,7 @@ export async function postDepreciationEntry(scheduleEntryId: string) {
 
     if (!settings?.depreciationExpenseAccountId || !settings?.accumulatedDepreciationAccountId) {
       throw new Error(
-        'Las cuentas contables de depreciación no están configuradas. Configure las cuentas en Contabilidad > Configuración.',
+        'Las cuentas contables de depreciación no están configuradas. Configure las cuentas en Contabilidad > Configuración.'
       );
     }
 
@@ -496,13 +500,13 @@ export async function postDepreciationEntry(scheduleEntryId: string) {
     if (settings.lockedUntilDate) {
       if (moment(entry.scheduledDate).isSameOrBefore(moment(settings.lockedUntilDate), 'day')) {
         throw new Error(
-          `No se puede contabilizar la depreciación. El período ${moment(entry.scheduledDate).format('MM/YYYY')} está bloqueado.`,
+          `No se puede contabilizar la depreciación. El período ${moment(entry.scheduledDate).format('MM/YYYY')} está bloqueado.`
         );
       }
     }
 
     const vehicle = entry.depreciation.vehicle;
-    const vehicleLabel = vehicle.internNumber || vehicle.domain || vehicle.id.slice(0, 8);
+    const vehicleLabel = getFixedAssetLabel(vehicle);
     const amount = Number(entry.amount);
 
     // Crear asiento en transacción
@@ -510,7 +514,9 @@ export async function postDepreciationEntry(scheduleEntryId: string) {
       const fiscal = await resolveFiscalPeriodTx(companyId, entry.scheduledDate, tx);
 
       // Incremento atómico: UPDATE ... RETURNING evita race conditions
-      const [{ last_entry_number: nextNumber }] = await tx.$queryRaw<[{ last_entry_number: number }]>`
+      const [{ last_entry_number: nextNumber }] = await tx.$queryRaw<
+        [{ last_entry_number: number }]
+      >`
         UPDATE accounting_settings
         SET last_entry_number = last_entry_number + 1, updated_at = NOW()
         WHERE company_id = ${companyId}::uuid
@@ -522,7 +528,7 @@ export async function postDepreciationEntry(scheduleEntryId: string) {
           companyId,
           number: nextNumber,
           date: entry.scheduledDate,
-          description: `Depreciación período ${entry.periodNumber}: Equipo ${vehicleLabel}`,
+          description: `Depreciación período ${entry.periodNumber}: Bien ${vehicleLabel}`,
           createdBy: 'system',
           fiscalYearId: fiscal.fiscalYearId,
           periodId: fiscal.periodId,
@@ -532,13 +538,13 @@ export async function postDepreciationEntry(scheduleEntryId: string) {
                 accountId: settings.depreciationExpenseAccountId!,
                 debit: new Prisma.Decimal(amount),
                 credit: new Prisma.Decimal(0),
-                description: `Gasto depreciación - Equipo ${vehicleLabel}`,
+                description: `Gasto depreciación - Bien ${vehicleLabel}`,
               },
               {
                 accountId: settings.accumulatedDepreciationAccountId!,
                 debit: new Prisma.Decimal(0),
                 credit: new Prisma.Decimal(amount),
-                description: `Depreciación acumulada - Equipo ${vehicleLabel}`,
+                description: `Depreciación acumulada - Bien ${vehicleLabel}`,
               },
             ],
           },
@@ -585,7 +591,7 @@ export async function postDepreciationEntry(scheduleEntryId: string) {
       data: { scheduleEntryId, journalEntryId: result.id },
     });
 
-    revalidatePath(`/dashboard/equipment/${vehicle.id}`);
+    revalidatePath(`${FIXED_ASSETS_PATH}/${vehicle.id}`);
 
     return { journalEntryId: result.id, journalEntryNumber: result.number };
   } catch (error) {
@@ -598,7 +604,7 @@ export async function postDepreciationEntry(scheduleEntryId: string) {
  * Contabiliza todos los períodos pendientes hasta una fecha dada
  */
 export async function postAllPendingDepreciations(upToDate: Date) {
-  await checkPermission('equipment', 'update', { redirect: true });
+  await checkPermission('accounting.fixed-assets', 'update', { redirect: true });
   const companyId = await getActiveCompanyId();
   if (!companyId) throw new Error('No hay empresa activa');
 
@@ -618,7 +624,7 @@ export async function postAllPendingDepreciations(upToDate: Date) {
 
     if (!settings?.depreciationExpenseAccountId || !settings?.accumulatedDepreciationAccountId) {
       throw new Error(
-        'Las cuentas contables de depreciación no están configuradas. Configure las cuentas en Contabilidad > Configuración.',
+        'Las cuentas contables de depreciación no están configuradas. Configure las cuentas en Contabilidad > Configuración.'
       );
     }
 
@@ -639,7 +645,7 @@ export async function postAllPendingDepreciations(upToDate: Date) {
         depreciation: {
           include: {
             vehicle: {
-              select: { id: true, internNumber: true, domain: true },
+              select: { id: true, internNumber: true, domain: true, description: true },
             },
           },
         },
@@ -672,20 +678,22 @@ export async function postAllPendingDepreciations(upToDate: Date) {
 
             if (!previousEntry?.isPosted) {
               errors.push(
-                `Equipo ${entry.depreciation.vehicle.internNumber || entry.depreciation.vehicle.domain}: período ${entry.periodNumber} omitido (anterior no contabilizado)`,
+                `Bien ${getFixedAssetLabel(entry.depreciation.vehicle)}: período ${entry.periodNumber} omitido (anterior no contabilizado)`
               );
               continue;
             }
           }
 
           const vehicle = entry.depreciation.vehicle;
-          const vehicleLabel = vehicle.internNumber || vehicle.domain || vehicle.id.slice(0, 8);
+          const vehicleLabel = getFixedAssetLabel(vehicle);
           const amount = Number(entry.amount);
 
           const fiscal = await resolveFiscalPeriodTx(companyId, entry.scheduledDate, tx);
 
           // Incremento atómico por cada asiento
-          const [{ last_entry_number: nextNumber }] = await tx.$queryRaw<[{ last_entry_number: number }]>`
+          const [{ last_entry_number: nextNumber }] = await tx.$queryRaw<
+            [{ last_entry_number: number }]
+          >`
             UPDATE accounting_settings
             SET last_entry_number = last_entry_number + 1, updated_at = NOW()
             WHERE company_id = ${companyId}::uuid
@@ -697,7 +705,7 @@ export async function postAllPendingDepreciations(upToDate: Date) {
               companyId,
               number: nextNumber,
               date: entry.scheduledDate,
-              description: `Depreciación período ${entry.periodNumber}: Equipo ${vehicleLabel}`,
+              description: `Depreciación período ${entry.periodNumber}: Bien ${vehicleLabel}`,
               createdBy: 'system',
               fiscalYearId: fiscal.fiscalYearId,
               periodId: fiscal.periodId,
@@ -707,13 +715,13 @@ export async function postAllPendingDepreciations(upToDate: Date) {
                     accountId: settings.depreciationExpenseAccountId!,
                     debit: new Prisma.Decimal(amount),
                     credit: new Prisma.Decimal(0),
-                    description: `Gasto depreciación - Equipo ${vehicleLabel}`,
+                    description: `Gasto depreciación - Bien ${vehicleLabel}`,
                   },
                   {
                     accountId: settings.accumulatedDepreciationAccountId!,
                     debit: new Prisma.Decimal(0),
                     credit: new Prisma.Decimal(amount),
-                    description: `Depreciación acumulada - Equipo ${vehicleLabel}`,
+                    description: `Depreciación acumulada - Bien ${vehicleLabel}`,
                   },
                 ],
               },
@@ -754,11 +762,10 @@ export async function postAllPendingDepreciations(upToDate: Date) {
 
           posted++;
         } catch (entryError) {
-          const vehicleLabel =
-            entry.depreciation.vehicle.internNumber ||
-            entry.depreciation.vehicle.domain ||
-            'desconocido';
-          errors.push(`Equipo ${vehicleLabel}: ${entryError instanceof Error ? entryError.message : 'Error desconocido'}`);
+          const vehicleLabel = getFixedAssetLabel(entry.depreciation.vehicle);
+          errors.push(
+            `Bien ${vehicleLabel}: ${entryError instanceof Error ? entryError.message : 'Error desconocido'}`
+          );
         }
       }
     });
@@ -767,7 +774,7 @@ export async function postAllPendingDepreciations(upToDate: Date) {
       data: { posted, errors: errors.length, upToDate },
     });
 
-    revalidatePath('/dashboard/equipment');
+    revalidatePath(FIXED_ASSETS_PATH);
 
     return { posted, errors };
   } catch (error) {
@@ -781,10 +788,10 @@ export async function postAllPendingDepreciations(upToDate: Date) {
 // ============================================
 
 /**
- * Crea un ajuste de valor para un equipo con depreciación
+ * Crea un ajuste de valor para un bien de uso con depreciación
  */
 export async function createValueAdjustment(vehicleId: string, input: ValueAdjustmentInput) {
-  await checkPermission('equipment', 'update', { redirect: true });
+  await checkPermission('accounting.fixed-assets', 'update', { redirect: true });
   const companyId = await getActiveCompanyId();
   if (!companyId) throw new Error('No hay empresa activa');
 
@@ -806,13 +813,13 @@ export async function createValueAdjustment(vehicleId: string, input: ValueAdjus
           orderBy: { periodNumber: 'asc' },
         },
         vehicle: {
-          select: { id: true, internNumber: true, domain: true },
+          select: { id: true, internNumber: true, domain: true, description: true },
         },
       },
     });
 
     if (!depreciation || depreciation.companyId !== companyId) {
-      throw new Error('Depreciación no encontrada para este equipo');
+      throw new Error('Depreciación no encontrada para este bien');
     }
 
     if (depreciation.status !== 'ACTIVE') {
@@ -821,6 +828,14 @@ export async function createValueAdjustment(vehicleId: string, input: ValueAdjus
 
     const previousValue = Number(depreciation.currentBookValue);
     const differenceAmount = data.newValue - previousValue;
+    const adjusted = applyValueAdjustment(
+      {
+        grossValue: Number(depreciation.grossValue),
+        totalDepreciated: Number(depreciation.totalDepreciated),
+        currentBookValue: previousValue,
+      },
+      data.newValue
+    );
 
     // Obtener cuentas contables (solo lectura, fuera de la transacción)
     const settings = await prisma.accountingSettings.findUnique({
@@ -833,7 +848,7 @@ export async function createValueAdjustment(vehicleId: string, input: ValueAdjus
     });
 
     const vehicle = depreciation.vehicle;
-    const vehicleLabel = vehicle.internNumber || vehicle.domain || vehicle.id.slice(0, 8);
+    const vehicleLabel = getFixedAssetLabel(vehicle);
 
     await prisma.$transaction(async (tx) => {
       // Crear ajuste de valor
@@ -848,7 +863,9 @@ export async function createValueAdjustment(vehicleId: string, input: ValueAdjus
         const fiscal = await resolveFiscalPeriodTx(companyId, data.date, tx);
 
         // Incremento atómico: UPDATE ... RETURNING evita race conditions
-        const [{ last_entry_number: nextNumber }] = await tx.$queryRaw<[{ last_entry_number: number }]>`
+        const [{ last_entry_number: nextNumber }] = await tx.$queryRaw<
+          [{ last_entry_number: number }]
+        >`
           UPDATE accounting_settings
           SET last_entry_number = last_entry_number + 1, updated_at = NOW()
           WHERE company_id = ${companyId}::uuid
@@ -864,13 +881,13 @@ export async function createValueAdjustment(vehicleId: string, input: ValueAdjus
                   accountId: settings.fixedAssetAccountId,
                   debit: new Prisma.Decimal(absAmount),
                   credit: new Prisma.Decimal(0),
-                  description: `Revaluación - Equipo ${vehicleLabel}`,
+                  description: `Revaluación - Bien ${vehicleLabel}`,
                 },
                 {
                   accountId: settings.assetDisposalGainLossAccountId,
                   debit: new Prisma.Decimal(0),
                   credit: new Prisma.Decimal(absAmount),
-                  description: `Resultado por revaluación - Equipo ${vehicleLabel}`,
+                  description: `Resultado por revaluación - Bien ${vehicleLabel}`,
                 },
               ]
             : [
@@ -878,13 +895,13 @@ export async function createValueAdjustment(vehicleId: string, input: ValueAdjus
                   accountId: settings.assetDisposalGainLossAccountId,
                   debit: new Prisma.Decimal(absAmount),
                   credit: new Prisma.Decimal(0),
-                  description: `Deterioro de valor - Equipo ${vehicleLabel}`,
+                  description: `Deterioro de valor - Bien ${vehicleLabel}`,
                 },
                 {
                   accountId: settings.accumulatedDepreciationAccountId,
                   debit: new Prisma.Decimal(0),
                   credit: new Prisma.Decimal(absAmount),
-                  description: `Ajuste dep. acumulada - Equipo ${vehicleLabel}`,
+                  description: `Ajuste dep. acumulada - Bien ${vehicleLabel}`,
                 },
               ];
 
@@ -893,7 +910,7 @@ export async function createValueAdjustment(vehicleId: string, input: ValueAdjus
             companyId,
             number: nextNumber,
             date: data.date,
-            description: `Ajuste de valor equipo ${vehicleLabel}: ${data.reason}`,
+            description: `Ajuste de valor bien ${vehicleLabel}: ${data.reason}`,
             createdBy: 'system',
             fiscalYearId: fiscal.fiscalYearId,
             periodId: fiscal.periodId,
@@ -918,26 +935,17 @@ export async function createValueAdjustment(vehicleId: string, input: ValueAdjus
         },
       });
 
-      // Actualizar valor libro actual
+      // El registro del bien se mueve igual que las cuentas del asiento
       await tx.vehicleDepreciation.update({
         where: { vehicleId },
-        data: {
-          currentBookValue: new Prisma.Decimal(data.newValue),
-        },
+        data: adjusted,
       });
 
       // Recalcular schedule de períodos no contabilizados
-      const lastPostedEntry = depreciation.scheduleEntries
-        .filter((e) => e.isPosted)
-        .pop();
-
       const unpostedEntries = depreciation.scheduleEntries.filter((e) => !e.isPosted);
 
       if (unpostedEntries.length > 0) {
         const startPeriodNumber = unpostedEntries[0].periodNumber;
-        const previousAccumulated = lastPostedEntry
-          ? Number(lastPostedEntry.accumulatedAmount)
-          : 0;
 
         const newSchedule = recalculateScheduleFromPeriod(
           {
@@ -951,7 +959,7 @@ export async function createValueAdjustment(vehicleId: string, input: ValueAdjus
             startPeriodNumber,
             startDate: unpostedEntries[0].scheduledDate,
           },
-          previousAccumulated,
+          adjusted.totalDepreciated
         );
 
         // Eliminar entries no contabilizados
@@ -980,7 +988,7 @@ export async function createValueAdjustment(vehicleId: string, input: ValueAdjus
       data: { vehicleId, previousValue, newValue: data.newValue, differenceAmount },
     });
 
-    revalidatePath(`/dashboard/equipment/${vehicleId}`);
+    revalidatePath(`${FIXED_ASSETS_PATH}/${vehicleId}`);
   } catch (error) {
     logger.error('Error creating value adjustment', { data: { error, vehicleId } });
     throw error instanceof Error ? error : new Error('Error al crear el ajuste de valor');
@@ -991,7 +999,7 @@ export async function createValueAdjustment(vehicleId: string, input: ValueAdjus
  * Obtiene el resumen de depreciaciones pendientes para contabilización masiva
  */
 export async function getPendingDepreciationsSummary(upToDate: Date) {
-  await checkPermission('equipment', 'view', { redirect: true });
+  await checkPermission('accounting.fixed-assets', 'view', { redirect: true });
   const companyId = await getActiveCompanyId();
   if (!companyId) throw new Error('No hay empresa activa');
 
@@ -1009,7 +1017,7 @@ export async function getPendingDepreciationsSummary(upToDate: Date) {
         depreciation: {
           include: {
             vehicle: {
-              select: { id: true, internNumber: true, domain: true },
+              select: { id: true, internNumber: true, domain: true, description: true },
             },
           },
         },
@@ -1027,10 +1035,7 @@ export async function getPendingDepreciationsSummary(upToDate: Date) {
         scheduledDate: e.scheduledDate,
         amount: Number(e.amount),
         vehicleId: e.depreciation.vehicleId,
-        vehicleLabel:
-          e.depreciation.vehicle.internNumber ||
-          e.depreciation.vehicle.domain ||
-          e.depreciation.vehicleId.slice(0, 8),
+        vehicleLabel: getFixedAssetLabel(e.depreciation.vehicle),
       })),
       totalEntries: pendingEntries.length,
       totalAmount: Math.round(totalAmount * 100) / 100,

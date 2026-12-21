@@ -28,8 +28,11 @@ import {
 import {
   getCheckCancellationBlocker,
   getGeneratedDocumentsBlocker,
-  resolveInvoiceStatusByPaidAmount,
 } from './shared/cancellation';
+import {
+  recalculateSalesInvoiceStatus,
+  resolveInvoiceStatusByPaidAmount,
+} from '@/modules/commercial/shared/sales-invoice-status';
 import { checkPermission } from '@/shared/lib/permissions';
 
 // Campos para calcular el saldo de una factura (cobros + NC) y su moneda de referencia
@@ -741,25 +744,7 @@ export async function cancelReceipt(receiptId: string) {
       // 6. Recalcular estado de las facturas cobradas
       const invoiceIds = [...new Set(receipt.items.map((item) => item.invoiceId))];
       for (const invoiceId of invoiceIds) {
-        const [invoice, receiptsPaid, cnApplied] = await Promise.all([
-          tx.salesInvoice.findUnique({ where: { id: invoiceId }, select: { total: true, status: true } }),
-          tx.receiptItem.aggregate({
-            where: { invoiceId, receipt: { status: 'CONFIRMED' } },
-            _sum: { amount: true },
-          }),
-          tx.salesCreditNoteApplication.aggregate({
-            where: { invoiceId },
-            _sum: { amount: true },
-          }),
-        ]);
-
-        if (!invoice || invoice.status === 'CANCELLED') continue;
-
-        const paid = Number(receiptsPaid._sum.amount || 0) + Number(cnApplied._sum.amount || 0);
-        await tx.salesInvoice.update({
-          where: { id: invoiceId },
-          data: { status: resolveInvoiceStatusByPaidAmount(Number(invoice.total), paid) },
-        });
+        await recalculateSalesInvoiceStatus(tx, invoiceId);
       }
     });
 

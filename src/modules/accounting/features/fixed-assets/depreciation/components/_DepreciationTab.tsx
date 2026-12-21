@@ -1,10 +1,6 @@
 'use client';
 
-import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { toast } from 'sonner';
-import { useRouter } from 'next/navigation';
-import moment from 'moment';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Calculator,
   CheckCircle2,
@@ -16,17 +12,11 @@ import {
   Trash2,
   TrendingDown,
 } from 'lucide-react';
+import moment from 'moment';
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { toast } from 'sonner';
 
-import { Button } from '@/shared/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/shared/components/ui/card';
-import { Badge } from '@/shared/components/ui/badge';
-import { Progress } from '@/shared/components/ui/progress';
 import { DataTable } from '@/shared/components/common/DataTable';
 import {
   AlertDialog,
@@ -38,17 +28,27 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/shared/components/ui/alert-dialog';
+import { Badge } from '@/shared/components/ui/badge';
+import { Button } from '@/shared/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/shared/components/ui/card';
+import { Progress } from '@/shared/components/ui/progress';
 
 import { usePermissions } from '@/shared/hooks/usePermissions';
+import { createColumnHelper } from '@tanstack/react-table';
 import {
+  deleteVehicleDepreciation,
   getVehicleDepreciation,
   postDepreciationEntry,
   toggleDepreciationStatus,
-  deleteVehicleDepreciation,
 } from '../actions.server';
 import { _DepreciationConfigDialog } from './_DepreciationConfigDialog';
 import { _ValueAdjustmentDialog } from './_ValueAdjustmentDialog';
-import { createColumnHelper } from '@tanstack/react-table';
 
 interface Props {
   vehicleId: string;
@@ -155,11 +155,11 @@ export function _DepreciationTab({ vehicleId, vehiclePrice }: Props) {
             <div className="text-center">
               <p className="font-medium">Depreciación no configurada</p>
               <p className="text-sm text-muted-foreground">
-                Configure la depreciación para este equipo para calcular y contabilizar la
-                pérdida de valor.
+                Configure la depreciación para este bien para calcular y contabilizar la pérdida de
+                valor.
               </p>
             </div>
-            {hasPermission('equipment', 'create') && (
+            {hasPermission('accounting.fixed-assets', 'create') && (
               <Button onClick={() => setShowConfigDialog(true)}>
                 <Plus className="mr-2 h-4 w-4" />
                 Configurar Depreciación
@@ -247,7 +247,7 @@ export function _DepreciationTab({ vehicleId, vehiclePrice }: Props) {
         if (entry.isPosted || !nextPendingEntry || entry.id !== nextPendingEntry.id) {
           return null;
         }
-        if (!hasPermission('equipment', 'update')) {
+        if (!hasPermission('accounting.fixed-assets', 'update')) {
           return null;
         }
 
@@ -259,9 +259,7 @@ export function _DepreciationTab({ vehicleId, vehiclePrice }: Props) {
               setPostingEntryId(entry.id);
               postMutation.mutate(entry.id);
             }}
-            disabled={
-              postMutation.isPending || depreciation.status !== 'ACTIVE'
-            }
+            disabled={postMutation.isPending || depreciation.status !== 'ACTIVE'}
           >
             {postingEntryId === entry.id ? (
               <Loader2 className="h-3 w-3 animate-spin" />
@@ -325,66 +323,60 @@ export function _DepreciationTab({ vehicleId, vehiclePrice }: Props) {
             </div>
             <Progress value={percentDepreciated} className="h-2" />
             <div className="flex justify-between text-xs text-muted-foreground">
-              <span>
-                Inicio: {moment(depreciation.startDate).format('DD/MM/YYYY')}
-              </span>
+              <span>Inicio: {moment(depreciation.startDate).format('DD/MM/YYYY')}</span>
               <span>
                 {postedCount}/{totalEntries} períodos contabilizados
               </span>
               <span>
-                Fin: {depreciation.endDate ? moment(depreciation.endDate).format('DD/MM/YYYY') : '-'}
+                Fin:{' '}
+                {depreciation.endDate ? moment(depreciation.endDate).format('DD/MM/YYYY') : '-'}
               </span>
             </div>
           </div>
 
           {/* Acciones */}
           <div className="flex flex-wrap gap-2 border-t pt-4">
-            {depreciation.status === 'ACTIVE' && hasPermission('equipment', 'update') && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  toggleMutation.mutate({ id: depreciation.id, status: 'SUSPENDED' })
-                }
-                disabled={toggleMutation.isPending}
-              >
-                <Pause className="mr-2 h-4 w-4" />
-                Suspender
-              </Button>
-            )}
-            {depreciation.status === 'SUSPENDED' && hasPermission('equipment', 'update') && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  toggleMutation.mutate({ id: depreciation.id, status: 'ACTIVE' })
-                }
-                disabled={toggleMutation.isPending}
-              >
-                <Play className="mr-2 h-4 w-4" />
-                Reactivar
-              </Button>
-            )}
-            {depreciation.status === 'ACTIVE' && hasPermission('equipment', 'update') && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setShowAdjustmentDialog(true)}
-              >
-                <TrendingDown className="mr-2 h-4 w-4" />
-                Ajustar Valor
-              </Button>
-            )}
-            {!hasPostedEntries && depreciation.status !== 'COMPLETED' && hasPermission('equipment', 'delete') && (
-              <Button
-                variant="destructive"
-                size="sm"
-                onClick={() => setShowDeleteConfirm(true)}
-              >
-                <Trash2 className="mr-2 h-4 w-4" />
-                Eliminar
-              </Button>
-            )}
+            {depreciation.status === 'ACTIVE' &&
+              hasPermission('accounting.fixed-assets', 'update') && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    toggleMutation.mutate({ id: depreciation.id, status: 'SUSPENDED' })
+                  }
+                  disabled={toggleMutation.isPending}
+                >
+                  <Pause className="mr-2 h-4 w-4" />
+                  Suspender
+                </Button>
+              )}
+            {depreciation.status === 'SUSPENDED' &&
+              hasPermission('accounting.fixed-assets', 'update') && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => toggleMutation.mutate({ id: depreciation.id, status: 'ACTIVE' })}
+                  disabled={toggleMutation.isPending}
+                >
+                  <Play className="mr-2 h-4 w-4" />
+                  Reactivar
+                </Button>
+              )}
+            {depreciation.status === 'ACTIVE' &&
+              hasPermission('accounting.fixed-assets', 'update') && (
+                <Button variant="outline" size="sm" onClick={() => setShowAdjustmentDialog(true)}>
+                  <TrendingDown className="mr-2 h-4 w-4" />
+                  Ajustar Valor
+                </Button>
+              )}
+            {!hasPostedEntries &&
+              depreciation.status !== 'COMPLETED' &&
+              hasPermission('accounting.fixed-assets', 'delete') && (
+                <Button variant="destructive" size="sm" onClick={() => setShowDeleteConfirm(true)}>
+                  <Trash2 className="mr-2 h-4 w-4" />
+                  Eliminar
+                </Button>
+              )}
           </div>
         </CardContent>
       </Card>
@@ -393,9 +385,7 @@ export function _DepreciationTab({ vehicleId, vehiclePrice }: Props) {
       <Card>
         <CardHeader>
           <CardTitle>Cronograma de Depreciación</CardTitle>
-          <CardDescription>
-            Detalle por período de la depreciación programada
-          </CardDescription>
+          <CardDescription>Detalle por período de la depreciación programada</CardDescription>
         </CardHeader>
         <CardContent>
           <DataTable columns={columns} data={depreciation.scheduleEntries} />
@@ -415,8 +405,8 @@ export function _DepreciationTab({ vehicleId, vehiclePrice }: Props) {
           <AlertDialogHeader>
             <AlertDialogTitle>Eliminar Depreciación</AlertDialogTitle>
             <AlertDialogDescription>
-              Se eliminará la configuración de depreciación y todo el cronograma. Esta acción no
-              se puede deshacer.
+              Se eliminará la configuración de depreciación y todo el cronograma. Esta acción no se
+              puede deshacer.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -425,11 +415,7 @@ export function _DepreciationTab({ vehicleId, vehiclePrice }: Props) {
               onClick={() => deleteMutation.mutate(depreciation.id)}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {deleteMutation.isPending ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                'Eliminar'
-              )}
+              {deleteMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Eliminar'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -3,6 +3,7 @@
 import { prisma } from '@/shared/lib/prisma';
 import moment from 'moment';
 import { logger } from '@/shared/lib/logger';
+import { BOOK_ENTRY_STATUSES, IN_BOOKS } from './book-entries';
 
 /**
  * Calcula el saldo de una cuenta hasta una fecha específica
@@ -17,7 +18,7 @@ export async function calculateAccountBalance(
       accountId,
       entry: {
         companyId,
-        status: 'POSTED', // Solo asientos registrados
+        status: { in: BOOK_ENTRY_STATUSES },
       },
     };
 
@@ -75,7 +76,7 @@ export async function calculateAllAccountBalances(
           JOIN journal_entries je ON je.id = jel.entry_id
           JOIN accounts a ON a.id = jel.account_id
           WHERE je.company_id = ${companyId}::uuid
-            AND je.status = 'POSTED'
+            AND ${IN_BOOKS}
             AND je.date <= ${upToDate}
             AND a.company_id = ${companyId}::uuid
             AND a.is_active = true
@@ -89,7 +90,7 @@ export async function calculateAllAccountBalances(
           JOIN journal_entries je ON je.id = jel.entry_id
           JOIN accounts a ON a.id = jel.account_id
           WHERE je.company_id = ${companyId}::uuid
-            AND je.status = 'POSTED'
+            AND ${IN_BOOKS}
             AND a.company_id = ${companyId}::uuid
             AND a.is_active = true
           GROUP BY jel.account_id
@@ -132,7 +133,7 @@ export async function calculateBalanceByType(
           WHERE a.company_id = ${companyId}::uuid
             AND a.is_active = true
             AND je.company_id = ${companyId}::uuid
-            AND je.status = 'POSTED'
+            AND ${IN_BOOKS}
             AND je.date <= ${upToDate}
           GROUP BY a.type
         `
@@ -145,7 +146,7 @@ export async function calculateBalanceByType(
           WHERE a.company_id = ${companyId}::uuid
             AND a.is_active = true
             AND je.company_id = ${companyId}::uuid
-            AND je.status = 'POSTED'
+            AND ${IN_BOOKS}
           GROUP BY a.type
         `;
 

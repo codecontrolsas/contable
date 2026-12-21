@@ -12,9 +12,10 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
-import { useState, useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { toast } from 'sonner';
 
+import { Alert, AlertDescription } from '@/shared/components/ui/alert';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -25,7 +26,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/shared/components/ui/alert-dialog';
-import { Alert, AlertDescription } from '@/shared/components/ui/alert';
 import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
 import {
@@ -36,15 +36,15 @@ import {
   CardTitle,
 } from '@/shared/components/ui/card';
 import { Switch } from '@/shared/components/ui/switch';
+import { usePermissions } from '@/shared/hooks/usePermissions';
 import {
-  ACTIVATABLE_MODULES,
   MODULE_DEPENDENCIES,
   MODULE_DESCRIPTIONS,
   MODULE_DISPLAY_LABELS,
+  getAvailableModules,
   getDependentModules,
   type ActivatableModule,
 } from '@/shared/lib/modules';
-import { usePermissions } from '@/shared/hooks/usePermissions';
 import { updateCompanyModules } from '../actions.server';
 
 const ICON_MAP: Record<ActivatableModule, LucideIcon> = {
@@ -72,12 +72,14 @@ export function _ModulesConfigForm({ initialActiveModules }: Props) {
   const { hasPermission } = usePermissions();
   const canUpdate = hasPermission('company.general.users', 'update');
 
-  // Empty = all active
-  const allModules = Object.values(ACTIVATABLE_MODULES);
+  // Empty = all active. Solo se listan los módulos disponibles (sin los apagados a nivel sistema)
+  const allModules = getAvailableModules();
   const isAllActive = initialActiveModules.length === 0;
 
   const [activeModules, setActiveModules] = useState<Set<ActivatableModule>>(
-    isAllActive ? new Set(allModules) : new Set(initialActiveModules as ActivatableModule[]),
+    isAllActive
+      ? new Set(allModules)
+      : new Set((initialActiveModules as ActivatableModule[]).filter((m) => allModules.includes(m)))
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [deactivateDialog, setDeactivateDialog] = useState<{
@@ -128,9 +130,7 @@ export function _ModulesConfigForm({ initialActiveModules }: Props) {
         setActiveModules(newModules);
       } else {
         // When disabling, check for dependents
-        const dependents = getDependentModules(module).filter((dep) =>
-          activeModules.has(dep),
-        );
+        const dependents = getDependentModules(module).filter((dep) => activeModules.has(dep));
 
         if (dependents.length > 0) {
           setDeactivateDialog({ module, dependents });
@@ -141,7 +141,7 @@ export function _ModulesConfigForm({ initialActiveModules }: Props) {
         }
       }
     },
-    [activeModules, canUpdate],
+    [activeModules, canUpdate]
   );
 
   const confirmDeactivate = useCallback(() => {
@@ -163,8 +163,7 @@ export function _ModulesConfigForm({ initialActiveModules }: Props) {
     setIsSubmitting(true);
     try {
       // If all are selected, save empty array (= all active, default)
-      const modulesToSave =
-        activeModules.size === allModules.length ? [] : [...activeModules];
+      const modulesToSave = activeModules.size === allModules.length ? [] : [...activeModules];
 
       const result = await updateCompanyModules(modulesToSave);
       if (result.success) {
@@ -206,13 +205,11 @@ export function _ModulesConfigForm({ initialActiveModules }: Props) {
 
       {/* Module cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {MODULE_ORDER.map((module) => {
+        {MODULE_ORDER.filter((module) => allModules.includes(module)).map((module) => {
           const Icon = ICON_MAP[module];
           const isActive = activeModules.has(module);
           const deps = MODULE_DEPENDENCIES[module];
-          const dependents = getDependentModules(module).filter((dep) =>
-            activeModules.has(dep),
-          );
+          const dependents = getDependentModules(module).filter((dep) => activeModules.has(dep));
 
           return (
             <Card
@@ -247,20 +244,16 @@ export function _ModulesConfigForm({ initialActiveModules }: Props) {
                 />
               </CardHeader>
               <CardContent>
-                <CardDescription className="text-sm">
-                  {MODULE_DESCRIPTIONS[module]}
-                </CardDescription>
+                <CardDescription className="text-sm">{MODULE_DESCRIPTIONS[module]}</CardDescription>
 
                 {deps && deps.length > 0 && (
                   <p className="mt-2 text-xs text-muted-foreground">
-                    Requiere:{' '}
-                    {deps.map((d) => MODULE_DISPLAY_LABELS[d]).join(', ')}
+                    Requiere: {deps.map((d) => MODULE_DISPLAY_LABELS[d]).join(', ')}
                   </p>
                 )}
                 {dependents.length > 0 && isActive && (
                   <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">
-                    Requerido por:{' '}
-                    {dependents.map((d) => MODULE_DISPLAY_LABELS[d]).join(', ')}
+                    Requerido por: {dependents.map((d) => MODULE_DISPLAY_LABELS[d]).join(', ')}
                   </p>
                 )}
               </CardContent>
@@ -305,15 +298,11 @@ export function _ModulesConfigForm({ initialActiveModules }: Props) {
             <AlertDialogDescription>
               Al desactivar{' '}
               <strong>
-                {deactivateDialog
-                  ? MODULE_DISPLAY_LABELS[deactivateDialog.module]
-                  : ''}
+                {deactivateDialog ? MODULE_DISPLAY_LABELS[deactivateDialog.module] : ''}
               </strong>
               , también se desactivará:
               <span className="mt-2 block font-medium text-foreground">
-                {deactivateDialog?.dependents
-                  .map((d) => MODULE_DISPLAY_LABELS[d])
-                  .join(', ')}
+                {deactivateDialog?.dependents.map((d) => MODULE_DISPLAY_LABELS[d]).join(', ')}
               </span>
               <span className="mt-2 block">
                 Estos módulos dependen del módulo que estás desactivando.
@@ -322,9 +311,7 @@ export function _ModulesConfigForm({ initialActiveModules }: Props) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction onClick={confirmDeactivate}>
-              Desactivar
-            </AlertDialogAction>
+            <AlertDialogAction onClick={confirmDeactivate}>Desactivar</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

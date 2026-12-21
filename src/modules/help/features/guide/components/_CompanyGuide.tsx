@@ -4,6 +4,7 @@ import {
   Building2,
   ClipboardList,
   FileText,
+  FolderOpen,
   Info,
   KeyRound,
   ScrollText,
@@ -26,9 +27,7 @@ export function _CompanyGuide() {
     <div className="space-y-6">
       <div>
         <h2 className="text-2xl font-semibold">Empresa</h2>
-        <p className="text-muted-foreground">
-          Usuarios, roles, permisos y catálogos del sistema
-        </p>
+        <p className="text-muted-foreground">Usuarios, roles, permisos y catálogos del sistema</p>
       </div>
 
       {/* Usuarios */}
@@ -38,9 +37,7 @@ export function _CompanyGuide() {
             <UserPlus className="h-5 w-5" />
             Gestión de Usuarios
           </CardTitle>
-          <CardDescription>
-            Invita y administra los miembros de tu empresa
-          </CardDescription>
+          <CardDescription>Invita y administra los miembros de tu empresa</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <p>
@@ -56,14 +53,11 @@ export function _CompanyGuide() {
             <li>Ingresa el email del colaborador</li>
             <li>Asígnale un rol</li>
             <li>Se envía un email de invitación automáticamente</li>
-            <li>
-              El usuario acepta la invitación y accede al sistema con los
-              permisos de su rol
-            </li>
+            <li>El usuario acepta la invitación y accede al sistema con los permisos de su rol</li>
           </ol>
           <p className="text-sm text-muted-foreground mt-2">
-            Puedes <strong>cambiar el rol</strong> de un usuario o{' '}
-            <strong>desactivarlo</strong> en cualquier momento.
+            Puedes <strong>cambiar el rol</strong> de un usuario o <strong>desactivarlo</strong> en
+            cualquier momento.
           </p>
         </CardContent>
       </Card>
@@ -75,9 +69,7 @@ export function _CompanyGuide() {
             <Shield className="h-5 w-5" />
             Roles y Permisos
           </CardTitle>
-          <CardDescription>
-            Define qué puede hacer cada tipo de usuario
-          </CardDescription>
+          <CardDescription>Define qué puede hacer cada tipo de usuario</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <p>
@@ -114,9 +106,8 @@ export function _CompanyGuide() {
             <strong>Permisos individuales:</strong>
           </p>
           <p className="text-muted-foreground">
-            Además del rol base, puedes otorgar o quitar permisos específicos a
-            cada usuario. Los permisos individuales tienen prioridad sobre los
-            del rol.
+            Además del rol base, puedes otorgar o quitar permisos específicos a cada usuario. Los
+            permisos individuales tienen prioridad sobre los del rol.
           </p>
 
           <p className="mt-3">
@@ -129,9 +120,7 @@ export function _CompanyGuide() {
             <li>
               <strong>Administrador</strong>: acceso completo configurable
             </li>
-            <li>
-              Roles personalizados con permisos granulares
-            </li>
+            <li>Roles personalizados con permisos granulares</li>
           </ul>
         </CardContent>
       </Card>
@@ -145,35 +134,22 @@ export function _CompanyGuide() {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          <p>
-            Los permisos se organizan por grupos de módulos:
-          </p>
+          <p>Los permisos se organizan por grupos de módulos:</p>
           <ul className="list-disc pl-6 space-y-2 text-muted-foreground">
             <li>
-              <strong>Recursos Humanos</strong>: Empleados
+              <strong>Comercial</strong>: Clientes, Proveedores, Productos, Categorías, Puntos de
+              venta, Facturas de venta, Facturas de compra, Gastos, Reportes
             </li>
             <li>
-              <strong>Equipamiento</strong>: Equipos/Vehículos
-            </li>
-            <li>
-              <strong>Documentos</strong>: Documentación general, de empleados,
-              de equipos, tipos de documento
-            </li>
-            <li>
-              <strong>Comercial</strong>: Clientes, Proveedores, Productos,
-              Categorías, Puntos de venta, Facturas de venta, Facturas de
-              compra, Gastos, Reportes
-            </li>
-            <li>
-              <strong>Tesorería</strong>: Cuentas bancarias, Movimientos, Recibos,
-              Órdenes de pago, Cajas
+              <strong>Tesorería</strong>: Cuentas bancarias, Movimientos, Recibos, Órdenes de pago,
+              Cajas
             </li>
             <li>
               <strong>Almacenes</strong>: Almacenes, Stock, Movimientos de stock
             </li>
             <li>
-              <strong>Contabilidad</strong>: Plan de cuentas, Asientos, Reportes,
-              Configuración, Cierre de ejercicio, Asientos recurrentes
+              <strong>Contabilidad</strong>: Plan de cuentas, Asientos, Reportes, Configuración,
+              Cierre de ejercicio, Asientos recurrentes
             </li>
             <li>
               <strong>Empresa</strong>: Configuración, Usuarios, Roles, Catálogos
@@ -192,22 +168,20 @@ export function _CompanyGuide() {
         </CardHeader>
         <CardContent className="space-y-3">
           <p>
-            El sistema registra un log completo de todas las acciones
-            administrativas realizadas por los usuarios:
+            El sistema registra un log completo de todas las acciones administrativas realizadas por
+            los usuarios:
           </p>
           <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
             <li>
-              <strong>Acciones de roles</strong>: creación, modificación y
-              eliminación de roles
+              <strong>Acciones de roles</strong>: creación, modificación y eliminación de roles
             </li>
             <li>
-              <strong>Acciones de permisos</strong>: permisos otorgados o
-              revocados (tanto de rol como individuales)
+              <strong>Acciones de permisos</strong>: permisos otorgados o revocados (tanto de rol
+              como individuales)
             </li>
             <li>
-              <strong>Acciones de miembros</strong>: invitaciones enviadas,
-              aceptadas, canceladas o expiradas; cambios de rol;
-              activación/desactivación de usuarios
+              <strong>Acciones de miembros</strong>: invitaciones enviadas, aceptadas, canceladas o
+              expiradas; cambios de rol; activación/desactivación de usuarios
             </li>
           </ul>
 
@@ -221,9 +195,8 @@ export function _CompanyGuide() {
             <li>Valores anterior y nuevo (cuando aplica)</li>
           </ul>
           <p className="text-sm text-muted-foreground">
-            La auditoría se encuentra en{' '}
-            <strong>Empresa → Auditoría</strong> y permite filtrar por tipo
-            de acción.
+            La auditoría se encuentra en <strong>Empresa → Auditoría</strong> y permite filtrar por
+            tipo de acción.
           </p>
         </CardContent>
       </Card>
@@ -235,46 +208,28 @@ export function _CompanyGuide() {
             <ClipboardList className="h-5 w-5" />
             Catálogos
           </CardTitle>
-          <CardDescription>
-            Datos maestros que se usan en todo el sistema
-          </CardDescription>
+          <CardDescription>Datos maestros que se usan en todo el sistema</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <p>
-            Los catálogos son listas de opciones que se reutilizan en distintos
-            módulos. Se gestionan desde{' '}
-            <strong>Empresa → Catálogos</strong>:
+            Los catálogos son listas de opciones que se reutilizan en distintos módulos. Se
+            gestionan desde <strong>Empresa → Catálogos</strong>:
           </p>
 
-          <div className="grid gap-2 sm:grid-cols-2">
-            <div className="space-y-1">
-              <p className="font-medium text-sm">Para Empleados:</p>
-              <ul className="list-disc pl-6 space-y-1 text-sm text-muted-foreground">
-                <li>Puestos de trabajo</li>
-                <li>Categorías laborales</li>
-                <li>Tipos de contrato</li>
-                <li>Sindicatos</li>
-                <li>Convenios colectivos</li>
-                <li>Centros de costo</li>
-                <li>Sectores</li>
-                <li>Tipos operativos</li>
-              </ul>
-            </div>
-            <div className="space-y-1">
-              <p className="font-medium text-sm">Para Equipamiento:</p>
-              <ul className="list-disc pl-6 space-y-1 text-sm text-muted-foreground">
-                <li>Marcas de vehículos</li>
-                <li>Tipos de vehículos</li>
-                <li>Propietarios de equipos</li>
-                <li>Contratistas</li>
-              </ul>
-            </div>
-          </div>
+          <ul className="list-disc pl-6 space-y-1 text-sm text-muted-foreground">
+            <li>
+              <strong>Centros de costo</strong>: para imputar facturas de compra y asientos
+              contables
+            </li>
+            <li>
+              <strong>Categorías de productos</strong> y <strong>descuentos predefinidos</strong>:
+              para el módulo Comercial
+            </li>
+          </ul>
 
           <p className="text-sm text-muted-foreground mt-2">
-            Cada catálogo tiene la misma operación: crear, editar, activar y
-            desactivar opciones. Se recomienda cargar los catálogos antes de
-            empezar a usar los módulos que los necesitan.
+            Cada catálogo tiene la misma operación: crear, editar, activar y desactivar opciones. Se
+            recomienda cargar los catálogos antes de empezar a usar los módulos que los necesitan.
           </p>
         </CardContent>
       </Card>
@@ -286,15 +241,13 @@ export function _CompanyGuide() {
             <Building2 className="h-5 w-5" />
             Gestión de Empresas
           </CardTitle>
-          <CardDescription>
-            Administra múltiples empresas desde una misma cuenta
-          </CardDescription>
+          <CardDescription>Administra múltiples empresas desde una misma cuenta</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <p>
-            El sistema soporta múltiples empresas. Puedes crear varias empresas
-            y alternar entre ellas. Todos los datos (empleados, facturas,
-            contabilidad, etc.) son independientes por empresa.
+            El sistema soporta múltiples empresas. Puedes crear varias empresas y alternar entre
+            ellas. Todos los datos (clientes, facturas, contabilidad, etc.) son independientes por
+            empresa.
           </p>
 
           <p>
@@ -302,8 +255,7 @@ export function _CompanyGuide() {
           </p>
           <ol className="list-decimal pl-6 space-y-2 text-muted-foreground">
             <li>
-              Desde el menú superior, haz clic en el{' '}
-              <strong>selector de empresa</strong>
+              Desde el menú superior, haz clic en el <strong>selector de empresa</strong>
             </li>
             <li>
               Haz clic en <strong>Crear nueva empresa</strong>
@@ -329,22 +281,63 @@ export function _CompanyGuide() {
             <strong>Cambiar de empresa:</strong>
           </p>
           <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
+            <li>Desde el menú superior, selecciona la empresa deseada en el selector</li>
             <li>
-              Desde el menú superior, selecciona la empresa deseada en el
-              selector
+              Todos los datos del sistema se actualizan para mostrar la información de la empresa
+              seleccionada
             </li>
             <li>
-              Todos los datos del sistema se actualizan para mostrar la
-              información de la empresa seleccionada
-            </li>
-            <li>
-              Cada empresa tiene su propia configuración, usuarios, roles y
-              datos independientes
+              Cada empresa tiene su propia configuración, usuarios, roles y datos independientes
             </li>
           </ul>
           <p className="text-sm text-muted-foreground">
-            Cada empresa tiene sus propios datos completamente aislados. Los
-            usuarios y roles se gestionan por empresa.
+            Cada empresa tiene sus propios datos completamente aislados. Los usuarios y roles se
+            gestionan por empresa.
+          </p>
+        </CardContent>
+      </Card>
+
+      {/* Documentos de Empresa */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <FolderOpen className="h-5 w-5" />
+            Documentos de Empresa
+          </CardTitle>
+          <CardDescription>Documentación corporativa con control de vencimientos</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p>
+            Desde <strong>Empresa → Documentos</strong> guardás la documentación de la empresa
+            (constancias, habilitaciones, seguros, estatutos) y controlás cuáles están vencidos o
+            faltan.
+          </p>
+          <p>
+            <strong>1. Definí los tipos de documento</strong> en la pestaña{' '}
+            <strong>Tipos de documento</strong>:
+          </p>
+          <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
+            <li>
+              Hacé clic en <strong>Nuevo Tipo</strong> y poné un nombre
+            </li>
+            <li>
+              Marcá si es <strong>obligatorio</strong>, si <strong>vence</strong> (pide fecha de
+              vencimiento) o si es <strong>mensual</strong> (pide período)
+            </li>
+          </ul>
+          <p>
+            <strong>2. Subí los documentos</strong> en la pestaña <strong>Documentos</strong>:
+          </p>
+          <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
+            <li>
+              Hacé clic en <strong>Subir Documento</strong>, elegí el tipo y adjuntá el archivo
+            </li>
+            <li>Completá el vencimiento o el período si el tipo lo pide</li>
+          </ul>
+          <p className="text-sm text-muted-foreground">
+            Las tarjetas de arriba muestran cuántos documentos hay, cuántos obligatorios están
+            completos y cuántos están vencidos. En la tabla podés ver, descargar o eliminar cada
+            documento.
           </p>
         </CardContent>
       </Card>
@@ -362,10 +355,9 @@ export function _CompanyGuide() {
         </CardHeader>
         <CardContent className="space-y-3">
           <p>
-            Podés configurar cómo se ven los PDF de cada tipo de documento que
-            emite el sistema: Órdenes de Pago, Recibos, Facturas de Venta y
-            Compra, Órdenes de Compra, Remitos de Entrega y Recepción,
-            Presupuestos y Transferencias entre Almacenes.
+            Podés configurar cómo se ven los PDF de cada tipo de documento que emite el sistema:
+            Órdenes de Pago, Recibos, Facturas de Venta y Compra, Órdenes de Compra, Remitos de
+            Entrega y Recepción, Presupuestos y Transferencias entre Almacenes.
           </p>
           <p>
             <strong>Configurar una plantilla:</strong>
@@ -374,23 +366,20 @@ export function _CompanyGuide() {
             <li>
               Ve a <strong>Empresa → Plantillas de PDF</strong>
             </li>
-            <li>
-              Elegí el tipo de documento que querés personalizar
-            </li>
+            <li>Elegí el tipo de documento que querés personalizar</li>
             <li>
               Seleccioná uno de los tres temas visuales:
               <ul className="list-disc pl-6 mt-1 space-y-1">
                 <li>
-                  <strong>Clásico</strong>: negro y grises, líneas marcadas.
-                  Aspecto tradicional de comprobante.
+                  <strong>Clásico</strong>: negro y grises, líneas marcadas. Aspecto tradicional de
+                  comprobante.
                 </li>
                 <li>
-                  <strong>Moderno</strong>: color de acento y fondo en el
-                  encabezado. Aspecto corporativo.
+                  <strong>Moderno</strong>: color de acento y fondo en el encabezado. Aspecto
+                  corporativo.
                 </li>
                 <li>
-                  <strong>Minimalista</strong>: espacios amplios y líneas
-                  suaves. Aspecto limpio.
+                  <strong>Minimalista</strong>: espacios amplios y líneas suaves. Aspecto limpio.
                 </li>
               </ul>
             </li>
@@ -401,22 +390,21 @@ export function _CompanyGuide() {
                 <li>Texto de encabezado y de pie de página</li>
                 <li>Notas por defecto</li>
                 <li>
-                  Mostrar u ocultar secciones: CAE, notas, retenciones, datos
-                  del emisor y del receptor
+                  Mostrar u ocultar secciones: CAE, notas, retenciones, datos del emisor y del
+                  receptor
                 </li>
               </ul>
             </li>
             <li>
-              Hacé clic en <strong>Guardar</strong>. El próximo PDF que emitas
-              usará la nueva configuración
+              Hacé clic en <strong>Guardar</strong>. El próximo PDF que emitas usará la nueva
+              configuración
             </li>
           </ol>
           <p className="text-sm text-muted-foreground">
-            Si no configurás ninguna plantilla, se usa el tema{' '}
-            <strong>Clásico</strong> por defecto. Podés <strong>restablecer</strong>{' '}
-            una plantilla a los valores por defecto en cualquier momento. El logo
-            de la empresa se incluye automáticamente si lo cargaste en los datos
-            de la empresa.
+            Si no configurás ninguna plantilla, se usa el tema <strong>Clásico</strong> por defecto.
+            Podés <strong>restablecer</strong> una plantilla a los valores por defecto en cualquier
+            momento. El logo de la empresa se incluye automáticamente si lo cargaste en los datos de
+            la empresa.
           </p>
         </CardContent>
       </Card>
@@ -429,24 +417,16 @@ export function _CompanyGuide() {
           <strong>Relación con otros módulos:</strong>
           <ul className="list-disc pl-6 mt-1 space-y-1">
             <li>
-              <strong>Todos los módulos</strong>: los permisos definidos aquí
-              controlan qué puede ver y hacer cada usuario en todo el sistema
+              <strong>Todos los módulos</strong>: los permisos definidos aquí controlan qué puede
+              ver y hacer cada usuario en todo el sistema
             </li>
             <li>
-              <strong>Empleados</strong>: usa catálogos de puestos, categorías,
-              contratos, sindicatos, centros de costo y sectores
+              <strong>Contabilidad y Compras</strong>: usan los centros de costo para imputar gastos
+              y asientos
             </li>
             <li>
-              <strong>Equipamiento</strong>: usa catálogos de marcas, tipos de
-              vehículo, propietarios y contratistas
-            </li>
-            <li>
-              <strong>Documentos</strong>: las condiciones de aplicación de
-              documentos usan los catálogos
-            </li>
-            <li>
-              <strong>Multi-empresa</strong>: al cambiar de empresa, todos los
-              módulos muestran los datos correspondientes a la empresa activa
+              <strong>Multi-empresa</strong>: al cambiar de empresa, todos los módulos muestran los
+              datos correspondientes a la empresa activa
             </li>
           </ul>
         </AlertDescription>

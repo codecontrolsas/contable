@@ -1,17 +1,22 @@
 ﻿'use server';
 
-import { getCurrentUserId } from '@/shared/lib/current-user';
-import { prisma } from '@/shared/lib/prisma';
 import { Prisma } from '@/generated/prisma/client';
+import {
+  AccountNature,
+  AccountType,
+  BudgetStatus,
+  JournalEntryStatus,
+  VoucherType,
+} from '@/generated/prisma/enums';
+import { isCreditNote } from '@/modules/commercial/shared/voucher-utils';
+import { getCurrentUserId } from '@/shared/lib/current-user';
 import { logger } from '@/shared/lib/logger';
 import { checkPermission } from '@/shared/lib/permissions';
-import { AccountNature, AccountType, BudgetStatus, JournalEntryStatus, VoucherType } from '@/generated/prisma/enums';
+import { prisma } from '@/shared/lib/prisma';
 import moment from 'moment';
-import {
-  calculateAllAccountBalances,
-  verifyAccountingEquation,
-} from '../../shared/utils/balances';
-import { isCreditNote } from '@/modules/commercial/shared/voucher-utils';
+import { calculateAllAccountBalances, verifyAccountingEquation } from '../../shared/utils/balances';
+import { getFixedAssetLabel } from '../fixed-assets/lib/labels';
+import { BOOK_ENTRY_STATUSES, IN_BOOKS } from '@/modules/accounting/shared/utils/book-entries';
 
 interface AccountBalance {
   accountId: string;
@@ -189,16 +194,13 @@ export async function getJournalBook(companyId: string, fromDate: Date, toDate: 
     const entries = await prisma.journalEntry.findMany({
       where: {
         companyId,
-        status: JournalEntryStatus.POSTED,
+        status: { in: BOOK_ENTRY_STATUSES },
         date: {
           gte: from,
           lte: to,
         },
       },
-      orderBy: [
-        { date: 'asc' },
-        { number: 'asc' },
-      ],
+      orderBy: [{ date: 'asc' }, { number: 'asc' }],
       include: {
         lines: {
           include: {
@@ -251,7 +253,7 @@ export async function getGeneralLedger(companyId: string, fromDate: Date, toDate
       FROM journal_entry_lines jel
       JOIN journal_entries je ON je.id = jel.entry_id
       WHERE je.company_id = ${companyId}::uuid
-        AND je.status = 'POSTED'
+        AND ${IN_BOOKS}
         AND je.date <= ${beforePeriod}
       GROUP BY jel.account_id
     `;
@@ -265,7 +267,7 @@ export async function getGeneralLedger(companyId: string, fromDate: Date, toDate
     const entries = await prisma.journalEntry.findMany({
       where: {
         companyId,
-        status: JournalEntryStatus.POSTED,
+        status: { in: BOOK_ENTRY_STATUSES },
         date: { gte: from, lte: to },
       },
       orderBy: [{ date: 'asc' }, { number: 'asc' }],
@@ -525,7 +527,7 @@ export async function getIncomeStatement(companyId: string, fromDate: Date, toDa
     const entries = await prisma.journalEntry.findMany({
       where: {
         companyId,
-        status: JournalEntryStatus.POSTED,
+        status: { in: BOOK_ENTRY_STATUSES },
         date: {
           gte: from,
           lte: to,
@@ -541,8 +543,9 @@ export async function getIncomeStatement(companyId: string, fromDate: Date, toDa
     const expenses: IncomeStatementAccount[] = [];
 
     for (const account of accounts) {
-      const movements = entries.flatMap(entry => entry.lines)
-        .filter(line => line.accountId === account.id);
+      const movements = entries
+        .flatMap((entry) => entry.lines)
+        .filter((line) => line.accountId === account.id);
 
       if (movements.length === 0) continue;
 
@@ -551,9 +554,8 @@ export async function getIncomeStatement(companyId: string, fromDate: Date, toDa
 
       // Para ingresos (REVENUE): crédito aumenta, débito disminuye
       // Para gastos (EXPENSE): débito aumenta, crédito disminuye
-      const amount = account.type === AccountType.REVENUE
-        ? creditTotal - debitTotal
-        : debitTotal - creditTotal;
+      const amount =
+        account.type === AccountType.REVENUE ? creditTotal - debitTotal : debitTotal - creditTotal;
 
       if (amount === 0) continue;
 
@@ -595,7 +597,7 @@ export async function getIncomeStatement(companyId: string, fromDate: Date, toDa
         totalRevenue,
         totalExpenses,
         netIncome,
-      }
+      },
     });
 
     return result;
@@ -613,11 +615,7 @@ export async function getIncomeStatement(companyId: string, fromDate: Date, toDa
  * Obtiene asientos sin respaldo documental
  * (no vinculados a ningún documento comercial ni reversiones)
  */
-export async function getEntriesWithoutDocuments(
-  companyId: string,
-  fromDate: Date,
-  toDate: Date
-) {
+export async function getEntriesWithoutDocuments(companyId: string, fromDate: Date, toDate: Date) {
   const userId = await getCurrentUserId();
   if (!userId) throw new Error('No autenticado');
   await checkPermission('accounting.reports', 'view', { redirect: true });
@@ -656,7 +654,7 @@ export async function getEntriesWithoutDocuments(
       },
     });
 
-    return entries.map(entry => ({
+    return entries.map((entry) => ({
       ...entry,
       totalDebit: entry.lines.reduce((sum, l) => sum + Number(l.debit), 0),
       totalCredit: entry.lines.reduce((sum, l) => sum + Number(l.credit), 0),
@@ -670,11 +668,7 @@ export async function getEntriesWithoutDocuments(
 /**
  * Obtiene el registro de reversiones (asientos anulados)
  */
-export async function getReversalLog(
-  companyId: string,
-  fromDate: Date,
-  toDate: Date
-) {
+export async function getReversalLog(companyId: string, fromDate: Date, toDate: Date) {
   const userId = await getCurrentUserId();
   if (!userId) throw new Error('No autenticado');
   await checkPermission('accounting.reports', 'view', { redirect: true });
@@ -715,12 +709,14 @@ export async function getReversalLog(
       },
     });
 
-    return entries.map(entry => ({
+    return entries.map((entry) => ({
       ...entry,
       totalAmount: entry.lines.reduce((sum, l) => sum + Number(l.debit), 0),
     }));
   } catch (error) {
-    logger.error('Error al obtener registro de reversiones', { data: { error, companyId, userId } });
+    logger.error('Error al obtener registro de reversiones', {
+      data: { error, companyId, userId },
+    });
     throw error;
   }
 }
@@ -743,7 +739,9 @@ export async function getDocumentEntryTraceability(
   const to = endOfDay(toDate);
 
   try {
-    logger.info('Obteniendo trazabilidad documento-asiento', { data: { companyId, from, to, documentType } });
+    logger.info('Obteniendo trazabilidad documento-asiento', {
+      data: { companyId, from, to, documentType },
+    });
 
     type TraceabilityItem = {
       documentType: string;
@@ -932,6 +930,7 @@ export async function getFixedAssetsRegister(companyId: string) {
       select: {
         id: true,
         internNumber: true,
+        description: true,
         domain: true,
         year: true,
         isActive: true,
@@ -960,11 +959,13 @@ export async function getFixedAssetsRegister(companyId: string) {
       const grossValue = Number(dep.grossValue);
       const totalDepreciated = Number(dep.totalDepreciated);
       const currentBookValue = Number(dep.currentBookValue);
-      const percentDepreciated = grossValue > 0 ? Math.round((totalDepreciated / grossValue) * 100) : 0;
+      const percentDepreciated =
+        grossValue > 0 ? Math.round((totalDepreciated / grossValue) * 100) : 0;
 
       return {
         vehicleId: v.id,
         internNumber: v.internNumber,
+        description: v.description,
         domain: v.domain,
         year: v.year,
         typeName: v.type?.name ?? null,
@@ -992,7 +993,9 @@ export async function getFixedAssetsRegister(companyId: string) {
 
     return { items, totals, count: items.length };
   } catch (error) {
-    logger.error('Error al obtener registro de bienes de uso', { data: { error, companyId, userId } });
+    logger.error('Error al obtener registro de bienes de uso', {
+      data: { error, companyId, userId },
+    });
     throw error;
   }
 }
@@ -1035,6 +1038,7 @@ export async function getPeriodDepreciations(companyId: string, fromDate: Date, 
               select: {
                 id: true,
                 internNumber: true,
+                description: true,
                 domain: true,
                 type: { select: { name: true } },
               },
@@ -1047,7 +1051,7 @@ export async function getPeriodDepreciations(companyId: string, fromDate: Date, 
 
     const items = entries.map((e) => ({
       vehicleId: e.depreciation.vehicle.id,
-      vehicleLabel: e.depreciation.vehicle.internNumber || e.depreciation.vehicle.domain || '-',
+      vehicleLabel: getFixedAssetLabel(e.depreciation.vehicle),
       typeName: e.depreciation.vehicle.type?.name ?? null,
       periodNumber: e.periodNumber,
       scheduledDate: e.scheduledDate,
@@ -1061,9 +1065,16 @@ export async function getPeriodDepreciations(companyId: string, fromDate: Date, 
     const totalAmount = items.reduce((sum, i) => sum + i.amount, 0);
     const vehicleCount = new Set(items.map((i) => i.vehicleId)).size;
 
-    return { items, totalAmount: Math.round(totalAmount * 100) / 100, vehicleCount, count: items.length };
+    return {
+      items,
+      totalAmount: Math.round(totalAmount * 100) / 100,
+      vehicleCount,
+      count: items.length,
+    };
   } catch (error) {
-    logger.error('Error al obtener depreciaciones del período', { data: { error, companyId, userId } });
+    logger.error('Error al obtener depreciaciones del período', {
+      data: { error, companyId, userId },
+    });
     throw error;
   }
 }
@@ -1198,7 +1209,7 @@ export async function getBudgetVarianceReport(
       JOIN journal_entries je ON jel.entry_id = je.id
       WHERE jel.account_id = ANY(${accountIds}::uuid[])
         AND je.company_id = ${companyId}::uuid
-        AND je.status = 'POSTED'
+        AND ${IN_BOOKS}
         AND je.date >= ${fiscalYearStartDate}
         AND je.date <= ${fiscalYearEndDate}
       GROUP BY jel.account_id
@@ -1234,11 +1245,7 @@ export async function getBudgetVarianceReport(
 
       const variance = budgeted - executed;
       const variancePercent =
-        budgeted === 0
-          ? executed === 0
-            ? 0
-            : -100
-          : ((budgeted - executed) / budgeted) * 100;
+        budgeted === 0 ? (executed === 0 ? 0 : -100) : ((budgeted - executed) / budgeted) * 100;
 
       const accountData: BudgetVarianceAccount = {
         code: budget.account.code,
@@ -1489,13 +1496,21 @@ export async function getMonthlyVATReport(
     };
 
     // Agrupar IVA por alícuota (con signo para NC)
-    const rateMap = new Map<number, { salesBase: number; salesVAT: number; purchasesBase: number; purchasesVAT: number }>();
+    const rateMap = new Map<
+      number,
+      { salesBase: number; salesVAT: number; purchasesBase: number; purchasesVAT: number }
+    >();
 
     for (const inv of salesInvoices) {
       const sign = isCreditNote(inv.voucherType) ? -1 : 1;
       for (const line of inv.lines) {
         const rate = Number(line.vatRate);
-        const existing = rateMap.get(rate) || { salesBase: 0, salesVAT: 0, purchasesBase: 0, purchasesVAT: 0 };
+        const existing = rateMap.get(rate) || {
+          salesBase: 0,
+          salesVAT: 0,
+          purchasesBase: 0,
+          purchasesVAT: 0,
+        };
         existing.salesBase += Number(line.subtotal) * sign;
         existing.salesVAT += Number(line.vatAmount) * sign;
         rateMap.set(rate, existing);
@@ -1506,7 +1521,12 @@ export async function getMonthlyVATReport(
       const sign = isCreditNote(inv.voucherType) ? -1 : 1;
       for (const line of inv.lines) {
         const rate = Number(line.vatRate);
-        const existing = rateMap.get(rate) || { salesBase: 0, salesVAT: 0, purchasesBase: 0, purchasesVAT: 0 };
+        const existing = rateMap.get(rate) || {
+          salesBase: 0,
+          salesVAT: 0,
+          purchasesBase: 0,
+          purchasesVAT: 0,
+        };
         existing.purchasesBase += Number(line.subtotal) * sign;
         existing.purchasesVAT += Number(line.vatAmount) * sign;
         rateMap.set(rate, existing);
@@ -1585,7 +1605,9 @@ export async function getMonthlyVATReport(
       vatBalance,
     };
   } catch (error) {
-    logger.error('Error al generar reporte de IVA mensual', { data: { error, companyId, year, month, userId } });
+    logger.error('Error al generar reporte de IVA mensual', {
+      data: { error, companyId, year, month, userId },
+    });
     throw error;
   }
 }

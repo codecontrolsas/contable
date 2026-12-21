@@ -32,7 +32,7 @@ export const depreciationConfigSchema = z
     {
       message: 'La tasa de depreciación es requerida para el método de saldo decreciente',
       path: ['depreciationRate'],
-    },
+    }
   );
 
 export type DepreciationConfigInput = z.infer<typeof depreciationConfigSchema>;

@@ -7,6 +7,7 @@ import { checkPermission } from '@/shared/lib/permissions';
 import { JournalEntryStatus } from '@/generated/prisma/enums';
 import { revalidateAccountingRoutes } from '../../shared/utils';
 import moment from 'moment';
+import { IN_BOOKS } from '@/modules/accounting/shared/utils/book-entries';
 
 interface ClosingLine {
   accountId: string;
@@ -143,7 +144,7 @@ export async function previewFiscalYearClose(companyId: string): Promise<ClosePr
         AND a.is_active = true
         AND a.type IN ('REVENUE', 'EXPENSE')
         AND je.company_id = ${companyId}::uuid
-        AND je.status = 'POSTED'
+        AND ${IN_BOOKS}
         AND je.date >= ${settings.fiscalYearStart}
         AND je.date <= ${settings.fiscalYearEnd}
       GROUP BY a.id, a.code, a.name, a.type
@@ -200,7 +201,7 @@ export async function previewFiscalYearClose(companyId: string): Promise<ClosePr
         AND a.is_active = true
         AND a.type IN ('ASSET', 'LIABILITY', 'EQUITY')
         AND je.company_id = ${companyId}::uuid
-        AND je.status = 'POSTED'
+        AND ${IN_BOOKS}
         AND je.date <= ${settings.fiscalYearEnd}
       GROUP BY a.id, a.code, a.name, a.type, a.nature
       HAVING ABS(COALESCE(SUM(jel.debit), 0) - COALESCE(SUM(jel.credit), 0)) >= 0.01

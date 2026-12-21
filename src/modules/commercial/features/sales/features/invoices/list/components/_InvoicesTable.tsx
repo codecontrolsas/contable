@@ -178,7 +178,7 @@ export function _InvoicesTable({ data, totalRows, searchParams, facetCounts }: P
             <AlertDialogDescription>
               Esta acción confirmará la factura{' '}
               <strong>{selectedInvoice?.fullNumber}</strong> y descontará el stock de los
-              productos. Esta acción no se puede deshacer.
+              productos que no se hayan entregado con remito. Esta acción no se puede deshacer.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -196,7 +196,8 @@ export function _InvoicesTable({ data, totalRows, searchParams, facetCounts }: P
             <AlertDialogTitle>¿Anular factura?</AlertDialogTitle>
             <AlertDialogDescription>
               Esta acción anulará la factura <strong>{selectedInvoice?.fullNumber}</strong>.
-              Si la factura fue confirmada, el stock será restaurado automáticamente.
+              Si estaba confirmada, también se revierten el stock y el asiento contable. Los remitos
+              facturados vuelven a quedar aceptados.
               Esta acción no se puede deshacer.
             </AlertDialogDescription>
           </AlertDialogHeader>

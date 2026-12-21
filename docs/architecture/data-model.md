@@ -78,7 +78,7 @@ Resolucion: Owner/Developer → acceso total. Otros → rol base + overrides ind
 
 | Modelo | Descripcion | Campos clave |
 |--------|-------------|--------------|
-| `Vehicle` | Vehiculo/equipo | plate, brand, model, year, status, condition, titularityType |
+| `Vehicle` | Vehiculo/equipo y bien de uso (Contabilidad) | description, internNumber, serie, acquisitionDate, price, currency, costCenterId, domain, brand, model, year?, engine?, typeId?, typeOfVehicleId? |
 
 **Enums:**
 - `VehicleStatus`: ACTIVE, INACTIVE, MAINTENANCE, RETIRED

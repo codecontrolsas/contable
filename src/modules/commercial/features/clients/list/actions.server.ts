@@ -107,7 +107,10 @@ export async function getClients(params: GetClientsParams = {}) {
     ]);
 
     return {
-      data: clients,
+      data: clients.map((client) => ({
+        ...client,
+        creditLimit: client.creditLimit != null ? Number(client.creditLimit) : null,
+      })),
       pagination: {
         page,
         pageSize,

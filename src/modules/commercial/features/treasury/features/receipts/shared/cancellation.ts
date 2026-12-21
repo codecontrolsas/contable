@@ -1,4 +1,4 @@
-import type { CheckStatus, SalesInvoiceStatus } from '@/generated/prisma/enums';
+import type { CheckStatus } from '@/generated/prisma/enums';
 
 const CHECK_STATUS_TEXT: Record<CheckStatus, string> = {
   PORTFOLIO: 'en cartera',
@@ -10,18 +10,6 @@ const CHECK_STATUS_TEXT: Record<CheckStatus, string> = {
   CASHED: 'cobrado',
   VOIDED: 'anulado',
 };
-
-/**
- * Estado de una factura de venta según lo cobrado (recibos confirmados + NC aplicadas).
- * Al anular un recibo, una factura puede volver a quedar pendiente.
- */
-export function resolveInvoiceStatusByPaidAmount(total: number, paid: number): SalesInvoiceStatus {
-  // En centavos: sumar importes Decimal en punto flotante puede quedar apenas por debajo del total
-  const paidCents = Math.round(paid * 100);
-  if (paidCents >= Math.round(total * 100)) return 'PAID';
-  if (paidCents > 0) return 'PARTIAL_PAID';
-  return 'CONFIRMED';
-}
 
 /**
  * Un recibo con cheques sólo se puede anular si los cheques siguen en cartera

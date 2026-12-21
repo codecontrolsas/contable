@@ -1,13 +1,12 @@
 'use client';
 
-import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
+import { Loader2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { Loader2 } from 'lucide-react';
-import moment from 'moment';
+import { useForm } from 'react-hook-form';
+import { toast } from 'sonner';
 
 import { Button } from '@/shared/components/ui/button';
 import {
@@ -28,10 +27,9 @@ import {
   SelectValue,
 } from '@/shared/components/ui/select';
 
-import { depreciationConfigSchema, type DepreciationConfigInput } from '../validators';
-import { createVehicleDepreciation } from '../actions.server';
-import { generateDepreciationSchedule } from '../lib/calculations';
 import { DateInput } from '@/shared/components/common/_DateInput';
+import { createVehicleDepreciation } from '../actions.server';
+import { depreciationConfigSchema, type DepreciationConfigInput } from '../validators';
 
 interface Props {
   vehicleId: string;
@@ -90,7 +88,7 @@ export function _DepreciationConfigDialog({ vehicleId, vehiclePrice, open, onOpe
         <DialogHeader>
           <DialogTitle>Configurar Depreciación</DialogTitle>
           <DialogDescription>
-            Configure los parámetros de depreciación para este equipo
+            Configure los parámetros de depreciación para este bien
           </DialogDescription>
         </DialogHeader>
 
@@ -177,7 +175,10 @@ export function _DepreciationConfigDialog({ vehicleId, vehiclePrice, open, onOpe
               <DateInput
                 id="startDate"
                 value={form.watch('startDate')}
-                onChange={(date) => date && form.setValue('startDate', date, { shouldDirty: true, shouldValidate: true })}
+                onChange={(date) =>
+                  date &&
+                  form.setValue('startDate', date, { shouldDirty: true, shouldValidate: true })
+                }
               />
               {form.formState.errors.startDate && (
                 <p className="text-xs text-destructive">
@@ -220,7 +221,10 @@ export function _DepreciationConfigDialog({ vehicleId, vehiclePrice, open, onOpe
               <p className="text-sm text-muted-foreground">
                 Monto depreciable:{' '}
                 <span className="font-semibold text-foreground">
-                  $ {(grossValue - (salvageValue || 0)).toLocaleString('es-AR', { minimumFractionDigits: 2 })}
+                  ${' '}
+                  {(grossValue - (salvageValue || 0)).toLocaleString('es-AR', {
+                    minimumFractionDigits: 2,
+                  })}
                 </span>
               </p>
             </div>

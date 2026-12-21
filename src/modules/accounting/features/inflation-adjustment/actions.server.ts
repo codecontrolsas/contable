@@ -7,6 +7,7 @@ import { getActiveCompanyId } from '@/shared/lib/company';
 import { checkPermission } from '@/shared/lib/permissions';
 import { revalidatePath } from 'next/cache';
 import moment from 'moment';
+import { IN_BOOKS } from '@/modules/accounting/shared/utils/book-entries';
 
 // ============================================
 // CRUD DE ÍNDICES DE INFLACIÓN
@@ -177,7 +178,7 @@ export async function calculateRECPAM(
       FROM journal_entry_lines jel
       JOIN journal_entries je ON je.id = jel.entry_id
       WHERE je.company_id = ${companyId}::uuid
-        AND je.status = 'POSTED'
+        AND ${IN_BOOKS}
         AND je.date <= ${endDate}
         AND jel.account_id = ANY(${accountIds}::uuid[])
       GROUP BY jel.account_id
@@ -193,7 +194,7 @@ export async function calculateRECPAM(
       FROM journal_entry_lines jel
       JOIN journal_entries je ON je.id = jel.entry_id
       WHERE je.company_id = ${companyId}::uuid
-        AND je.status = 'POSTED'
+        AND ${IN_BOOKS}
         AND je.date < ${startDate}
         AND jel.account_id = ANY(${accountIds}::uuid[])
       GROUP BY jel.account_id

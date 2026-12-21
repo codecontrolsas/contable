@@ -1,14 +1,14 @@
 'use server';
 
-import { prisma } from '@/shared/lib/prisma';
-import { logger } from '@/shared/lib/logger';
 import { getActiveCompanyId } from '@/shared/lib/company';
-import { checkPermission } from '@/shared/lib/permissions';
+import { logger } from '@/shared/lib/logger';
 import {
+  getAvailableModules,
   resolveModuleDependencies,
-  ACTIVATABLE_MODULES,
   type ActivatableModule,
 } from '@/shared/lib/modules';
+import { checkPermission } from '@/shared/lib/permissions';
+import { prisma } from '@/shared/lib/prisma';
 import { revalidatePath } from 'next/cache';
 
 export async function getCompanyActiveModules() {
@@ -28,8 +28,10 @@ export async function updateCompanyModules(modules: string[]) {
   const companyId = await getActiveCompanyId();
 
   // Validate all modules are valid
+  // Valida contra los módulos disponibles (excluye los apagados a nivel sistema)
+  const availableModules = getAvailableModules();
   const validModules = modules.filter((m) =>
-    Object.values(ACTIVATABLE_MODULES).includes(m as ActivatableModule),
+    availableModules.includes(m as ActivatableModule)
   ) as ActivatableModule[];
 
   // Resolve dependencies
