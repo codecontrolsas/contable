@@ -71,14 +71,6 @@ export const purchaseInvoicePerceptionSchema = z.object({
     .refine((v) => parseFloat(v) > 0, 'El importe debe ser mayor a 0'),
 });
 
-/**
- * Normaliza el punto de venta: quita ceros a la izquierda y completa a 4 dígitos.
- * '00003' → '0003'; '12345' → '12345'.
- */
-export function normalizePointOfSale(value: string): string {
-  return value.replace(/^0+/, '').padStart(4, '0');
-}
-
 // Schema para crear/editar factura de compra
 export const purchaseInvoiceFormSchema = z.object({
   supplierId: z.string().uuid('Selecciona un proveedor'),

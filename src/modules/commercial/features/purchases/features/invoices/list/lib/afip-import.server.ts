@@ -8,6 +8,7 @@ import { checkPermission } from '@/shared/lib/permissions';
 import { revalidatePath } from 'next/cache';
 import ExcelJS from 'exceljs';
 import { parseImportedDate } from '@/shared/utils/import-dates';
+import { normalizePointOfSale } from '@/shared/utils/point-of-sale';
 import type { VoucherType, SupplierTaxCondition, InvoiceLineType } from '@/generated/prisma/enums';
 
 // Mapeo de códigos AFIP a VoucherType del sistema
@@ -213,7 +214,7 @@ export async function importPurchaseInvoicesFromAFIP(
         return;
       }
 
-      const pointOfSale = pointOfSaleRaw.padStart(4, '0');
+      const pointOfSale = normalizePointOfSale(pointOfSaleRaw);
       const number = numberRaw.padStart(8, '0');
 
       rows.push({

@@ -22,6 +22,7 @@ import {
   openingPurchaseInvoiceSchema,
 } from './validators';
 import { parseImportedDate } from '@/shared/utils/import-dates';
+import { normalizePointOfSale } from '@/shared/utils/point-of-sale';
 import { revalidatePath } from 'next/cache';
 
 const OPENING_ENTRY_DESCRIPTION = 'Asiento de Apertura';
@@ -529,7 +530,7 @@ export async function createOpeningSalesInvoice(
     }
 
     const numberPadded = data.number.padStart(8, '0');
-    const posPadded = pointOfSale.number.toString().padStart(4, '0');
+    const posPadded = normalizePointOfSale(pointOfSale.number.toString());
     const fullNumber = `${posPadded}-${numberPadded}`;
 
     // Verificar unicidad
@@ -621,7 +622,7 @@ export async function createOpeningPurchaseInvoice(
   const data = parsed.data;
 
   try {
-    const posPadded = data.pointOfSale.padStart(4, '0');
+    const posPadded = normalizePointOfSale(data.pointOfSale);
     const numberPadded = data.number.padStart(8, '0');
     const fullNumber = `${posPadded}-${numberPadded}`;
 

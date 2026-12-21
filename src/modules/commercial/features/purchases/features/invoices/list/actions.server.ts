@@ -15,8 +15,8 @@ import {
   stateToPrismaParams,
 } from '@/shared/components/common/DataTable/helpers';
 import type { Prisma } from '@/generated/prisma/client';
+import { normalizePointOfSale } from '@/shared/utils/point-of-sale';
 import {
-  normalizePointOfSale,
   purchaseInvoiceFormSchema,
   type PurchaseInvoiceFormInput,
 } from '../shared/validators';

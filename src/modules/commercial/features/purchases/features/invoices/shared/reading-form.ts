@@ -2,7 +2,8 @@ import type { ReadInvoice } from '@/shared/lib/document-ai/normalize';
 import type { PurchaseInvoiceReading, ReadPurchaseInvoiceResult } from '../create/reading.types';
 import type { ProductSelectItem, SupplierSelectItem } from '../list/actions.server';
 import { purchaseFormFromReading } from './from-reading';
-import { normalizePointOfSale, type PurchaseInvoiceFormInput } from './validators';
+import { normalizePointOfSale } from '@/shared/utils/point-of-sale';
+import type { PurchaseInvoiceFormInput } from './validators';
 
 type ReadingData = Extract<ReadPurchaseInvoiceResult, { ok: true }>['data'];
 
