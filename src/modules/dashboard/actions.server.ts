@@ -5,6 +5,7 @@ import { getActiveCompanyId } from '@/shared/lib/company';
 import { logger } from '@/shared/lib/logger';
 import { checkPermission } from '@/shared/lib/permissions';
 import { prisma } from '@/shared/lib/prisma';
+import { signedVoucherAmount } from '@/shared/utils/share';
 import moment from 'moment';
 import 'moment/locale/es';
 
@@ -274,6 +275,102 @@ export async function getPurchasesTrend(period?: string, months: number = 6) {
   } catch (error) {
     logger.error('Error al obtener tendencia de compras', { data: { error, companyId } });
     throw new Error('Error al obtener tendencia de compras');
+  }
+}
+
+// ============================================
+// VENTAS POR CLIENTE (netas de notas de crédito)
+// ============================================
+
+export async function getSalesShareByCustomer(period?: string, months: number = 6) {
+  const userId = await getCurrentUserId();
+  if (!userId) throw new Error('No autenticado');
+  await checkPermission('dashboard', 'view', { redirect: true });
+
+  const companyId = await getActiveCompanyId();
+  if (!companyId) throw new Error('No hay empresa activa');
+
+  try {
+    const ref = parsePeriod(period);
+    const rangeStart = ref.clone().subtract(months - 1, 'months').startOf('month').toDate();
+    const endOfRef = ref.clone().endOf('month').toDate();
+
+    const groups = await prisma.salesInvoice.groupBy({
+      by: ['customerId', 'voucherType'],
+      where: {
+        companyId,
+        issueDate: { gte: rangeStart, lte: endOfRef },
+        status: { in: ['CONFIRMED', 'PAID', 'PARTIAL_PAID'] },
+      },
+      _sum: { total: true },
+    });
+
+    const totals = new Map<string, number>();
+    for (const group of groups) {
+      const amount = signedVoucherAmount(group.voucherType, Number(group._sum.total ?? 0));
+      totals.set(group.customerId, (totals.get(group.customerId) ?? 0) + amount);
+    }
+
+    const customers = await prisma.contractor.findMany({
+      where: { companyId, id: { in: [...totals.keys()] } },
+      select: { id: true, name: true },
+    });
+
+    return customers.map((customer) => ({
+      name: customer.name,
+      total: totals.get(customer.id) ?? 0,
+    }));
+  } catch (error) {
+    logger.error('Error al obtener ventas por cliente', { data: { error, companyId } });
+    throw new Error('Error al obtener ventas por cliente');
+  }
+}
+
+// ============================================
+// COMPRAS POR PROVEEDOR (netas de notas de crédito)
+// ============================================
+
+export async function getPurchasesShareBySupplier(period?: string, months: number = 6) {
+  const userId = await getCurrentUserId();
+  if (!userId) throw new Error('No autenticado');
+  await checkPermission('dashboard', 'view', { redirect: true });
+
+  const companyId = await getActiveCompanyId();
+  if (!companyId) throw new Error('No hay empresa activa');
+
+  try {
+    const ref = parsePeriod(period);
+    const rangeStart = ref.clone().subtract(months - 1, 'months').startOf('month').toDate();
+    const endOfRef = ref.clone().endOf('month').toDate();
+
+    const groups = await prisma.purchaseInvoice.groupBy({
+      by: ['supplierId', 'voucherType'],
+      where: {
+        companyId,
+        issueDate: { gte: rangeStart, lte: endOfRef },
+        status: { in: ['CONFIRMED', 'PAID', 'PARTIAL_PAID'] },
+      },
+      _sum: { total: true },
+    });
+
+    const totals = new Map<string, number>();
+    for (const group of groups) {
+      const amount = signedVoucherAmount(group.voucherType, Number(group._sum.total ?? 0));
+      totals.set(group.supplierId, (totals.get(group.supplierId) ?? 0) + amount);
+    }
+
+    const suppliers = await prisma.supplier.findMany({
+      where: { companyId, id: { in: [...totals.keys()] } },
+      select: { id: true, businessName: true },
+    });
+
+    return suppliers.map((supplier) => ({
+      name: supplier.businessName,
+      total: totals.get(supplier.id) ?? 0,
+    }));
+  } catch (error) {
+    logger.error('Error al obtener compras por proveedor', { data: { error, companyId } });
+    throw new Error('Error al obtener compras por proveedor');
   }
 }
 

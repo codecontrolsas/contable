@@ -7,7 +7,8 @@ import { Button } from '@/shared/components/ui/button';
 import { ArrowUpDown, ArrowUp, ArrowDown, CheckCircle, Download, FileText, XCircle } from 'lucide-react';
 import { cn } from '@/shared/lib/utils';
 import moment from 'moment';
-import { formatCurrency } from '@/shared/utils/formatters';
+import { formatCurrency, formatPercentage } from '@/shared/utils/formatters';
+import { _SharePieChart } from '@/shared/components/common/_SharePieChart';
 import { exportToExcel, type ExcelColumn, type ExcelExportOptions } from '@/shared/lib/excel-export';
 import { VOUCHER_TYPE_LABELS, PURCHASE_INVOICE_STATUS_LABELS } from '../../invoices/shared/validators';
 import { supplierTaxConditionLabels } from '@/shared/utils/mappers';
@@ -44,6 +45,7 @@ interface PurchasesBySupplierData {
     subtotal: number;
     vatAmount: number;
     total: number;
+    share: number | null;
   }>;
   totals: {
     subtotal: number;
@@ -294,6 +296,7 @@ export function _PurchaseReportTable({ reportType, data, startDate, endDate }: P
             { key: 'subtotal', title: 'Subtotal', formatter: (val) => Number(val) },
             { key: 'vatAmount', title: 'IVA', formatter: (val) => Number(val) },
             { key: 'total', title: 'Total', formatter: (val) => Number(val) },
+            { key: 'share', title: 'Participación (%)', formatter: (val) => (val === null ? '' : Number(Number(val).toFixed(2))) },
           ];
           rows = supplierData.purchasesBySupplier || [];
           options = {
@@ -457,70 +460,90 @@ export function _PurchaseReportTable({ reportType, data, startDate, endDate }: P
     const suppliers = sortData(data.purchasesBySupplier || [], sortConfig);
 
     return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Compras por Proveedor</CardTitle>
-          <CardDescription>
-            {startDate && endDate && (
-              <>
-                {moment(startDate).format('DD/MM/YYYY')} - {moment(endDate).format('DD/MM/YYYY')}
-              </>
-            )}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {suppliers.length === 0 ? (
-            <p className="text-center text-muted-foreground py-8">
-              No hay compras en el período seleccionado
-            </p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="border-b">
-                  <tr className="text-left">
-                    <SortableHeader label="Proveedor" sortKey="supplierName" {...headerProps} />
-                    <SortableHeader label="CUIT" sortKey="taxId" {...headerProps} />
-                    <SortableHeader label="Cant. Facturas" sortKey="invoiceCount" align="right" {...headerProps} />
-                    <SortableHeader label="Subtotal" sortKey="subtotal" align="right" {...headerProps} />
-                    <SortableHeader label="IVA" sortKey="vatAmount" align="right" {...headerProps} />
-                    <SortableHeader label="Total" sortKey="total" align="right" {...headerProps} />
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {suppliers.map((supplier) => (
-                    <tr key={supplier.supplierId}>
-                      <td className="py-3">{supplier.supplierName}</td>
-                      <td className="py-3 font-mono">{supplier.taxId || '-'}</td>
-                      <td className="py-3 text-right">{supplier.invoiceCount}</td>
-                      <td className="py-3 text-right font-mono">
-                        {formatCurrency(supplier.subtotal)}
-                      </td>
-                      <td className="py-3 text-right font-mono">{formatCurrency(supplier.vatAmount)}</td>
-                      <td className="py-3 text-right font-mono font-semibold">
-                        {formatCurrency(supplier.total)}
-                      </td>
+      <>
+        {suppliers.length > 1 && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Participación por Proveedor</CardTitle>
+              <CardDescription>Porcentaje del total del período, neto de notas de crédito</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <_SharePieChart
+                items={suppliers.map(({ supplierName, total }) => ({ name: supplierName, total }))}
+                entityLabel="proveedores"
+                emptyMessage="No hay compras en el período seleccionado"
+              />
+            </CardContent>
+          </Card>
+        )}
+        <Card>
+          <CardHeader>
+            <CardTitle>Compras por Proveedor</CardTitle>
+            <CardDescription>
+              {startDate && endDate && (
+                <>
+                  {moment(startDate).format('DD/MM/YYYY')} - {moment(endDate).format('DD/MM/YYYY')}
+                </>
+              )}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {suppliers.length === 0 ? (
+              <p className="text-center text-muted-foreground py-8">
+                No hay compras en el período seleccionado
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="border-b">
+                    <tr className="text-left">
+                      <SortableHeader label="Proveedor" sortKey="supplierName" {...headerProps} />
+                      <SortableHeader label="CUIT" sortKey="taxId" {...headerProps} />
+                      <SortableHeader label="Cant. Facturas" sortKey="invoiceCount" align="right" {...headerProps} />
+                      <SortableHeader label="Subtotal" sortKey="subtotal" align="right" {...headerProps} />
+                      <SortableHeader label="IVA" sortKey="vatAmount" align="right" {...headerProps} />
+                      <SortableHeader label="Total" sortKey="total" align="right" {...headerProps} />
+                      <SortableHeader label="Participación" sortKey="share" align="right" {...headerProps} />
                     </tr>
-                  ))}
-                </tbody>
-                <tfoot className="border-t-2 font-semibold">
-                  <tr>
-                    <td className="pt-3" colSpan={3}>
-                      TOTALES ({data.totals?.supplierCount || 0} proveedores)
-                    </td>
-                    <td className="pt-3 text-right font-mono">
-                      {formatCurrency(data.totals?.subtotal || 0)}
-                    </td>
-                    <td className="pt-3 text-right font-mono">
-                      {formatCurrency(data.totals?.vatAmount || 0)}
-                    </td>
-                    <td className="pt-3 text-right font-mono">{formatCurrency(data.totals?.total || 0)}</td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+                  </thead>
+                  <tbody className="divide-y">
+                    {suppliers.map((supplier) => (
+                      <tr key={supplier.supplierId}>
+                        <td className="py-3">{supplier.supplierName}</td>
+                        <td className="py-3 font-mono">{supplier.taxId || '-'}</td>
+                        <td className="py-3 text-right">{supplier.invoiceCount}</td>
+                        <td className="py-3 text-right font-mono">
+                          {formatCurrency(supplier.subtotal)}
+                        </td>
+                        <td className="py-3 text-right font-mono">{formatCurrency(supplier.vatAmount)}</td>
+                        <td className="py-3 text-right font-mono font-semibold">
+                          {formatCurrency(supplier.total)}
+                        </td>
+                        <td className="py-3 text-right font-mono">{formatPercentage(supplier.share)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot className="border-t-2 font-semibold">
+                    <tr>
+                      <td className="pt-3" colSpan={3}>
+                        TOTALES ({data.totals?.supplierCount || 0} proveedores)
+                      </td>
+                      <td className="pt-3 text-right font-mono">
+                        {formatCurrency(data.totals?.subtotal || 0)}
+                      </td>
+                      <td className="pt-3 text-right font-mono">
+                        {formatCurrency(data.totals?.vatAmount || 0)}
+                      </td>
+                      <td className="pt-3 text-right font-mono">{formatCurrency(data.totals?.total || 0)}</td>
+                      <td></td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </>
     );
   };
 

@@ -4,6 +4,7 @@ import { prisma } from '@/shared/lib/prisma';
 import { logger } from '@/shared/lib/logger';
 import { getActiveCompanyId } from '@/shared/lib/company';
 import { checkPermission } from '@/shared/lib/permissions';
+import { signedVoucherAmount } from '@/shared/utils/share';
 import type { LibroIVAResult, FiscalPositionResult, VATRateDetail, LibroIVAEntry } from './types';
 
 // ============================================
@@ -24,7 +25,7 @@ export async function getLibroIVAVentas(
       where: {
         companyId,
         issueDate: { gte: from, lte: to },
-        status: { not: 'CANCELLED' },
+        status: { in: ['CONFIRMED', 'PAID', 'PARTIAL_PAID'] },
       },
       select: {
         id: true,
@@ -61,12 +62,13 @@ export async function getLibroIVAVentas(
     });
 
     const entries: LibroIVAEntry[] = invoices.map((inv) => {
+      const signed = (amount: unknown) => signedVoucherAmount(inv.voucherType, Number(amount));
       const ivaByRate = { 25: 0, 5: 0, 105: 0, 21: 0, 27: 0 };
 
       for (const line of inv.lines) {
         if (line.lineType !== 'TAXED') continue;
         const rate = Number(line.vatRate);
-        const amount = Number(line.vatAmount);
+        const amount = signed(line.vatAmount);
 
         if (rate === 2.5) ivaByRate[25] += amount;
         else if (rate === 5) ivaByRate[5] += amount;
@@ -75,7 +77,7 @@ export async function getLibroIVAVentas(
         else if (rate === 27) ivaByRate[27] += amount;
       }
 
-      const percTotal = inv.perceptions.reduce((s, p) => s + Number(p.amount), 0);
+      const percTotal = inv.perceptions.reduce((s, p) => s + signed(p.amount), 0);
 
       return {
         id: inv.id,
@@ -85,18 +87,18 @@ export async function getLibroIVAVentas(
         entityName: inv.customer.name,
         entityTaxId: inv.customer.taxId,
         entityTaxCondition: inv.customer.taxCondition,
-        subtotal: Number(inv.subtotal),
-        netTaxed: Number(inv.netTaxed),
-        netNonTaxed: Number(inv.netNonTaxed),
-        netExempt: Number(inv.netExempt),
+        subtotal: signed(inv.subtotal),
+        netTaxed: signed(inv.netTaxed),
+        netNonTaxed: signed(inv.netNonTaxed),
+        netExempt: signed(inv.netExempt),
         iva25: ivaByRate[25],
         iva5: ivaByRate[5],
         iva105: ivaByRate[105],
         iva21: ivaByRate[21],
         iva27: ivaByRate[27],
         perceptions: percTotal,
-        otherTaxes: Number(inv.otherTaxes),
-        total: Number(inv.total),
+        otherTaxes: signed(inv.otherTaxes),
+        total: signed(inv.total),
         cae: inv.cae,
       };
     });
@@ -151,7 +153,7 @@ export async function getLibroIVACompras(
       where: {
         companyId,
         issueDate: { gte: from, lte: to },
-        status: { not: 'CANCELLED' },
+        status: { in: ['CONFIRMED', 'PAID', 'PARTIAL_PAID'] },
       },
       select: {
         id: true,
@@ -188,12 +190,13 @@ export async function getLibroIVACompras(
     });
 
     const entries: LibroIVAEntry[] = invoices.map((inv) => {
+      const signed = (amount: unknown) => signedVoucherAmount(inv.voucherType, Number(amount));
       const ivaByRate = { 25: 0, 5: 0, 105: 0, 21: 0, 27: 0 };
 
       for (const line of inv.lines) {
         if (line.lineType !== 'TAXED') continue;
         const rate = Number(line.vatRate);
-        const amount = Number(line.vatAmount);
+        const amount = signed(line.vatAmount);
 
         if (rate === 2.5) ivaByRate[25] += amount;
         else if (rate === 5) ivaByRate[5] += amount;
@@ -202,7 +205,7 @@ export async function getLibroIVACompras(
         else if (rate === 27) ivaByRate[27] += amount;
       }
 
-      const percTotal = inv.perceptions.reduce((s, p) => s + Number(p.amount), 0);
+      const percTotal = inv.perceptions.reduce((s, p) => s + signed(p.amount), 0);
 
       return {
         id: inv.id,
@@ -212,18 +215,18 @@ export async function getLibroIVACompras(
         entityName: inv.supplier.businessName,
         entityTaxId: inv.supplier.taxId,
         entityTaxCondition: inv.supplier.taxCondition,
-        subtotal: Number(inv.subtotal),
-        netTaxed: Number(inv.netTaxed),
-        netNonTaxed: Number(inv.netNonTaxed),
-        netExempt: Number(inv.netExempt),
+        subtotal: signed(inv.subtotal),
+        netTaxed: signed(inv.netTaxed),
+        netNonTaxed: signed(inv.netNonTaxed),
+        netExempt: signed(inv.netExempt),
         iva25: ivaByRate[25],
         iva5: ivaByRate[5],
         iva105: ivaByRate[105],
         iva21: ivaByRate[21],
         iva27: ivaByRate[27],
         perceptions: percTotal,
-        otherTaxes: Number(inv.otherTaxes),
-        total: Number(inv.total),
+        otherTaxes: signed(inv.otherTaxes),
+        total: signed(inv.total),
         cae: inv.cae,
       };
     });
@@ -283,13 +286,14 @@ export async function getIVAPositionReport(
         invoice: {
           companyId,
           issueDate: { gte: from, lte: to },
-          status: { not: 'CANCELLED' },
+          status: { in: ['CONFIRMED', 'PAID', 'PARTIAL_PAID'] },
         },
       },
       select: {
         vatRate: true,
         subtotal: true,
         vatAmount: true,
+        invoice: { select: { voucherType: true } },
       },
     });
 
@@ -300,13 +304,14 @@ export async function getIVAPositionReport(
         invoice: {
           companyId,
           issueDate: { gte: from, lte: to },
-          status: { not: 'CANCELLED' },
+          status: { in: ['CONFIRMED', 'PAID', 'PARTIAL_PAID'] },
         },
       },
       select: {
         vatRate: true,
         subtotal: true,
         vatAmount: true,
+        invoice: { select: { voucherType: true } },
       },
     });
 
@@ -327,15 +332,17 @@ export async function getIVAPositionReport(
 
     for (const line of salesLines) {
       const rate = Number(line.vatRate);
+      const base = signedVoucherAmount(line.invoice.voucherType, Number(line.subtotal));
+      const vat = signedVoucherAmount(line.invoice.voucherType, Number(line.vatAmount));
       const existing = rateMap.get(rate);
       if (existing) {
-        existing.salesBase += Number(line.subtotal);
-        existing.salesVAT += Number(line.vatAmount);
+        existing.salesBase += base;
+        existing.salesVAT += vat;
       } else {
         rateMap.set(rate, {
           rate,
-          salesBase: Number(line.subtotal),
-          salesVAT: Number(line.vatAmount),
+          salesBase: base,
+          salesVAT: vat,
           purchasesBase: 0,
           purchasesVAT: 0,
           position: 0,
@@ -345,17 +352,19 @@ export async function getIVAPositionReport(
 
     for (const line of purchaseLines) {
       const rate = Number(line.vatRate);
+      const base = signedVoucherAmount(line.invoice.voucherType, Number(line.subtotal));
+      const vat = signedVoucherAmount(line.invoice.voucherType, Number(line.vatAmount));
       const existing = rateMap.get(rate);
       if (existing) {
-        existing.purchasesBase += Number(line.subtotal);
-        existing.purchasesVAT += Number(line.vatAmount);
+        existing.purchasesBase += base;
+        existing.purchasesVAT += vat;
       } else {
         rateMap.set(rate, {
           rate,
           salesBase: 0,
           salesVAT: 0,
-          purchasesBase: Number(line.subtotal),
-          purchasesVAT: Number(line.vatAmount),
+          purchasesBase: base,
+          purchasesVAT: vat,
           position: 0,
         });
       }
@@ -367,7 +376,7 @@ export async function getIVAPositionReport(
         ...detail,
         position: detail.salesVAT - detail.purchasesVAT,
       }))
-      .filter((d) => d.salesVAT > 0 || d.purchasesVAT > 0)
+      .filter((d) => d.salesVAT !== 0 || d.purchasesVAT !== 0)
       .sort((a, b) => a.rate - b.rate);
 
     const ivaVentas = detailByRate.reduce((sum, d) => sum + d.salesVAT, 0);

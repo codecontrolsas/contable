@@ -25,6 +25,11 @@ El dashboard muestra 6 tarjetas KPI para el mes seleccionado:
 
 Ambos excluyen notas de credito y solo consideran facturas CONFIRMED/PAID/PARTIAL_PAID.
 
+- **Ventas por Cliente** - Torta con el % de ventas de cada cliente
+- **Compras por Proveedor** - Torta con el % de compras de cada proveedor
+
+Las tortas usan el rango de meses del selector (3M/6M/12M) terminando en el mes elegido, y **restan** las notas de credito. Muestran los 5 principales y agrupan el resto en "Otros". Quien queda en cero o negativo no aparece. Componente compartido con los reportes comerciales: `shared/components/common/_SharePieChart.tsx` (calculo en `shared/utils/share.ts`).
+
 ## Secciones Inferiores
 
 - **Stock Critico** - Top 10 productos con stock por debajo del minimo, ordenados por % de stock (peor primero). Siempre muestra datos actuales independientemente del periodo.
@@ -48,5 +53,7 @@ Para periodos historicos, el corte es al fin del mes seleccionado. Para el mes a
 | `getDashboardKPIs` | `period?: string` | 6 KPIs del mes |
 | `getSalesTrend` | `period?: string` | 6 meses de ventas |
 | `getPurchasesTrend` | `period?: string` | 6 meses de compras |
+| `getSalesShareByCustomer` | `period?: string, months?: number` | Total neto vendido por cliente |
+| `getPurchasesShareBySupplier` | `period?: string, months?: number` | Total neto comprado por proveedor |
 | `getCriticalStockProducts` | - | Top 10 stock critico (siempre actual) |
 | `getRecentAlerts` | `period?: string` | Hasta 8 alertas de vencimiento |

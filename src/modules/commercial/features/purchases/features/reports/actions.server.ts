@@ -5,6 +5,7 @@ import { prisma } from '@/shared/lib/prisma';
 import { logger } from '@/shared/lib/logger';
 import { getActiveCompanyId } from '@/shared/lib/company';
 import { checkPermission } from '@/shared/lib/permissions';
+import { signedVoucherAmount, withShare } from '@/shared/utils/share';
 
 // ============================================
 // COMPRAS POR PERÍODO
@@ -19,7 +20,7 @@ export async function getPurchasesByPeriod(startDate: Date, endDate: Date, suppl
   if (!companyId) throw new Error('No hay empresa activa');
 
   try {
-    const invoices = await prisma.purchaseInvoice.findMany({
+    const rows = await prisma.purchaseInvoice.findMany({
       where: {
         companyId,
         issueDate: {
@@ -51,11 +52,18 @@ export async function getPurchasesByPeriod(startDate: Date, endDate: Date, suppl
       },
     });
 
+    const invoices = rows.map((inv) => ({
+      ...inv,
+      subtotal: signedVoucherAmount(inv.voucherType, Number(inv.subtotal)),
+      vatAmount: signedVoucherAmount(inv.voucherType, Number(inv.vatAmount)),
+      total: signedVoucherAmount(inv.voucherType, Number(inv.total)),
+    }));
+
     const totals = invoices.reduce(
       (acc, inv) => ({
-        subtotal: acc.subtotal + Number(inv.subtotal),
-        vatAmount: acc.vatAmount + Number(inv.vatAmount),
-        total: acc.total + Number(inv.total),
+        subtotal: acc.subtotal + inv.subtotal,
+        vatAmount: acc.vatAmount + inv.vatAmount,
+        total: acc.total + inv.total,
         count: acc.count + 1,
       }),
       { subtotal: 0, vatAmount: 0, total: 0, count: 0 }
@@ -97,6 +105,7 @@ export async function getPurchasesBySupplier(startDate: Date, endDate: Date, sup
       },
       select: {
         supplierId: true,
+        voucherType: true,
         subtotal: true,
         vatAmount: true,
         total: true,
@@ -124,27 +133,30 @@ export async function getPurchasesBySupplier(startDate: Date, endDate: Date, sup
     >();
 
     for (const inv of invoices) {
+      const subtotal = signedVoucherAmount(inv.voucherType, Number(inv.subtotal));
+      const vatAmount = signedVoucherAmount(inv.voucherType, Number(inv.vatAmount));
+      const total = signedVoucherAmount(inv.voucherType, Number(inv.total));
       const existing = supplierMap.get(inv.supplierId);
       if (existing) {
         existing.invoiceCount += 1;
-        existing.subtotal += Number(inv.subtotal);
-        existing.vatAmount += Number(inv.vatAmount);
-        existing.total += Number(inv.total);
+        existing.subtotal += subtotal;
+        existing.vatAmount += vatAmount;
+        existing.total += total;
       } else {
         supplierMap.set(inv.supplierId, {
           supplierId: inv.supplierId,
           supplierName: inv.supplier.businessName,
           taxId: inv.supplier.taxId,
           invoiceCount: 1,
-          subtotal: Number(inv.subtotal),
-          vatAmount: Number(inv.vatAmount),
-          total: Number(inv.total),
+          subtotal,
+          vatAmount,
+          total,
         });
       }
     }
 
-    const purchasesBySupplier = Array.from(supplierMap.values()).sort(
-      (a, b) => b.total - a.total
+    const purchasesBySupplier = withShare(
+      Array.from(supplierMap.values()).sort((a, b) => b.total - a.total)
     );
 
     const totals = {
@@ -197,6 +209,7 @@ export async function getPurchasesByProduct(startDate: Date, endDate: Date, supp
         subtotal: true,
         vatAmount: true,
         total: true,
+        invoice: { select: { voucherType: true } },
         product: {
           select: {
             code: true,
@@ -223,23 +236,28 @@ export async function getPurchasesByProduct(startDate: Date, endDate: Date, supp
     >();
 
     for (const line of lines) {
+      const { voucherType } = line.invoice;
+      const quantity = signedVoucherAmount(voucherType, Number(line.quantity));
+      const subtotal = signedVoucherAmount(voucherType, Number(line.subtotal));
+      const vatAmount = signedVoucherAmount(voucherType, Number(line.vatAmount));
+      const total = signedVoucherAmount(voucherType, Number(line.total));
       const key = line.productId || `desc:${line.description}`;
       const existing = productMap.get(key);
       if (existing) {
-        existing.quantity += Number(line.quantity);
-        existing.subtotal += Number(line.subtotal);
-        existing.vatAmount += Number(line.vatAmount);
-        existing.total += Number(line.total);
+        existing.quantity += quantity;
+        existing.subtotal += subtotal;
+        existing.vatAmount += vatAmount;
+        existing.total += total;
       } else {
         productMap.set(key, {
           productId: line.productId,
           productCode: line.product?.code || '-',
           productName: line.product?.name || line.description,
           unitOfMeasure: line.product?.unitOfMeasure || 'UN',
-          quantity: Number(line.quantity),
-          subtotal: Number(line.subtotal),
-          vatAmount: Number(line.vatAmount),
-          total: Number(line.total),
+          quantity,
+          subtotal,
+          vatAmount,
+          total,
         });
       }
     }
@@ -325,8 +343,8 @@ export async function getVATPurchaseBook(startDate: Date, endDate: Date, supplie
 
       for (const line of invoice.lines) {
         const rate = Number(line.vatRate);
-        const subtotal = Number(line.subtotal);
-        const vatAmount = Number(line.vatAmount);
+        const subtotal = signedVoucherAmount(invoice.voucherType, Number(line.subtotal));
+        const vatAmount = signedVoucherAmount(invoice.voucherType, Number(line.vatAmount));
 
         if (vatByRate.has(rate)) {
           const existing = vatByRate.get(rate)!;
@@ -347,9 +365,9 @@ export async function getVATPurchaseBook(startDate: Date, endDate: Date, supplie
         supplierName: invoice.supplier.businessName,
         supplierTaxId: invoice.supplier.taxId,
         supplierTaxCondition: invoice.supplier.taxCondition,
-        subtotal: Number(invoice.subtotal),
-        vatAmount: Number(invoice.vatAmount),
-        total: Number(invoice.total),
+        subtotal: signedVoucherAmount(invoice.voucherType, Number(invoice.subtotal)),
+        vatAmount: signedVoucherAmount(invoice.voucherType, Number(invoice.vatAmount)),
+        total: signedVoucherAmount(invoice.voucherType, Number(invoice.total)),
         cae: invoice.cae,
         vatByRate: Array.from(vatByRate.entries())
           .map(([rate, data]) => ({
