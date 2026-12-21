@@ -22,6 +22,8 @@ export type ExpenseListItem = {
   fullNumber: string;
   description: string;
   amount: number;
+  paidAmount: number;
+  pendingAmount: number;
   date: Date;
   dueDate: Date | null;
   status: string;
@@ -32,6 +34,9 @@ export type ExpenseListItem = {
 } & Record<string, unknown>;
 
 type ExpenseStatus = keyof typeof EXPENSE_STATUS_LABELS;
+
+const formatMoney = (value: number) =>
+  `$${value.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 type BadgeVariant = 'secondary' | 'default' | 'outline' | 'destructive';
 
@@ -120,10 +125,43 @@ export function getColumns({ onViewDetail, onEdit, onConfirm, onCancel, onDelete
       meta: { title: 'Monto' },
       header: ({ column }) => <DataTableColumnHeader column={column} title="Monto" />,
       cell: ({ row }) => (
-        <span className="font-medium text-right block">
-          ${row.original.amount.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-        </span>
+        <span className="font-medium text-right block">{formatMoney(row.original.amount)}</span>
       ),
+    },
+    {
+      accessorKey: 'paidAmount',
+      enableSorting: false,
+      meta: { title: 'Pagado' },
+      header: ({ column }) => <DataTableColumnHeader column={column} title="Pagado" />,
+      cell: ({ row }) => {
+        if (row.original.status === 'CANCELLED') {
+          return <span className="text-muted-foreground text-right block">-</span>;
+        }
+        return <span className="text-right block">{formatMoney(row.original.paidAmount)}</span>;
+      },
+    },
+    {
+      accessorKey: 'pendingAmount',
+      enableSorting: false,
+      meta: { title: 'Saldo' },
+      header: ({ column }) => <DataTableColumnHeader column={column} title="Saldo" />,
+      cell: ({ row }) => {
+        const { status, pendingAmount } = row.original;
+        if (status === 'CANCELLED') {
+          return <span className="text-muted-foreground text-right block">-</span>;
+        }
+        return (
+          <span
+            className={
+              pendingAmount > 0
+                ? 'font-medium text-right block text-orange-600'
+                : 'font-medium text-right block text-green-600'
+            }
+          >
+            {formatMoney(pendingAmount)}
+          </span>
+        );
+      },
     },
     {
       accessorKey: 'status',

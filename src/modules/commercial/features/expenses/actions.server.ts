@@ -279,6 +279,10 @@ export async function getExpensesPaginated(searchParams: DataTableSearchParams) 
           _count: {
             select: { attachments: true, paymentOrderItems: true },
           },
+          paymentOrderItems: {
+            where: { paymentOrder: { status: 'CONFIRMED' } },
+            select: { amount: true },
+          },
         },
         orderBy,
         skip,
@@ -288,12 +292,18 @@ export async function getExpensesPaginated(searchParams: DataTableSearchParams) 
     ]);
 
     return {
-      data: data.map((expense) => ({
-        ...expense,
-        amount: Number(expense.amount),
-        date: normalizeDbDate(expense.date),
-        dueDate: normalizeDbDateNullable(expense.dueDate),
-      })),
+      data: data.map(({ paymentOrderItems, ...expense }) => {
+        const amount = Number(expense.amount);
+        const paidAmount = paymentOrderItems.reduce((sum, item) => sum + Number(item.amount), 0);
+        return {
+          ...expense,
+          amount,
+          paidAmount,
+          pendingAmount: amount - paidAmount,
+          date: normalizeDbDate(expense.date),
+          dueDate: normalizeDbDateNullable(expense.dueDate),
+        };
+      }),
       total,
     };
   } catch (error) {
