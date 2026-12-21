@@ -9,6 +9,13 @@ import { VOUCHER_TYPE_MAP, IVA_RATE_MAP, DOC_TIPO_MAP } from '@/modules/commerci
 import { formatVentasCabecera, formatComprasCabecera, formatAlicuota } from './formatters';
 import type { LibroIVACabecera, LibroIVAAlicuota, LibroIVAResult } from './types';
 
+/** El CUIT o DNI puede venir con guiones o puntos: el tipo se decide por la cantidad de dígitos */
+function parseTaxId(taxId: string | null) {
+  const numero = (taxId ?? '').replace(/\D/g, '');
+  if (!numero) return { codigo: DOC_TIPO_MAP.SIN_IDENTIFICAR, numero: '0' };
+  return { codigo: numero.length === 11 ? DOC_TIPO_MAP.CUIT : DOC_TIPO_MAP.DNI, numero };
+}
+
 // ============================================
 // GENERADOR DE LIBRO IVA DIGITAL
 // ============================================
@@ -30,7 +37,7 @@ export async function generateLibroIVADigital(
     const salesInvoices = await prisma.salesInvoice.findMany({
       where: {
         companyId,
-        status: 'CONFIRMED',
+        status: { in: ['CONFIRMED', 'PAID', 'PARTIAL_PAID'] },
         issueDate: { gte: startDate, lte: endDate },
       },
       select: {
@@ -56,9 +63,7 @@ export async function generateLibroIVADigital(
 
     for (const inv of salesInvoices) {
       const cbteTipo = VOUCHER_TYPE_MAP[inv.voucherType] ?? 0;
-      const docTipo = inv.customer.taxId
-        ? (inv.customer.taxId.length === 11 ? DOC_TIPO_MAP.CUIT : DOC_TIPO_MAP.DNI)
-        : DOC_TIPO_MAP.SIN_IDENTIFICAR;
+      const documento = parseTaxId(inv.customer.taxId);
 
       const percIva = inv.perceptions
         .filter((p) => p.type === 'IVA')
@@ -80,8 +85,8 @@ export async function generateLibroIVADigital(
         puntoVenta: inv.pointOfSale.number,
         numeroDesde: inv.number,
         numeroHasta: inv.number,
-        codigoDocumento: docTipo,
-        numeroDocumento: (inv.customer.taxId ?? '0').replace(/-/g, ''),
+        codigoDocumento: documento.codigo,
+        numeroDocumento: documento.numero,
         denominacion: inv.customer.name,
         importeTotal: Number(inv.total),
         importeNoGravado: Number(inv.netNonTaxed),
@@ -132,7 +137,7 @@ export async function generateLibroIVADigital(
     const purchaseInvoices = await prisma.purchaseInvoice.findMany({
       where: {
         companyId,
-        status: 'CONFIRMED',
+        status: { in: ['CONFIRMED', 'PAID', 'PARTIAL_PAID'] },
         issueDate: { gte: startDate, lte: endDate },
       },
       select: {
@@ -158,9 +163,7 @@ export async function generateLibroIVADigital(
 
     for (const inv of purchaseInvoices) {
       const cbteTipo = VOUCHER_TYPE_MAP[inv.voucherType] ?? 0;
-      const docTipo = inv.supplier.taxId
-        ? (inv.supplier.taxId.length === 11 ? DOC_TIPO_MAP.CUIT : DOC_TIPO_MAP.DNI)
-        : DOC_TIPO_MAP.SIN_IDENTIFICAR;
+      const documento = parseTaxId(inv.supplier.taxId);
 
       const percIva = inv.perceptions
         .filter((p) => p.type === 'IVA')
@@ -188,8 +191,8 @@ export async function generateLibroIVADigital(
         puntoVenta: ptoVta,
         numeroDesde: nroComprobante,
         numeroHasta: nroComprobante,
-        codigoDocumento: docTipo,
-        numeroDocumento: (inv.supplier.taxId ?? '0').replace(/-/g, ''),
+        codigoDocumento: documento.codigo,
+        numeroDocumento: documento.numero,
         denominacion: inv.supplier.tradeName || inv.supplier.businessName,
         importeTotal: Number(inv.total),
         importeNoGravado: Number(inv.netNonTaxed),

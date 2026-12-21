@@ -41,21 +41,26 @@ export function _DashboardGuide() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          <p>El dashboard muestra 6 indicadores principales:</p>
+          <p>El dashboard muestra 7 indicadores principales:</p>
           <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
             <li>
-              <strong>Ventas del período</strong>: total facturado a clientes
+              <strong>Ventas del período</strong>: total facturado a clientes, restando las notas
+              de crédito
             </li>
             <li>
               <strong>Compras del período</strong>: total facturado por
-              proveedores
+              proveedores, restando las notas de crédito
             </li>
             <li>
-              <strong>Cobros realizados</strong>: total de recibos confirmados
+              <strong>Gastos del período</strong>: total de gastos confirmados
             </li>
             <li>
-              <strong>Pagos realizados</strong>: total de órdenes de pago
-              confirmadas
+              <strong>Pendiente de cobro</strong>: lo que falta cobrar de las facturas de venta,
+              descontando los cobros parciales y las notas de crédito aplicadas
+            </li>
+            <li>
+              <strong>Pendiente de pago</strong>: lo que falta pagar de las facturas de compra y
+              los gastos, descontando los pagos parciales y las notas de crédito aplicadas
             </li>
             <li>
               <strong>Stock crítico</strong>: productos con stock bajo mínimo
@@ -148,7 +153,8 @@ export function _DashboardGuide() {
             </li>
           </ul>
           <p className="text-sm text-muted-foreground">
-            Pasa el cursor sobre las barras para ver el detalle de cada mes.
+            Pasa el cursor sobre las barras para ver el detalle de cada mes. Las notas de crédito se
+            restan, igual que en los reportes.
           </p>
         </CardContent>
       </Card>
@@ -191,7 +197,7 @@ export function _DashboardGuide() {
           <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
             <li>
               <strong>Facturas vencidas</strong>: facturas de venta con fecha de
-              vencimiento pasada sin cobrar
+              vencimiento pasada sin cobrar, con el saldo que falta
             </li>
             <li>
               <strong>Stock bajo</strong>: productos cuyo stock está por debajo

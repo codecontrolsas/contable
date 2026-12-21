@@ -1,4 +1,4 @@
-import { isCreditNote } from '@/modules/commercial/shared/voucher-utils';
+import { isCreditNoteType } from './share';
 
 type Amount = number | { toString(): string };
 
@@ -20,7 +20,7 @@ export function computeInvoiceBalance(invoice: InvoiceBalanceInput) {
   const cnLinkedRaw = invoice.creditDebitNotes
     .filter(
       (doc) =>
-        isCreditNote(doc.voucherType) &&
+        isCreditNoteType(doc.voucherType) &&
         doc.status !== 'DRAFT' &&
         doc.status !== 'CANCELLED' &&
         !explicitCNIds.has(doc.id),
