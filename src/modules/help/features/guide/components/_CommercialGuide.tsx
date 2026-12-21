@@ -438,6 +438,19 @@ export function _CommercialGuide() {
             <li>
               <strong>Reporte de Compras</strong>: facturas de compra por período
             </li>
+            <li>
+              <strong>Ventas por Cliente</strong> y <strong>Compras por Proveedor</strong>: un
+              gráfico de torta y la columna «Participación» muestran cuánto pesa cada uno en el
+              período elegido
+            </li>
+            <li>
+              <strong>Informes Impositivos</strong>: Libro IVA Ventas, Libro IVA Compras y Posición
+              Fiscal de IVA del período
+            </li>
+            <li>
+              En todos los reportes las notas de crédito figuran en negativo y restan de los
+              totales. Los borradores y las facturas anuladas no se incluyen
+            </li>
             <li>Exportar ambos reportes a Excel</li>
           </ul>
         </CardContent>

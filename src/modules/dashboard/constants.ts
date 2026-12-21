@@ -28,6 +28,8 @@ export const DASHBOARD_WIDGETS: WidgetDefinition[] = [
   { id: 'chart-profitability', label: 'Rentabilidad Mensual', category: 'Graficos' },
   { id: 'chart-sales-trend', label: 'Tendencia de Ventas', category: 'Graficos' },
   { id: 'chart-purchases-trend', label: 'Tendencia de Compras', category: 'Graficos' },
+  { id: 'chart-sales-by-customer', label: 'Ventas por Cliente', category: 'Graficos' },
+  { id: 'chart-purchases-by-supplier', label: 'Compras por Proveedor', category: 'Graficos' },
   { id: 'chart-weekly-sales', label: 'Ventas Semanales', category: 'Graficos' },
   // Comercial
   { id: 'widget-payment-methods', label: 'Medios de Pago', category: 'Comercial' },

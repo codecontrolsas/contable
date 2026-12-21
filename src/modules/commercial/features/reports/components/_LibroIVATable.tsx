@@ -177,7 +177,7 @@ export function _LibroIVATable({ type, fetchData }: Props) {
               </p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+                <table className="w-full text-sm [&_td:not(:last-child)]:pr-4 [&_th:not(:last-child)]:pr-4 [&_.text-right]:whitespace-nowrap">
                   <thead className="border-b">
                     <tr className="text-left">
                       <th className="pb-3">Fecha</th>
@@ -200,7 +200,7 @@ export function _LibroIVATable({ type, fetchData }: Props) {
                   </thead>
                   <tbody className="divide-y">
                     {data.entries.map((entry) => {
-                      const c = (v: number) => v > 0 ? formatCurrency(v) : '-';
+                      const c = (v: number) => v !== 0 ? formatCurrency(v) : '-';
                       return (
                         <tr key={entry.id}>
                           <td className="py-3 whitespace-nowrap">

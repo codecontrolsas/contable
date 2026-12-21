@@ -907,3 +907,8 @@ Tanto Recibos como Órdenes de Pago soportan retenciones impositivas:
 |---------|------|
 | Reporte de Ventas | `/commercial/reports` |
 | Reporte de Compras | `/commercial/purchase-reports` |
+| Informes Impositivos (Libro IVA y Posición Fiscal) | `/commercial/reports/tax` |
+
+Todos los reportes de ventas, compras e impositivos incluyen solo comprobantes `CONFIRMED`, `PAID` y `PARTIAL_PAID` (nunca borradores ni anulados). Las notas de crédito se guardan en positivo: se listan en negativo y restan de los totales con `signedVoucherAmount()` (`shared/utils/share.ts`). Es el mismo criterio que la Posición Mensual de IVA de Contabilidad.
+
+Los reportes por cliente y por proveedor muestran la columna "Participación" y una torta de participación (`shared/components/common/_SharePieChart.tsx`).

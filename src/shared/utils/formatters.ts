@@ -154,6 +154,17 @@ export function formatNumber(value: number | null | undefined): string {
   return new Intl.NumberFormat('es-AR').format(value);
 }
 
+/**
+ * Formatea un porcentaje ya calculado (43.127 → "43,1%")
+ */
+export function formatPercentage(value: number | null | undefined): string {
+  if (value === null || value === undefined) return '-';
+  return `${new Intl.NumberFormat('es-AR', {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  }).format(value)}%`;
+}
+
 // ============================================
 // FORMATEO DE STRINGS
 // ============================================
