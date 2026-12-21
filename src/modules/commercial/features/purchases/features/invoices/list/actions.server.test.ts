@@ -99,6 +99,20 @@ describe('createPurchaseInvoice / updatePurchaseInvoice', () => {
     });
   });
 
+  it('respeta el IVA impreso de la línea al crear y al editar', async () => {
+    const values = input({
+      lines: [
+        { description: 'A', quantity: '1', unitCost: '1000.02', vatRate: '21', lineType: 'TAXED', printedVatAmount: '210.01' },
+      ],
+    });
+    await createPurchaseInvoice(values);
+    await updatePurchaseInvoice('inv-1', values);
+    for (const { data } of [create.mock.calls[0][0], update.mock.calls[0][0]]) {
+      expect(data).toMatchObject({ subtotal: 1000.02, vatAmount: 210.01, total: 1210.03 });
+      expect(data.lines.create[0]).toMatchObject({ vatAmount: 210.01, total: 1210.03 });
+    }
+  });
+
   it('permite una nota de crédito con el mismo número que una factura', async () => {
     await createPurchaseInvoice(input({ voucherType: 'NOTA_CREDITO_A' }));
     expect(findFirstInvoice.mock.calls[0][0].where).toMatchObject({

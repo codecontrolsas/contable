@@ -71,15 +71,19 @@ describe('perceptionAmount', () => {
 });
 
 describe('stalePrintedFields', () => {
-  it.each(['quantity', 'unitCost', 'productId'])('cambiar %s borra el importe impreso de esa línea', (field) => {
-    expect(stalePrintedFields(`lines.1.${field}`, 'create')).toEqual(['lines.1.printedSubtotal']);
-    expect(stalePrintedFields(`lines.1.${field}`, 'edit')).toEqual(['lines.1.printedSubtotal', 'printedTotal']);
+  it.each(['quantity', 'unitCost', 'productId'])('cambiar %s borra el neto y el IVA impresos de esa línea', (field) => {
+    const line = ['lines.1.printedSubtotal', 'lines.1.printedVatAmount'];
+    expect(stalePrintedFields(`lines.1.${field}`, 'create')).toEqual(line);
+    expect(stalePrintedFields(`lines.1.${field}`, 'edit')).toEqual([...line, 'printedTotal']);
+  });
+
+  it.each(['vatRate', 'lineType'])('cambiar %s borra solo el IVA impreso de esa línea', (field) => {
+    expect(stalePrintedFields(`lines.1.${field}`, 'create')).toEqual(['lines.1.printedVatAmount']);
+    expect(stalePrintedFields(`lines.1.${field}`, 'edit')).toEqual(['lines.1.printedVatAmount', 'printedTotal']);
   });
 
   it.each([
     'lines',
-    'lines.0.vatRate',
-    'lines.0.lineType',
     'perceptions',
     'perceptions.0.rate',
     'perceptions.0.baseAmount',
@@ -90,7 +94,7 @@ describe('stalePrintedFields', () => {
     expect(stalePrintedFields(field, 'create')).toEqual([]);
   });
 
-  it.each(['notes', 'number', 'lines.0.description', 'lines.0.printedSubtotal', 'perceptions.0.jurisdiction', 'printedTotal'])(
+  it.each(['notes', 'number', 'lines.0.description', 'lines.0.printedSubtotal', 'lines.0.printedVatAmount', 'perceptions.0.jurisdiction', 'printedTotal'])(
     'cambiar %s no toca los importes impresos',
     (field) => {
       expect(stalePrintedFields(field, 'edit')).toEqual([]);
@@ -107,6 +111,8 @@ describe('savedInvoiceToFormAmounts', () => {
     vatRate: 21,
     lineType: 'TAXED' as const,
     subtotal: 1000,
+    vatAmount: 210,
+    total: 1210,
   };
   const iibb = { type: 'IIBB' as const, jurisdiction: 'Mendoza', rate: 3, baseAmount: 1000, amount: 30 };
 
@@ -122,6 +128,7 @@ describe('savedInvoiceToFormAmounts', () => {
           vatRate: '21',
           lineType: 'TAXED',
           printedSubtotal: '1000.00',
+          printedVatAmount: '210.00',
         },
       ],
       perceptions: [{ type: 'IIBB', jurisdiction: 'Mendoza', rate: '3', baseAmount: '1000', amount: '30' }],
@@ -129,6 +136,47 @@ describe('savedInvoiceToFormAmounts', () => {
       untypedTaxes: undefined,
     });
     expect(formAmounts(values)).toMatchObject({ subtotal: 1000, vatAmount: 210, otherTaxes: 30, total: 1240 });
+  });
+
+  it.each([
+    { name: 'IVA informado por AFIP', unitCost: 1000.02, quantity: 1, subtotal: 1000.02, vatAmount: 210.01, total: 1210.03 },
+    { name: 'neto ajustado al total impreso', unitCost: 333.33, quantity: 3, subtotal: 1000.5, vatAmount: 210, total: 1210.5 },
+  ])('conserva neto e IVA cuando el IVA no es neto × alícuota: $name', ({ unitCost, quantity, subtotal, vatAmount, total }) => {
+    const values = savedInvoiceToFormAmounts({
+      lines: [{ ...line, unitCost, quantity, subtotal, vatAmount, total }],
+      perceptions: [],
+      otherTaxes: 0,
+      total,
+    });
+    expect(formAmounts(values)).toMatchObject({ subtotal, netTaxed: subtotal, vatAmount, otherTaxes: 0, total });
+  });
+
+  it('cambiar la alícuota descarta el IVA guardado', () => {
+    const values = savedInvoiceToFormAmounts({
+      lines: [{ ...line, subtotal: 10, unitCost: 10, vatAmount: 2.11, total: 12.11 }],
+      perceptions: [],
+      otherTaxes: 0,
+      total: 12.11,
+    });
+    expect(formAmounts(values).vatAmount).toBe(2.11);
+    const stale = stalePrintedFields('lines.0.vatRate', 'edit');
+    expect(stale).toContain('lines.0.printedVatAmount');
+    const edited = formAmounts({
+      lines: [{ ...values.lines[0], vatRate: '27', printedVatAmount: undefined }],
+      perceptions: [],
+    });
+    expect(edited).toMatchObject({ subtotal: 10, vatAmount: 2.7, total: 12.7 });
+  });
+
+  it('no suma dos veces los tributos de una línea genérica de AFIP igual al total', () => {
+    const values = savedInvoiceToFormAmounts({
+      lines: [{ ...line, unitCost: 1240, vatRate: 0, subtotal: 1240, vatAmount: 0, total: 1240 }],
+      perceptions: [],
+      otherTaxes: 30,
+      total: 1240,
+    });
+    expect(values.untypedTaxes).toBeUndefined();
+    expect(formAmounts(values)).toMatchObject({ subtotal: 1240, vatAmount: 0, otherTaxes: 0, total: 1240 });
   });
 
   it('conserva los tributos importados sin percepción detallada', () => {

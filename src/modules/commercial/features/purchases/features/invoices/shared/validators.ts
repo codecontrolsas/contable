@@ -55,6 +55,7 @@ export const purchaseInvoiceLineSchema = z.object({
   vatRate: z.string().regex(/^\d+(\.\d{1,2})?$/, 'Alícuota de IVA inválida'),
   lineType: z.enum(['TAXED', 'NON_TAXED', 'EXEMPT']),
   printedSubtotal: z.string().regex(/^\d+(\.\d{1,2})?$/, 'Importe impreso inválido').optional(),
+  printedVatAmount: z.string().regex(/^\d+(\.\d{1,2})?$/, 'IVA impreso inválido').optional(),
   purchaseOrderLineId: z.string().uuid().optional().or(z.literal('')),
 });
 

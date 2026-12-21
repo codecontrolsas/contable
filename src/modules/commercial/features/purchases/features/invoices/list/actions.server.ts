@@ -836,6 +836,7 @@ async function buildPurchaseInvoiceData(input: PurchaseInvoiceFormInput, company
       vatRate: parseFloat(line.vatRate),
       lineType: line.lineType,
       printedSubtotal: line.printedSubtotal ? parseFloat(line.printedSubtotal) : null,
+      printedVatAmount: line.printedVatAmount ? parseFloat(line.printedVatAmount) : null,
     })),
     perceptions: parsed.perceptions.map((p) => ({ amount: parseFloat(p.amount) })),
     untypedTaxes: parsed.untypedTaxes ? parseFloat(parsed.untypedTaxes) : 0,

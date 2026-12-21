@@ -21,6 +21,7 @@ export function formAmounts(values: Partial<PurchaseInvoiceFormInput>): Purchase
       vatRate: toAmount(line.vatRate),
       lineType: line.lineType,
       printedSubtotal: toOptionalAmount(line.printedSubtotal),
+      printedVatAmount: toOptionalAmount(line.printedVatAmount),
     })),
     perceptions: (values.perceptions ?? []).map((p) => ({ amount: toAmount(p.amount) })),
     untypedTaxes: toAmount(values.untypedTaxes),
@@ -34,9 +35,10 @@ export function perceptionAmount(rate: string, baseAmount: string): string | nul
   return cents > 0 ? (cents / 100).toFixed(2) : null;
 }
 
-type PrintedField = `lines.${number}.printedSubtotal` | 'printedTotal';
+type PrintedField = `lines.${number}.${'printedSubtotal' | 'printedVatAmount'}` | 'printedTotal';
 
 const LINE_NET_FIELD = /^lines\.(\d+)\.(?:quantity|unitCost|productId)$/;
+const LINE_VAT_FIELD = /^lines\.(\d+)\.(?:quantity|unitCost|productId|vatRate|lineType)$/;
 const AMOUNT_FIELD =
   /^(?:lines(?:\.\d+\.(?:quantity|unitCost|productId|vatRate|lineType))?|perceptions(?:\.\d+\.(?:rate|baseAmount|amount))?|untypedTaxes)$/;
 
@@ -47,8 +49,10 @@ const AMOUNT_FIELD =
  */
 export function stalePrintedFields(field: string, mode: 'create' | 'edit'): PrintedField[] {
   const stale: PrintedField[] = [];
-  const line = LINE_NET_FIELD.exec(field);
-  if (line) stale.push(`lines.${Number(line[1])}.printedSubtotal`);
+  const net = LINE_NET_FIELD.exec(field);
+  if (net) stale.push(`lines.${Number(net[1])}.printedSubtotal`);
+  const vat = LINE_VAT_FIELD.exec(field);
+  if (vat) stale.push(`lines.${Number(vat[1])}.printedVatAmount`);
   if (mode === 'edit' && AMOUNT_FIELD.test(field)) stale.push('printedTotal');
   return stale;
 }
@@ -68,6 +72,8 @@ interface SavedInvoiceAmounts {
     vatRate: number;
     lineType: InvoiceLineType;
     subtotal: number;
+    vatAmount: number;
+    total: number;
   }[];
   perceptions: {
     type: PerceptionType;
@@ -87,7 +93,10 @@ interface SavedInvoiceAmounts {
 export function savedInvoiceToFormAmounts(
   invoice: SavedInvoiceAmounts
 ): Pick<PurchaseInvoiceFormInput, 'lines' | 'perceptions' | 'printedTotal' | 'untypedTaxes'> {
-  const untypedTaxes = untypedTaxesOf(invoice.otherTaxes, invoice.perceptions);
+  // Una importación de AFIP sin netos tiene una sola línea igual al total, que ya incluye
+  // los tributos: sumarlos otra vez subiría el total de la factura.
+  const outsideLines = invoice.total - invoice.lines.reduce((acc, line) => acc + line.total, 0);
+  const untypedTaxes = untypedTaxesOf(Math.min(invoice.otherTaxes, outsideLines), invoice.perceptions);
 
   return {
     lines: invoice.lines.map((line) => ({
@@ -98,6 +107,7 @@ export function savedInvoiceToFormAmounts(
       vatRate: line.vatRate.toString(),
       lineType: line.lineType,
       printedSubtotal: line.subtotal.toFixed(2),
+      printedVatAmount: line.vatAmount.toFixed(2),
     })),
     perceptions: invoice.perceptions.map((p) => ({
       type: p.type,

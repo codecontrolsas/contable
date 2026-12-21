@@ -6,6 +6,7 @@ export interface PurchaseAmountLine {
   vatRate: number;
   lineType: InvoiceLineType; // TAXED | NON_TAXED | EXEMPT
   printedSubtotal?: number | null; // importe impreso; prevalece dentro de la tolerancia
+  printedVatAmount?: number | null; // IVA impreso o guardado; prevalece dentro de la tolerancia
 }
 
 export interface PurchaseAmounts {
@@ -19,7 +20,7 @@ export interface PurchaseAmounts {
   total: number;
 }
 
-/** Diferencia máxima (en pesos) entre el total impreso y el calculado que se ajusta. */
+/** Diferencia máxima (en pesos) entre un total o un IVA impreso y el calculado que se acepta. */
 export const TOTAL_TOLERANCE = 1;
 
 /** Pesos a centavos enteros, sin arrastrar errores de coma flotante. */
@@ -43,8 +44,12 @@ export function computePurchaseAmounts(input: {
     const usePrinted =
       l.printedSubtotal != null && Math.abs(l.printedSubtotal - raw) <= tolerance;
     const subtotal = toCents(usePrinted ? (l.printedSubtotal as number) : raw);
-    const vatAmount = l.lineType === 'TAXED' ? Math.round((subtotal * l.vatRate) / 100) : 0;
-    return { type: l.lineType, subtotal, vatAmount };
+    if (l.lineType !== 'TAXED') return { type: l.lineType, subtotal, vatAmount: 0 };
+
+    const calculatedVat = Math.round((subtotal * l.vatRate) / 100);
+    const printedVat = l.printedVatAmount != null ? toCents(l.printedVatAmount) : calculatedVat;
+    const usePrintedVat = Math.abs(printedVat - calculatedVat) <= toCents(TOTAL_TOLERANCE);
+    return { type: l.lineType, subtotal, vatAmount: usePrintedVat ? printedVat : calculatedVat };
   });
 
   const otherTaxes =

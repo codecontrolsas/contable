@@ -39,6 +39,19 @@ describe('computePurchaseAmounts', () => {
     expect(r.total).toBe(136.5);
   });
 
+  it('usa el IVA impreso de la línea si difiere hasta $1 del calculado', () => {
+    const lines = [line({ unitCost: 1000.02, printedVatAmount: 210.01 })];
+    expect(computePurchaseAmounts({ lines, perceptions: [] })).toMatchObject({ subtotal: 1000.02, vatAmount: 210.01, total: 1210.03 });
+    expect(computePurchaseAmounts({ lines: [line({ printedVatAmount: 22 })], perceptions: [] }).vatAmount).toBe(22);
+    expect(computePurchaseAmounts({ lines: [line({ printedVatAmount: 20 })], perceptions: [] }).vatAmount).toBe(20);
+  });
+
+  it('ignora el IVA impreso fuera de la tolerancia o en líneas no gravadas', () => {
+    expect(computePurchaseAmounts({ lines: [line({ printedVatAmount: 22.01 })], perceptions: [] }).vatAmount).toBe(21);
+    expect(computePurchaseAmounts({ lines: [line({ printedVatAmount: 19.99 })], perceptions: [] }).vatAmount).toBe(21);
+    expect(computePurchaseAmounts({ lines: [line({ lineType: 'EXEMPT', printedVatAmount: 0.5 })], perceptions: [] }).vatAmount).toBe(0);
+  });
+
   it('lleva IVA 0 en líneas no gravadas y exentas aunque tengan alícuota', () => {
     const r = computePurchaseAmounts({ lines: [line({ lineType: 'NON_TAXED' }), line({ lineType: 'EXEMPT' })], perceptions: [] });
     expect(r.vatAmount).toBe(0);
