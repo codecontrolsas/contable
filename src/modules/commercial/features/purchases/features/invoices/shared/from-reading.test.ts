@@ -550,3 +550,75 @@ describe('purchaseFormFromReading: moneda', () => {
     expect(result.values.notes).toBeUndefined();
   });
 });
+
+describe('purchaseFormFromReading: notas de crédito', () => {
+  const notaCredito: ReadInvoice = {
+    ...facturaA,
+    voucherType: 'NOTA_CREDITO_A',
+    lines: [line({ unitPrice: -500, subtotal: -1000 }), line({ description: 'Tuerca', quantity: -1, unitPrice: 200, subtotal: -200 })],
+    perceptions: [perception({ baseAmount: -1200, amount: -36 })],
+    total: -1488,
+  };
+
+  it('con todas las líneas en negativo carga los importes en positivo', () => {
+    const result = map(notaCredito);
+    expect(result.values).toMatchObject({
+      voucherType: 'NOTA_CREDITO_A',
+      lines: [
+        { quantity: '2', unitCost: '500', printedSubtotal: '1000' },
+        { quantity: '1', unitCost: '200', printedSubtotal: '200' },
+      ],
+      perceptions: [{ type: 'IIBB', baseAmount: '1200', amount: '36' }],
+      printedTotal: '1488',
+    });
+    expect(result.review).toEqual([]);
+    expect(result.lineReview).toEqual([]);
+    expect(formAmounts(result.values).total).toBe(1488);
+  });
+
+  it('una nota de crédito con líneas positivas y negativas reparte el descuento como siempre', () => {
+    const result = map({
+      ...facturaA,
+      voucherType: 'NOTA_CREDITO_A',
+      lines: [line(), line({ description: 'Bonificación', quantity: 1, unitPrice: -100, subtotal: -100 })],
+    });
+    expect(result.values.lines).toMatchObject([{ printedSubtotal: '900' }]);
+    expect(result.notices[0]).toMatch(/Repartimos el descuento/);
+  });
+
+  it('en una factura las líneas negativas siguen siendo descuentos', () => {
+    const result = map({ ...facturaA, lines: [line({ unitPrice: -500, subtotal: -1000 })], total: -1240 });
+    expect(result.values.lines).toEqual([]);
+    expect(result.values.printedTotal).toBeUndefined();
+    expect(result.review).toContain('total');
+  });
+});
+
+describe('purchaseFormFromReading: jurisdicción de IIBB', () => {
+  const jurisdictionOf = (jurisdiction: string | null, type: ReadPerception['type'] = 'IIBB') =>
+    map({ ...facturaA, perceptions: [perception({ type, jurisdiction })] }).values.perceptions?.[0]
+      .jurisdiction;
+
+  it.each([
+    ['BUENOS AIRES', 'Buenos Aires'],
+    ['Provincia de Buenos Aires', 'Buenos Aires'],
+    ['Pcia. de Córdoba', 'Córdoba'],
+    ['cordoba', 'Córdoba'],
+    ['Prov. de Entre Rios', 'Entre Ríos'],
+    ['Provincia del Neuquen', 'Neuquén'],
+    ['  tucuman ', 'Tucumán'],
+    ['CABA', 'CABA'],
+    ['C.A.B.A.', 'CABA'],
+    ['Ciudad Autónoma de Buenos Aires', 'CABA'],
+    ['Capital Federal', 'CABA'],
+    ['Santiago del Estero', 'Santiago del Estero'],
+  ])('"%s" es %s', (read, expected) => expect(jurisdictionOf(read)).toBe(expected));
+
+  it('si no coincide con ninguna, queda el texto leído', () => {
+    expect(jurisdictionOf('Rosario')).toBe('Rosario');
+    expect(jurisdictionOf(null)).toBeUndefined();
+  });
+
+  it('una municipal conserva el municipio leído', () =>
+    expect(jurisdictionOf('CORDOBA', 'MUNICIPAL')).toBe('CORDOBA'));
+});

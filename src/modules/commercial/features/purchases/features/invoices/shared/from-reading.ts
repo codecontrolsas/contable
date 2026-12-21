@@ -4,6 +4,7 @@ import type { ReviewField } from '@/shared/lib/document-ai/invoice-schema';
 import type { ReadInvoice } from '@/shared/lib/document-ai/normalize';
 import { formatCurrency } from '@/shared/utils/formatters';
 import { parseImportedDate } from '@/shared/utils/import-dates';
+import { matchIibbJurisdiction } from '@/modules/commercial/shared/iibb-jurisdictions';
 import type { ProductSelectItem, SupplierSelectItem } from '../list/actions.server';
 import {
   VOUCHER_TYPE_LABELS,
@@ -122,11 +123,43 @@ function amountsDisagree({ quantity, unitPrice, subtotal }: ReadLine): boolean {
   return difference > 0.01 && difference > roundTo(Math.abs(subtotal) * 0.01, 4);
 }
 
+/** Importe de la línea: el subtotal, o precio × cantidad; null si no se leyó. */
+function readAmount(line: ReadLine): number | null {
+  return line.subtotal ?? (line.unitPrice === null ? null : line.unitPrice * (line.quantity ?? 1));
+}
+
+const absolute = (value: number | null): number | null => (value === null ? null : Math.abs(value));
+
+/**
+ * Hay notas de crédito que imprimen todos los importes en negativo: se cargan en positivo, porque el
+ * tipo de comprobante ya dice que restan. Si solo algunas líneas son negativas, son descuentos y se
+ * reparten como en una factura. Devuelve la misma lectura si no hay nada que dar vuelta.
+ */
+function withPositiveCreditNote(reading: ReadInvoice): ReadInvoice {
+  if (!reading.voucherType?.startsWith('NOTA_CREDITO_')) return reading;
+  const amounts = reading.lines.map(readAmount).filter((amount) => amount !== null);
+  if (!amounts.some((amount) => amount < 0) || amounts.some((amount) => amount > 0)) return reading;
+  return {
+    ...reading,
+    lines: reading.lines.map((line) => ({
+      ...line,
+      quantity: absolute(line.quantity),
+      unitPrice: absolute(line.unitPrice),
+      subtotal: absolute(line.subtotal),
+    })),
+    perceptions: reading.perceptions.map((item) => ({
+      ...item,
+      baseAmount: absolute(item.baseAmount),
+      amount: absolute(item.amount),
+    })),
+    total: absolute(reading.total),
+  };
+}
+
 function draftLine(line: ReadLine, rate: number, vatIncluded: boolean): DraftLine {
   const rounded = roundTo(line.quantity ?? 0, 3);
   const quantity = rounded > 0 ? rounded : null;
-  const amount =
-    line.subtotal ?? (line.unitPrice === null ? null : line.unitPrice * (line.quantity ?? 1));
+  const amount = readAmount(line);
   const vatRate = lineVatRate(line, vatIncluded);
   return {
     description: line.description,
@@ -216,6 +249,12 @@ function toFormLine(line: DraftLine): PurchaseInvoiceLineInput {
   };
 }
 
+/** La de IIBB con el nombre de la lista si coincide con una; si no, la leída. IVA no lleva. */
+function perceptionJurisdiction({ type, jurisdiction }: ReadInvoice['perceptions'][number]): string | undefined {
+  if (type === 'IVA' || jurisdiction === null) return undefined;
+  return (type === 'IIBB' && matchIibbJurisdiction(jurisdiction)) || jurisdiction;
+}
+
 /** Separa las percepciones del formulario de los otros tributos, que van como líneas no gravadas. */
 function mapPerceptions(
   read: ReadInvoice['perceptions'],
@@ -254,7 +293,7 @@ function mapPerceptions(
     if (item.rate === null || baseCents < 0) incomplete = true;
     perceptions.push({
       type: item.type,
-      jurisdiction: item.type === 'IVA' ? undefined : (item.jurisdiction ?? undefined),
+      jurisdiction: perceptionJurisdiction(item),
       rate: String(roundTo(item.rate ?? 0, 3)),
       baseAmount: centsToText(Math.max(0, baseCents)),
       amount: centsToText(cents),
@@ -275,9 +314,10 @@ function detectWrongCompany(
 
 /** Pasa la factura leída a valores del formulario, con lo que el usuario tiene que revisar. */
 export function purchaseFormFromReading(
-  reading: ReadInvoice,
+  read: ReadInvoice,
   ctx: ReadingContext
 ): PurchaseReadingResult {
+  const reading = withPositiveCreditNote(read);
   const { issuer } = reading;
   const review = new Set<ReviewField>(reading.doubtful);
   const notices: string[] = [];
@@ -338,6 +378,9 @@ export function purchaseFormFromReading(
   }
 
   const vatIncluded = /_[BC]$/.test(voucherType ?? '');
+  if (reading !== read) {
+    notices.push('La nota de crédito trae los importes en negativo: los cargamos en positivo.');
+  }
   const drafts = reading.lines.map((line) => {
     const draft = draftLine(line, rate, vatIncluded);
     const { productId, onlyByOwnCode } = matchProduct(line, ctx.products, supplier?.id);

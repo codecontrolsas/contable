@@ -30,3 +30,43 @@ export const JURISDICTION_MAP: Record<string, string> = {
 export const IIBB_JURISDICTIONS = Object.keys(JURISDICTION_MAP).sort((a, b) =>
   JURISDICTION_MAP[a].localeCompare(JURISDICTION_MAP[b])
 );
+
+/** Minúsculas, sin acentos, sin puntos y con un solo espacio entre palabras. */
+function simplify(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/\./g, '')
+    .replace(/[,\s]+/g, ' ')
+    .trim();
+}
+
+const PROVINCE_PREFIX = /^(?:provincia|pcia|prov)\s+(?:del?\s+)?/;
+
+/** Otros nombres con que se imprime una jurisdicción, ya simplificados. */
+const ALIASES = new Map([
+  ['ciudad autonoma de buenos aires', 'CABA'],
+  ['ciudad de buenos aires', 'CABA'],
+  ['capital federal', 'CABA'],
+  ['bs as', 'Buenos Aires'],
+  ['bsas', 'Buenos Aires'],
+  ['pba', 'Buenos Aires'],
+  ['tierra del fuego antartida e islas del atlantico sur', 'Tierra del Fuego'],
+]);
+
+const BY_SIMPLE_NAME = new Map(IIBB_JURISDICTIONS.map((name) => [simplify(name), name]));
+
+/**
+ * La jurisdicción de IIBB con el nombre de la lista ('Pcia. de Córdoba' → 'Córdoba'), sin importar
+ * acentos, mayúsculas ni el prefijo "Provincia de". `null` si no coincide con ninguna.
+ */
+export function matchIibbJurisdiction(text: string): string | null {
+  const simple = simplify(text);
+  const withoutPrefix = simple.replace(PROVINCE_PREFIX, '');
+  for (const candidate of [simple, withoutPrefix]) {
+    const match = BY_SIMPLE_NAME.get(candidate) ?? ALIASES.get(candidate);
+    if (match) return match;
+  }
+  return null;
+}
