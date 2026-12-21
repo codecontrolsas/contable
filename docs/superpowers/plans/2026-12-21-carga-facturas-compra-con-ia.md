@@ -34,7 +34,7 @@
 
 ---
 
-### Tarea 1: Cálculo único de importes de compra
+### Task 1: Cálculo único de importes de compra
 
 **Files:**
 - Create: `src/modules/commercial/features/purchases/features/invoices/shared/amounts.ts`
@@ -103,7 +103,7 @@ it('no ajusta diferencias mayores a $1', () => {
 - [ ] **Step 4:** Mismo comando → PASS.
 - [ ] **Step 5:** Commit `feat(purchases): cálculo único de importes con percepciones`.
 
-### Tarea 2: Guardar tipo de línea y percepciones; número único por tipo de comprobante
+### Task 2: Guardar tipo de línea y percepciones; número único por tipo de comprobante
 
 **Files:**
 - Modify: `.../purchases/features/invoices/shared/validators.ts`, `.../invoices/list/actions.server.ts` (`getPurchaseInvoiceById`, `createPurchaseInvoice`, `updatePurchaseInvoice`), `.../invoices/list/lib/afip-import.server.ts` (clave de duplicados), `src/modules/accounting/features/opening-balances/actions.server.ts` (control de unicidad), `src/modules/accounting/features/integrations/commercial/index.ts` (`createJournalEntryForPurchaseInvoice`), `prisma/schema.prisma`
@@ -162,7 +162,7 @@ it('al editar reemplaza las percepciones', async () => {
 - [ ] **Step 5:** Tests → PASS y `npm run check-types` sin errores nuevos salvo los del formulario, que resuelve la Tarea 3 (dar valores por defecto si hace falta para que compile).
 - [ ] **Step 6:** Commit `feat(purchases): percepciones, tipo de línea y unicidad por tipo de comprobante`.
 
-### Tarea 3: Tipo de línea y percepciones en el formulario y el detalle
+### Task 3: Tipo de línea y percepciones en el formulario y el detalle
 
 **Files:**
 - Modify: `.../invoices/create/components/_PurchaseInvoiceForm.tsx`, `.../edit/EditPurchaseInvoice.tsx`, `.../detail/PurchaseInvoiceDetail.tsx`
@@ -197,7 +197,7 @@ it('calcula con textos del formulario e ignora campos vacíos', () => {
 - [ ] **Step 5: Verificar en el navegador:** crear a mano una Factura A de $1.000 + 21% + IIBB $30 → detalle con total $1.240 y la percepción. Editarla sin tocar nada → mismo total. Confirmarla → el asiento balancea.
 - [ ] **Step 6:** Commit `feat(purchases): percepciones y tipo de línea en el formulario`.
 
-### Tarea 4: Configuración y preparación del archivo
+### Task 4: Configuración y preparación del archivo
 
 **Files:**
 - Create en `src/shared/lib/document-ai/`: `config.server.ts`, `errors.ts`, `prepare-file.server.ts`, `types.ts`
@@ -255,7 +255,7 @@ it('no confía en la extensión', async () => {
 - [ ] **Step 2:** `npx vitest run src/shared/lib/document-ai` → FAIL. **Step 3:** Instalar `unpdf` e implementar. **Step 4:** → PASS.
 - [ ] **Step 5:** Commit `feat(document-ai): configuración y preparación de archivos`.
 
-### Tarea 5: Lector de facturas con Claude y MiniMax
+### Task 5: Lector de facturas con Claude y MiniMax
 
 **Files:**
 - Create en `src/shared/lib/document-ai/`: `invoice-schema.ts`, `normalize.ts`, `invoice-prompt.ts`, `extract.server.ts`, `read-invoice.server.ts`, `index.ts`
@@ -334,7 +334,7 @@ it('no registra el contenido del documento', async () => {
 - [ ] **Step 2:** `npx vitest run src/shared/lib/document-ai` → FAIL. **Step 3:** Instalar el SDK e implementar. **Step 4:** → PASS, y `npm run check-types`.
 - [ ] **Step 5:** Commit `feat(document-ai): lectura de facturas con Claude y MiniMax`.
 
-### Tarea 6: De la lectura al formulario de compra
+### Task 6: De la lectura al formulario de compra
 
 **Files:**
 - Create: `.../purchases/features/invoices/shared/from-reading.ts` · Test: `.../shared/from-reading.test.ts`
@@ -382,7 +382,7 @@ expect(map(dosProductosMismoNombre).values.lines?.[0].productId).toBeUndefined()
 - [ ] **Step 2:** → FAIL. **Step 3:** Implementar. **Step 4:** → PASS.
 - [ ] **Step 5:** Commit `feat(purchases): traducir la lectura al formulario`.
 
-### Tarea 7: Server actions de lectura y adjunto
+### Task 7: Server actions de lectura y adjunto
 
 **Files:**
 - Create: `.../invoices/create/reading-actions.server.ts` · Test: `.../create/reading-actions.server.test.ts`
@@ -406,7 +406,7 @@ Decisiones:
 - [ ] **Step 2:** → FAIL. **Step 3:** Implementar. **Step 4:** → PASS.
 - [ ] **Step 5:** Commit `feat(purchases): acciones para leer y adjuntar la factura`.
 
-### Tarea 8: Pantalla de carga desde archivo
+### Task 8: Pantalla de carga desde archivo
 
 **Files:**
 - Create en `.../invoices/create/components/`: `_PurchaseInvoiceFromFile.tsx` (estados), `_FilePreview.tsx`, `_ReadingNotices.tsx`, `_CreateSupplierFromReading.tsx`; `src/shared/utils/downscale-image.ts`
@@ -434,7 +434,7 @@ Decisiones:
 - [ ] **Step 3: Verificar en el navegador** con el lector simulado (sin gastar API): lectura completa; proveedor inexistente; total que no cierra; duplicado; PDF escaneado con MiniMax y archivo rechazado por Claude (en ambos, cancelar la autorización no envía nada); fallo del adjunto (una sola factura creada); doble clic en Guardar (una sola factura); ancho de celular. Capturas de escritorio y celular.
 - [ ] **Step 4:** Commit `feat(purchases): cargar factura de compra desde archivo`.
 
-### Tarea 9: Documentación y prueba real
+### Task 9: Documentación y prueba real
 
 **Files:**
 - Modify: `src/modules/help/features/guide/components/_CommercialGuide.tsx` (Facturas de Compra), `docs/modules/commercial.md`, `docs/architecture/data-model.md`, `docs/architecture/project-structure.md`, `docs/infrastructure/setup.md` y `deployment.md` (variables)
