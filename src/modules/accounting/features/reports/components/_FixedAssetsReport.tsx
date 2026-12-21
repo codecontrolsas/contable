@@ -1,17 +1,22 @@
 'use client';
 
+import { Download, Loader2 } from 'lucide-react';
 import { useState } from 'react';
-import { Loader2, Download } from 'lucide-react';
-import moment from 'moment';
 
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/components/ui/card';
-import { Button } from '@/shared/components/ui/button';
 import { Badge } from '@/shared/components/ui/badge';
+import { Button } from '@/shared/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/shared/components/ui/card';
 import { exportToExcel, type ExcelColumn } from '@/shared/lib/excel-export';
 import { logger } from '@/shared/lib/logger';
 
-import { getFixedAssetsRegister } from '../actions.server';
 import { formatAmount } from '../../../shared/utils';
+import { getFixedAssetsRegister } from '../actions.server';
 
 const methodLabels: Record<string, string> = {
   STRAIGHT_LINE: 'Línea Recta',
@@ -48,6 +53,7 @@ export function _FixedAssetsReport({ companyId }: Props) {
     if (!data) return;
 
     const flatData = data.items.map((item) => ({
+      description: item.description || '-',
       internNumber: item.internNumber || '-',
       domain: item.domain || '-',
       typeName: item.typeName || '-',
@@ -62,8 +68,9 @@ export function _FixedAssetsReport({ companyId }: Props) {
     }));
 
     flatData.push({
+      description: 'TOTALES',
       internNumber: '',
-      domain: 'TOTALES',
+      domain: '',
       typeName: '',
       brandModel: '',
       method: '',
@@ -76,6 +83,7 @@ export function _FixedAssetsReport({ companyId }: Props) {
     });
 
     const columns: ExcelColumn[] = [
+      { key: 'description', title: 'Descripción', width: 28 },
       { key: 'internNumber', title: 'N° Interno', width: 12 },
       { key: 'domain', title: 'Dominio', width: 12 },
       { key: 'typeName', title: 'Tipo', width: 15 },
@@ -139,11 +147,15 @@ export function _FixedAssetsReport({ companyId }: Props) {
               </div>
               <div className="rounded-lg bg-muted p-3">
                 <p className="text-xs text-muted-foreground">Dep. Acumulada Total</p>
-                <p className="text-lg font-semibold">{formatAmount(data.totals.totalDepreciated)}</p>
+                <p className="text-lg font-semibold">
+                  {formatAmount(data.totals.totalDepreciated)}
+                </p>
               </div>
               <div className="rounded-lg bg-muted p-3">
                 <p className="text-xs text-muted-foreground">Valor Libro Total</p>
-                <p className="text-lg font-semibold">{formatAmount(data.totals.currentBookValue)}</p>
+                <p className="text-lg font-semibold">
+                  {formatAmount(data.totals.currentBookValue)}
+                </p>
               </div>
             </div>
 
@@ -167,7 +179,9 @@ export function _FixedAssetsReport({ companyId }: Props) {
                     <tr key={item.vehicleId} className="border-b hover:bg-muted/50">
                       <td className="p-2">
                         <div>
-                          <span className="font-medium">{item.internNumber || item.domain || '-'}</span>
+                          <span className="font-medium">
+                            {item.description || item.internNumber || item.domain || '-'}
+                          </span>
                           {item.brandName && (
                             <span className="text-xs text-muted-foreground ml-1">
                               {item.brandName} {item.modelName}
@@ -193,14 +207,20 @@ export function _FixedAssetsReport({ companyId }: Props) {
                       </td>
                       <td className="p-2 text-right">{formatAmount(item.grossValue)}</td>
                       <td className="p-2 text-right">{formatAmount(item.totalDepreciated)}</td>
-                      <td className="p-2 text-right font-medium">{formatAmount(item.currentBookValue)}</td>
-                      <td className="p-2 text-right hidden sm:table-cell">{item.percentDepreciated}%</td>
+                      <td className="p-2 text-right font-medium">
+                        {formatAmount(item.currentBookValue)}
+                      </td>
+                      <td className="p-2 text-right hidden sm:table-cell">
+                        {item.percentDepreciated}%
+                      </td>
                     </tr>
                   ))}
                 </tbody>
                 <tfoot>
                   <tr className="border-t-2 font-semibold">
-                    <td className="p-2" colSpan={4}>TOTALES ({data.count} equipos)</td>
+                    <td className="p-2" colSpan={4}>
+                      TOTALES ({data.count} equipos)
+                    </td>
                     <td className="p-2 text-right">{formatAmount(data.totals.grossValue)}</td>
                     <td className="p-2 text-right">{formatAmount(data.totals.totalDepreciated)}</td>
                     <td className="p-2 text-right">{formatAmount(data.totals.currentBookValue)}</td>

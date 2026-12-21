@@ -1,11 +1,11 @@
 'use client';
 
-import { useState } from 'react';
-import { useQuery, useMutation } from '@tanstack/react-query';
-import { toast } from 'sonner';
-import { useRouter } from 'next/navigation';
-import moment from 'moment';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Calculator, Loader2 } from 'lucide-react';
+import moment from 'moment';
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { toast } from 'sonner';
 
 import { Button } from '@/shared/components/ui/button';
 import {
@@ -18,11 +18,11 @@ import {
 } from '@/shared/components/ui/dialog';
 import { Label } from '@/shared/components/ui/label';
 
+import { DateInput } from '@/shared/components/common/_DateInput';
 import {
   getPendingDepreciationsSummary,
   postAllPendingDepreciations,
-} from '@/modules/equipment/features/depreciation/actions.server';
-import { DateInput } from '@/shared/components/common/_DateInput';
+} from '../../depreciation/actions.server';
 
 interface Props {
   open: boolean;
@@ -73,11 +73,7 @@ export function _BulkDepreciationDialog({ open, onOpenChange }: Props) {
         <div className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="upToDate">Contabilizar hasta</Label>
-            <DateInput
-              id="upToDate"
-              value={upToDate}
-              onChange={(_, raw) => setUpToDate(raw)}
-            />
+            <DateInput id="upToDate" value={upToDate} onChange={(_, raw) => setUpToDate(raw)} />
           </div>
 
           {isLoading ? (
@@ -92,7 +88,7 @@ export function _BulkDepreciationDialog({ open, onOpenChange }: Props) {
                   <p className="text-lg font-semibold">{summary.totalEntries}</p>
                 </div>
                 <div>
-                  <p className="text-muted-foreground">Equipos afectados</p>
+                  <p className="text-muted-foreground">Bienes afectados</p>
                   <p className="text-lg font-semibold">{summary.vehicleCount}</p>
                 </div>
               </div>

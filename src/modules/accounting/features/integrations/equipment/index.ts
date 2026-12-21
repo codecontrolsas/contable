@@ -22,10 +22,12 @@
  *    - Haber: Bienes de Uso (valor bruto)
  */
 
-import moment from 'moment';
 import { Prisma } from '@/generated/prisma/client';
-import { prisma } from '@/shared/lib/prisma';
 import { logger } from '@/shared/lib/logger';
+import { prisma } from '@/shared/lib/prisma';
+import moment from 'moment';
+import { buildDisposalLines } from '../../fixed-assets/depreciation/lib/value-adjustment';
+import { getFixedAssetLabel } from '../../fixed-assets/lib/labels';
 
 // Tipo para el cliente de transacción de Prisma
 type PrismaTransactionClient = Omit<
@@ -73,7 +75,7 @@ async function createJournalEntry(
     description: string;
     lines: JournalEntryLineInput[];
   },
-  tx: PrismaTransactionClient,
+  tx: PrismaTransactionClient
 ): Promise<string | null> {
   const { companyId, date, description, lines } = input;
 
@@ -83,7 +85,7 @@ async function createJournalEntry(
 
   if (Math.abs(totalDebit - totalCredit) > 0.01) {
     throw new Error(
-      `El asiento no está balanceado. Debe: ${totalDebit.toFixed(2)}, Haber: ${totalCredit.toFixed(2)}`,
+      `El asiento no está balanceado. Debe: ${totalDebit.toFixed(2)}, Haber: ${totalCredit.toFixed(2)}`
     );
   }
 
@@ -97,7 +99,10 @@ async function createJournalEntry(
     throw new Error('No se encontró configuración contable');
   }
 
-  if (settings.lockedUntilDate && moment(date).isSameOrBefore(moment(settings.lockedUntilDate), 'day')) {
+  if (
+    settings.lockedUntilDate &&
+    moment(date).isSameOrBefore(moment(settings.lockedUntilDate), 'day')
+  ) {
     throw new Error(
       `No se puede generar el asiento contable: el período está cerrado para la fecha ${moment(date).format('DD/MM/YYYY')}. Contacte al contador para reabrir el período.`
     );
@@ -169,7 +174,7 @@ async function createJournalEntry(
 export async function createJournalEntryForAssetSale(
   vehicleId: string,
   companyId: string,
-  tx: PrismaTransactionClient,
+  tx: PrismaTransactionClient
 ) {
   const settings = await getEquipmentAccountingSettings(companyId, tx);
 
@@ -187,58 +192,42 @@ export async function createJournalEntryForAssetSale(
   const depreciation = await tx.vehicleDepreciation.findUnique({
     where: { vehicleId },
     include: {
-      vehicle: { select: { internNumber: true, domain: true } },
+      vehicle: { select: { id: true, internNumber: true, domain: true, description: true } },
     },
   });
 
   if (!depreciation) {
-    logger.warn('Equipo sin depreciación configurada - asiento de baja omitido', {
+    logger.warn('Bien de uso sin depreciación configurada - asiento de baja omitido', {
       data: { vehicleId },
     });
     return null;
   }
 
-  const grossValue = Number(depreciation.grossValue);
-  const totalDepreciated = Number(depreciation.totalDepreciated);
   const bookValue = Number(depreciation.currentBookValue);
-  const vehicleLabel =
-    depreciation.vehicle.internNumber || depreciation.vehicle.domain || vehicleId.slice(0, 8);
+  const vehicleLabel = getFixedAssetLabel(depreciation.vehicle);
 
-  const lines: JournalEntryLineInput[] = [
-    // Reversar depreciación acumulada
+  const lines = buildDisposalLines(
     {
-      accountId: settings.accumulatedDepreciationAccountId,
-      debit: totalDepreciated,
-      credit: 0,
-      description: `Baja dep. acumulada - Equipo ${vehicleLabel}`,
+      grossValue: Number(depreciation.grossValue),
+      totalDepreciated: Number(depreciation.totalDepreciated),
+      currentBookValue: bookValue,
     },
-    // Reversar bien de uso
     {
-      accountId: settings.fixedAssetAccountId,
-      debit: 0,
-      credit: grossValue,
-      description: `Baja bien de uso - Equipo ${vehicleLabel}`,
+      fixedAsset: settings.fixedAssetAccountId,
+      accumulatedDepreciation: settings.accumulatedDepreciationAccountId,
+      gainLoss: settings.assetDisposalGainLossAccountId,
     },
-  ];
-
-  // Si hay valor libro restante, registrar como pérdida por baja
-  if (bookValue > 0) {
-    lines.push({
-      accountId: settings.assetDisposalGainLossAccountId,
-      debit: bookValue,
-      credit: 0,
-      description: `Resultado por venta - Equipo ${vehicleLabel}`,
-    });
-  }
+    { label: vehicleLabel, result: 'Resultado por venta' }
+  );
 
   const entryId = await createJournalEntry(
     {
       companyId,
       date: new Date(),
-      description: `Baja por venta de activo fijo: Equipo ${vehicleLabel}`,
+      description: `Baja por venta de activo fijo: Bien ${vehicleLabel}`,
       lines,
     },
-    tx,
+    tx
   );
 
   return entryId;
@@ -254,7 +243,7 @@ export async function createJournalEntryForAssetSale(
 export async function createJournalEntryForAssetDisposal(
   vehicleId: string,
   companyId: string,
-  tx: PrismaTransactionClient,
+  tx: PrismaTransactionClient
 ) {
   const settings = await getEquipmentAccountingSettings(companyId, tx);
 
@@ -272,58 +261,42 @@ export async function createJournalEntryForAssetDisposal(
   const depreciation = await tx.vehicleDepreciation.findUnique({
     where: { vehicleId },
     include: {
-      vehicle: { select: { internNumber: true, domain: true } },
+      vehicle: { select: { id: true, internNumber: true, domain: true, description: true } },
     },
   });
 
   if (!depreciation) {
-    logger.warn('Equipo sin depreciación configurada - asiento de baja omitido', {
+    logger.warn('Bien de uso sin depreciación configurada - asiento de baja omitido', {
       data: { vehicleId },
     });
     return null;
   }
 
-  const grossValue = Number(depreciation.grossValue);
-  const totalDepreciated = Number(depreciation.totalDepreciated);
   const bookValue = Number(depreciation.currentBookValue);
-  const vehicleLabel =
-    depreciation.vehicle.internNumber || depreciation.vehicle.domain || vehicleId.slice(0, 8);
+  const vehicleLabel = getFixedAssetLabel(depreciation.vehicle);
 
-  const lines: JournalEntryLineInput[] = [
-    // Reversar depreciación acumulada
+  const lines = buildDisposalLines(
     {
-      accountId: settings.accumulatedDepreciationAccountId,
-      debit: totalDepreciated,
-      credit: 0,
-      description: `Baja dep. acumulada - Equipo ${vehicleLabel}`,
+      grossValue: Number(depreciation.grossValue),
+      totalDepreciated: Number(depreciation.totalDepreciated),
+      currentBookValue: bookValue,
     },
-    // Reversar bien de uso
     {
-      accountId: settings.fixedAssetAccountId,
-      debit: 0,
-      credit: grossValue,
-      description: `Baja bien de uso - Equipo ${vehicleLabel}`,
+      fixedAsset: settings.fixedAssetAccountId,
+      accumulatedDepreciation: settings.accumulatedDepreciationAccountId,
+      gainLoss: settings.assetDisposalGainLossAccountId,
     },
-  ];
-
-  // Si hay valor libro restante, registrar como pérdida
-  if (bookValue > 0) {
-    lines.push({
-      accountId: settings.assetDisposalGainLossAccountId,
-      debit: bookValue,
-      credit: 0,
-      description: `Pérdida por baja - Equipo ${vehicleLabel}`,
-    });
-  }
+    { label: vehicleLabel, result: 'Pérdida por baja' }
+  );
 
   const entryId = await createJournalEntry(
     {
       companyId,
       date: new Date(),
-      description: `Baja por ${bookValue > 0 ? 'pérdida total' : 'devolución'} de activo fijo: Equipo ${vehicleLabel}`,
+      description: `Baja por ${bookValue > 0 ? 'pérdida total' : 'devolución'} de activo fijo: Bien ${vehicleLabel}`,
       lines,
     },
-    tx,
+    tx
   );
 
   return entryId;

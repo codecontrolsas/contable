@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
+import type { DocumentAppliesTo } from '@/generated/prisma/enums';
 import {
   DataTable,
   type DataTableFacetedFilterConfig,
@@ -24,6 +25,7 @@ import {
 import { Button } from '@/shared/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/shared/components/ui/tabs';
 
+import { usePermissions } from '@/shared/hooks/usePermissions';
 import {
   deleteDocumentType,
   type DocumentTypeListItem,
@@ -32,17 +34,29 @@ import {
 } from '../../document-types/list/actions.server';
 import { getColumns } from '../../document-types/list/columns';
 import { _DocumentTypeFormModal } from '../../document-types/list/components/_DocumentTypeFormModal';
-import { usePermissions } from '@/shared/hooks/usePermissions';
 
 interface Props {
   data: DocumentTypeListItem[];
   totalRows: number;
   searchParams: DataTableSearchParams;
-  tabCounts: TabCounts;
+  /** Contadores por pestaña; no se usan si lockedAppliesTo está definido */
+  tabCounts?: TabCounts;
   currentTab: DocumentTypeTab;
+  /**
+   * Fija la vista a un solo tipo (ej: COMPANY en Documentos de Empresa):
+   * oculta las pestañas internas, crea tipos solo de ese destino y usa sus permisos.
+   */
+  lockedAppliesTo?: DocumentAppliesTo;
 }
 
-export function _DocumentTypesTab({ data, totalRows, searchParams, tabCounts, currentTab }: Props) {
+export function _DocumentTypesTab({
+  data,
+  totalRows,
+  searchParams,
+  tabCounts,
+  currentTab,
+  lockedAppliesTo,
+}: Props) {
   const router = useRouter();
   const params = useSearchParams();
   const queryClient = useQueryClient();
@@ -91,8 +105,10 @@ export function _DocumentTypesTab({ data, totalRows, searchParams, tabCounts, cu
   };
 
   const { hasPermission } = usePermissions();
-  const canUpdate = hasPermission('documents', 'update');
-  const canDelete = hasPermission('documents', 'delete');
+  const permissionModule = lockedAppliesTo === 'COMPANY' ? 'company.documents' : 'documents';
+  const canCreate = hasPermission(permissionModule, 'create');
+  const canUpdate = hasPermission(permissionModule, 'update');
+  const canDelete = hasPermission(permissionModule, 'delete');
 
   // Obtener columnas con handlers
   const columns = getColumns({ onDelete: handleDelete, onEdit: handleEdit, canUpdate, canDelete });
@@ -137,37 +153,39 @@ export function _DocumentTypesTab({ data, totalRows, searchParams, tabCounts, cu
   ];
 
   // Botón de nuevo tipo para el toolbar
-  const toolbarActions = (
+  const toolbarActions = canCreate ? (
     <Button onClick={handleCreate} data-testid="new-document-type-button">
       <Plus className="mr-2 h-4 w-4" />
       Nuevo Tipo
     </Button>
-  );
+  ) : undefined;
 
   return (
     <div className="space-y-4">
-      {/* Tabs para filtrar por appliesTo */}
-      <Tabs
-        value={currentTab}
-        onValueChange={handleDocTypeTabChange}
-        data-testid="doctype-filter-tabs"
-      >
-        <TabsList>
-          <TabsTrigger value="ALL">Todos ({tabCounts.ALL})</TabsTrigger>
-          <TabsTrigger value="EMPLOYEE">
-            <User className="mr-2 h-4 w-4" />
-            Empleados ({tabCounts.EMPLOYEE})
-          </TabsTrigger>
-          <TabsTrigger value="EQUIPMENT">
-            <Truck className="mr-2 h-4 w-4" />
-            Equipos ({tabCounts.EQUIPMENT})
-          </TabsTrigger>
-          <TabsTrigger value="COMPANY">
-            <Building2 className="mr-2 h-4 w-4" />
-            Empresa ({tabCounts.COMPANY})
-          </TabsTrigger>
-        </TabsList>
-      </Tabs>
+      {/* Tabs para filtrar por appliesTo (no se muestran si la vista está fijada) */}
+      {!lockedAppliesTo && tabCounts && (
+        <Tabs
+          value={currentTab}
+          onValueChange={handleDocTypeTabChange}
+          data-testid="doctype-filter-tabs"
+        >
+          <TabsList>
+            <TabsTrigger value="ALL">Todos ({tabCounts.ALL})</TabsTrigger>
+            <TabsTrigger value="EMPLOYEE">
+              <User className="mr-2 h-4 w-4" />
+              Empleados ({tabCounts.EMPLOYEE})
+            </TabsTrigger>
+            <TabsTrigger value="EQUIPMENT">
+              <Truck className="mr-2 h-4 w-4" />
+              Equipos ({tabCounts.EQUIPMENT})
+            </TabsTrigger>
+            <TabsTrigger value="COMPANY">
+              <Building2 className="mr-2 h-4 w-4" />
+              Empresa ({tabCounts.COMPANY})
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+      )}
 
       {/* DataTable */}
       <DataTable
@@ -177,7 +195,11 @@ export function _DocumentTypesTab({ data, totalRows, searchParams, tabCounts, cu
         searchParams={searchParams}
         searchPlaceholder="Buscar por nombre..."
         facetedFilters={facetedFilters}
-        tableId="documents-types-overview"
+        tableId={
+          lockedAppliesTo
+            ? `documents-types-${lockedAppliesTo.toLowerCase()}`
+            : 'documents-types-overview'
+        }
         showFilterToggle
         enableRowSelection={true}
         showRowSelection={true}
@@ -191,6 +213,7 @@ export function _DocumentTypesTab({ data, totalRows, searchParams, tabCounts, cu
         open={formModalOpen}
         onOpenChange={handleFormModalClose}
         documentType={selectedDocType}
+        fixedAppliesTo={lockedAppliesTo}
       />
 
       {/* Dialog de confirmación de eliminación */}

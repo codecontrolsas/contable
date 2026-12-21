@@ -1,17 +1,24 @@
 ﻿'use server';
 
-import { revalidatePath } from 'next/cache';
 import { getCurrentUserId } from '@/shared/lib/current-user';
+import { revalidatePath } from 'next/cache';
 
-import { prisma } from '@/shared/lib/prisma';
-import { logger } from '@/shared/lib/logger';
-import { getActiveCompanyId } from '@/shared/lib/company';
-import { checkPermission, createAuditLog, AUDIT_ACTIONS, MODULES, ACTIONS } from '@/shared/lib/permissions';
 import type { DataTableSearchParams } from '@/shared/components/common/DataTable';
 import {
   parseSearchParams,
   stateToPrismaParams,
 } from '@/shared/components/common/DataTable/helpers';
+import { getActiveCompanyId } from '@/shared/lib/company';
+import { logger } from '@/shared/lib/logger';
+import { isModuleGloballyDisabled } from '@/shared/lib/modules';
+import {
+  ACTIONS,
+  AUDIT_ACTIONS,
+  checkPermission,
+  createAuditLog,
+  MODULES,
+} from '@/shared/lib/permissions';
+import { prisma } from '@/shared/lib/prisma';
 
 // ============================================
 // TIPOS
@@ -220,6 +227,7 @@ export async function getPermissionsConfig() {
         { key: MODULES['accounting.recurring-entries'], label: 'Asientos Recurrentes' },
         { key: MODULES['accounting.opening-balances'], label: 'Saldos de Apertura' },
         { key: MODULES['accounting.budgets'], label: 'Presupuestos Contables' },
+        { key: MODULES['accounting.fixed-assets'], label: 'Bienes de Uso' },
         { key: MODULES['accounting.reports'], label: 'Informes' },
         { key: MODULES['accounting.settings'], label: 'Configuración Contable' },
         { key: MODULES['accounting.fiscal-year-close'], label: 'Cierre de Ejercicio' },
@@ -231,12 +239,12 @@ export async function getPermissionsConfig() {
         { key: MODULES['company.general.users'], label: 'Usuarios' },
         { key: MODULES['company.general.roles'], label: 'Roles' },
         { key: MODULES['company.general.audit'], label: 'Auditoría' },
+        { key: MODULES['company.cost-centers'], label: 'Centros de Costo' },
       ],
     },
     {
       name: 'Configuración - RRHH',
       modules: [
-        { key: MODULES['company.cost-centers'], label: 'Centros de Costo' },
         { key: MODULES['company.contract-types'], label: 'Tipos Contrato' },
         { key: MODULES['company.job-positions'], label: 'Puestos' },
         { key: MODULES['company.job-categories'], label: 'Categorías' },
@@ -257,9 +265,17 @@ export async function getPermissionsConfig() {
     },
   ];
 
+  // Ocultar módulos apagados a nivel sistema (y los grupos que quedan vacíos)
+  const availableModuleGroups = moduleGroups
+    .map((group) => ({
+      ...group,
+      modules: group.modules.filter((m) => !isModuleGloballyDisabled(m.key)),
+    }))
+    .filter((group) => group.modules.length > 0);
+
   return {
     actions,
-    moduleGroups,
+    moduleGroups: availableModuleGroups,
     availableActions: Object.values(ACTIONS),
   };
 }

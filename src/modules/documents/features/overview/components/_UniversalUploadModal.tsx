@@ -28,23 +28,19 @@ import {
   SelectValue,
 } from '@/shared/components/ui/select';
 
+import { DateInput } from '@/shared/components/common/_DateInput';
+import { uploadCompanyDocument } from '../../company-documents/upload/actions.server';
 import { uploadEmployeeDocument } from '../../employee-documents/upload/actions.server';
 import { uploadEquipmentDocument } from '../../equipment-documents/upload/actions.server';
-import { uploadCompanyDocument } from '../../company-documents/upload/actions.server';
 import {
   getDocumentTypesForUpload,
   searchEmployeesForUpload,
   searchEquipmentForUpload,
-  type DocumentTypeForUpload,
 } from '../actions.server';
-import { _DocumentTypeSelector } from './_DocumentTypeSelector';
-import {
-  _EntitySearchCombobox,
-  type SelectedEntity,
-} from './_EntitySearchCombobox';
-import { _EntityTypeSelector, type EntityType } from './_EntityTypeSelector';
 import type { DocumentsTab } from '../DocumentsOverview';
-import { DateInput } from '@/shared/components/common/_DateInput';
+import { _DocumentTypeSelector } from './_DocumentTypeSelector';
+import { _EntitySearchCombobox, type SelectedEntity } from './_EntitySearchCombobox';
+import { _EntityTypeSelector, type EntityType } from './_EntityTypeSelector';
 
 // ============================================
 // SCHEMA
@@ -64,13 +60,15 @@ type UploadFormData = z.infer<typeof uploadSchema>;
 interface Props {
   currentTab?: DocumentsTab;
   companyId: string;
+  /** Oculta el selector de tipo de entidad (ej: Documentos de Empresa solo sube a COMPANY) */
+  lockEntityType?: boolean;
 }
 
 // ============================================
 // COMPONENT
 // ============================================
 
-export function _UniversalUploadModal({ currentTab, companyId }: Props) {
+export function _UniversalUploadModal({ currentTab, companyId, lockEntityType = false }: Props) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
 
@@ -291,17 +289,21 @@ export function _UniversalUploadModal({ currentTab, companyId }: Props) {
         <DialogHeader>
           <DialogTitle>Subir Documento</DialogTitle>
           <DialogDescription>
-            Selecciona el tipo de entidad, la entidad específica y el tipo de documento.
+            {lockEntityType
+              ? 'Selecciona el tipo de documento y adjunta el archivo.'
+              : 'Selecciona el tipo de entidad, la entidad específica y el tipo de documento.'}
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
-          {/* Paso 1: Tipo de entidad */}
-          <_EntityTypeSelector
-            value={entityType}
-            onValueChange={setEntityType}
-            disabled={isUploading}
-          />
+          {/* Paso 1: Tipo de entidad (oculto si está fijado) */}
+          {!lockEntityType && (
+            <_EntityTypeSelector
+              value={entityType}
+              onValueChange={setEntityType}
+              disabled={isUploading}
+            />
+          )}
 
           {/* Paso 2: Buscar entidad (excepto Company) */}
           <_EntitySearchCombobox
@@ -374,19 +376,12 @@ export function _UniversalUploadModal({ currentTab, companyId }: Props) {
                 onFileRemove={handleFileRemove}
                 disabled={isUploading}
               />
-              {fileError && (
-                <p className="text-sm text-destructive">{fileError}</p>
-              )}
+              {fileError && <p className="text-sm text-destructive">{fileError}</p>}
             </div>
           )}
 
           <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleClose}
-              disabled={isUploading}
-            >
+            <Button type="button" variant="outline" onClick={handleClose} disabled={isUploading}>
               Cancelar
             </Button>
             <Button type="submit" disabled={!canSubmit || isUploading}>

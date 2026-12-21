@@ -20,7 +20,7 @@ export type SidebarPermissions = Record<string, boolean>;
  */
 export async function getSidebarPermissions(
   industry?: string | null,
-  activeModules?: string[],
+  activeModules?: string[]
 ): Promise<SidebarPermissions> {
   const userPermissions = await getCurrentUserPermissions();
 
@@ -57,12 +57,11 @@ export async function getSidebarPermissions(
   }
 
   // Aplicar filtro de módulos activos de la empresa (Nivel 2)
-  // Se aplica DESPUÉS de industria. Vacío = todos activos (backward compatible)
-  if (activeModules && activeModules.length > 0) {
-    for (const mod of Object.keys(permissions)) {
-      if (!isModuleActiveForCompany(mod, activeModules)) {
-        permissions[mod] = false;
-      }
+  // Se aplica DESPUÉS de industria. Vacío = todos activos (backward compatible),
+  // excepto los módulos apagados a nivel sistema (DISABLED_MODULES), que siempre se ocultan.
+  for (const mod of Object.keys(permissions)) {
+    if (!isModuleActiveForCompany(mod, activeModules ?? [])) {
+      permissions[mod] = false;
     }
   }
 

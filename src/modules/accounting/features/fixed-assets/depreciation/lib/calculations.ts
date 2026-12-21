@@ -24,7 +24,7 @@ export interface DepreciationConfig {
 export function calculateStraightLineMonthly(
   grossValue: number,
   salvageValue: number,
-  usefulLifeMonths: number,
+  usefulLifeMonths: number
 ): number {
   if (usefulLifeMonths <= 0) return 0;
   const depreciableAmount = grossValue - salvageValue;
@@ -38,7 +38,7 @@ export function calculateStraightLineMonthly(
  */
 export function calculateDecliningBalanceMonthly(
   currentBookValue: number,
-  annualRate: number,
+  annualRate: number
 ): number {
   if (annualRate <= 0 || currentBookValue <= 0) return 0;
   const monthlyRate = annualRate / 100 / 12;
@@ -49,9 +49,7 @@ export function calculateDecliningBalanceMonthly(
  * Genera el schedule completo de depreciación.
  * Retorna un array de entries, uno por cada mes de vida útil.
  */
-export function generateDepreciationSchedule(
-  config: DepreciationConfig,
-): ScheduleEntryInput[] {
+export function generateDepreciationSchedule(config: DepreciationConfig): ScheduleEntryInput[] {
   const { method, grossValue, salvageValue, usefulLifeMonths, startDate, depreciationRate } =
     config;
 
@@ -60,7 +58,9 @@ export function generateDepreciationSchedule(
   let currentBookValue = grossValue;
 
   for (let period = 1; period <= usefulLifeMonths; period++) {
-    const scheduledDate = moment(startDate).add(period - 1, 'months').toDate();
+    const scheduledDate = moment(startDate)
+      .add(period - 1, 'months')
+      .toDate();
 
     let amount: number;
 
@@ -116,7 +116,7 @@ export function recalculateScheduleFromPeriod(
     startPeriodNumber: number;
     startDate: Date;
   },
-  previousAccumulated: number,
+  previousAccumulated: number
 ): ScheduleEntryInput[] {
   const {
     method,
@@ -178,5 +178,7 @@ export function recalculateScheduleFromPeriod(
  * Calcula la fecha de fin estimada a partir de la fecha de inicio y la vida útil.
  */
 export function calculateEndDate(startDate: Date, usefulLifeMonths: number): Date {
-  return moment(startDate).add(usefulLifeMonths - 1, 'months').toDate();
+  return moment(startDate)
+    .add(usefulLifeMonths - 1, 'months')
+    .toDate();
 }

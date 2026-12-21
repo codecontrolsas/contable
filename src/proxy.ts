@@ -1,5 +1,6 @@
-import { NextResponse, type NextRequest } from 'next/server';
 import { auth } from '@/shared/lib/auth';
+import { isRouteDisabled } from '@/shared/lib/modules/constants';
+import { NextResponse, type NextRequest } from 'next/server';
 
 const PUBLIC_PATHS = new Set([
   '/',
@@ -11,7 +12,6 @@ const PUBLIC_PATHS = new Set([
 ]);
 
 const PUBLIC_PREFIXES = [
-  '/eq/',
   '/api/auth/',
   '/api/webhooks/',
   '/sign-in/',
@@ -23,6 +23,11 @@ const PUBLIC_PREFIXES = [
 
 export default async function proxy(req: NextRequest) {
   const path = req.nextUrl.pathname;
+
+  // Módulos apagados a nivel sistema: la ruta no existe (404)
+  if (isRouteDisabled(path)) {
+    return NextResponse.rewrite(new URL('/_modulo-no-disponible', req.url));
+  }
 
   if (PUBLIC_PATHS.has(path) || PUBLIC_PREFIXES.some((p) => path.startsWith(p))) {
     return NextResponse.next();

@@ -45,16 +45,14 @@ export function _GettingStarted() {
                 <Building2 className="h-5 w-5" />
                 Crear tu Empresa
               </CardTitle>
-              <CardDescription>
-                El primer paso es registrar los datos de tu empresa
-              </CardDescription>
+              <CardDescription>El primer paso es registrar los datos de tu empresa</CardDescription>
             </div>
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
           <p>
-            Al ingresar por primera vez, el sistema te pedirá crear una empresa.
-            Completa los datos básicos:
+            Al ingresar por primera vez, el sistema te pedirá crear una empresa. Completa los datos
+            básicos:
           </p>
           <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
             <li>Razón social y nombre comercial</li>
@@ -82,16 +80,13 @@ export function _GettingStarted() {
                 <Users className="h-5 w-5" />
                 Invitar Usuarios
               </CardTitle>
-              <CardDescription>
-                Agrega a tu equipo para trabajar en conjunto
-              </CardDescription>
+              <CardDescription>Agrega a tu equipo para trabajar en conjunto</CardDescription>
             </div>
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
           <p>
-            Desde <strong>Empresa → Usuarios</strong>, puedes invitar
-            colaboradores por email:
+            Desde <strong>Empresa → Usuarios</strong>, puedes invitar colaboradores por email:
           </p>
           <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
             <li>Ingresa el email del colaborador</li>
@@ -114,16 +109,14 @@ export function _GettingStarted() {
                 <KeyRound className="h-5 w-5" />
                 Configurar Roles y Permisos
               </CardTitle>
-              <CardDescription>
-                Define qué puede hacer cada tipo de usuario
-              </CardDescription>
+              <CardDescription>Define qué puede hacer cada tipo de usuario</CardDescription>
             </div>
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
           <p>
-            Desde <strong>Empresa → Roles</strong>, crea roles personalizados
-            con permisos granulares:
+            Desde <strong>Empresa → Roles</strong>, crea roles personalizados con permisos
+            granulares:
           </p>
           <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
             <li>
@@ -135,13 +128,9 @@ export function _GettingStarted() {
             <li>
               <strong>Vendedor</strong>: acceso a comercial y clientes
             </li>
-            <li>
-              <strong>RRHH</strong>: acceso a empleados y documentos
-            </li>
           </ul>
           <p className="text-sm text-muted-foreground">
-            Cada módulo tiene permisos independientes de ver, crear, editar y
-            eliminar.
+            Cada módulo tiene permisos independientes de ver, crear, editar y eliminar.
           </p>
         </CardContent>
       </Card>
@@ -166,28 +155,19 @@ export function _GettingStarted() {
         </CardHeader>
         <CardContent className="space-y-3">
           <p>
-            Desde <strong>Empresa → Catálogos</strong>, configura las opciones
-            base que se usan en distintos módulos:
+            Desde <strong>Empresa → Catálogos</strong>, configura las opciones base que se usan en
+            distintos módulos:
           </p>
           <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
             <li>
-              <strong>Puestos de trabajo</strong> y <strong>categorías</strong>{' '}
-              (para empleados)
+              <strong>Centros de costo</strong> (para imputar compras y asientos)
             </li>
             <li>
-              <strong>Tipos de contrato</strong> y <strong>sindicatos</strong>{' '}
-              (para RRHH)
+              <strong>Categorías de productos</strong> y <strong>descuentos predefinidos</strong>{' '}
+              (para comercial)
             </li>
             <li>
-              <strong>Marcas y tipos de vehículos</strong> (para equipamiento)
-            </li>
-            <li>
-              <strong>Centros de costo</strong> y <strong>sectores</strong> (para
-              organización)
-            </li>
-            <li>
-              <strong>Contratistas</strong> y{' '}
-              <strong>propietarios de equipos</strong>
+              <strong>Plantillas de PDF</strong> (para los comprobantes que emitís)
             </li>
           </ul>
         </CardContent>
@@ -205,9 +185,7 @@ export function _GettingStarted() {
                 <Settings className="h-5 w-5" />
                 Configurar Módulos
               </CardTitle>
-              <CardDescription>
-                Activa y configura los módulos que necesites
-              </CardDescription>
+              <CardDescription>Activa y configura los módulos que necesites</CardDescription>
             </div>
           </div>
         </CardHeader>
@@ -215,20 +193,16 @@ export function _GettingStarted() {
           <p>Dependiendo de tu actividad, configura los módulos relevantes:</p>
           <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
             <li>
-              <strong>Comercial</strong>: carga clientes, proveedores, productos,
-              puntos de venta, almacenes y configura el CRM
+              <strong>Comercial</strong>: carga clientes, proveedores, productos, puntos de venta,
+              almacenes y configura el CRM
             </li>
             <li>
-              <strong>Tesorería</strong>: registra tus cuentas bancarias, cajas
-              registradoras y configura cheques
+              <strong>Tesorería</strong>: registra tus cuentas bancarias, cajas registradoras y
+              configura cheques
             </li>
             <li>
-              <strong>Contabilidad</strong>: configura el plan de cuentas, el
-              ejercicio fiscal, presupuestos y saldos de apertura
-            </li>
-            <li>
-              <strong>Documentos</strong>: crea los tipos de documento que
-              necesitas controlar
+              <strong>Contabilidad</strong>: configura el plan de cuentas, el ejercicio fiscal,
+              presupuestos y saldos de apertura
             </li>
           </ul>
         </CardContent>
@@ -240,8 +214,8 @@ export function _GettingStarted() {
       <div>
         <h3 className="text-xl font-semibold mb-4">Espacios de Trabajo</h3>
         <p className="text-muted-foreground mb-4">
-          El sistema organiza los módulos en dos espacios independientes que
-          puedes alternar desde el header.
+          El sistema organiza los módulos en dos espacios independientes que puedes alternar desde
+          el header.
         </p>
       </div>
 
@@ -251,16 +225,11 @@ export function _GettingStarted() {
             <LayoutDashboard className="h-5 w-5" />
             Espacio Gestión
           </CardTitle>
-          <CardDescription>
-            Operaciones del día a día de la empresa
-          </CardDescription>
+          <CardDescription>Operaciones del día a día de la empresa</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          <p>
-            Agrupa los módulos operativos y de administración de la empresa:
-          </p>
+          <p>Agrupa los módulos operativos y de administración de la empresa:</p>
           <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
-            <li>Empleados, Equipamiento y Documentos</li>
             <li>Comercial (ventas, compras, stock, tesorería)</li>
             <li>Dashboard con KPIs y alertas</li>
             <li>Configuración de empresa, usuarios y roles</li>
@@ -274,9 +243,7 @@ export function _GettingStarted() {
             <Calculator className="h-5 w-5" />
             Espacio Contable
           </CardTitle>
-          <CardDescription>
-            Módulos de contabilidad y cierre fiscal
-          </CardDescription>
+          <CardDescription>Módulos de contabilidad y cierre fiscal</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <p>Agrupa los módulos del área contable:</p>
@@ -298,9 +265,8 @@ export function _GettingStarted() {
         </CardHeader>
         <CardContent className="space-y-3">
           <p>
-            En la parte superior derecha del header encontrarás el selector de
-            espacio de trabajo (dos pestañas:{' '}
-            <Badge variant="secondary">Gestión</Badge> /{' '}
+            En la parte superior derecha del header encontrarás el selector de espacio de trabajo
+            (dos pestañas: <Badge variant="secondary">Gestión</Badge> /{' '}
             <Badge variant="secondary">Contable</Badge>).
           </p>
           <ol className="list-decimal pl-6 space-y-1 text-muted-foreground">
@@ -310,16 +276,14 @@ export function _GettingStarted() {
             <li>Tu preferencia queda guardada para la próxima vez</li>
           </ol>
           <p className="text-sm text-muted-foreground">
-            El selector solo es visible cuando tu rol tiene acceso a ambos
-            espacios (también verás ambos espacios si tu rol todavía no tiene
-            ningún permiso de espacio configurado). Si solo ves los módulos de
-            Gestión o solo los de Contable, consulta con el administrador los
-            permisos de tu rol.
+            El selector solo es visible cuando tu rol tiene acceso a ambos espacios (también verás
+            ambos espacios si tu rol todavía no tiene ningún permiso de espacio configurado). Si
+            solo ves los módulos de Gestión o solo los de Contable, consulta con el administrador
+            los permisos de tu rol.
           </p>
           <p className="text-sm text-muted-foreground">
-            <strong>Importante:</strong> el espacio de trabajo organiza lo que
-            ves en el menú; lo que podés abrir y editar depende de los permisos
-            de tu rol en cada módulo.
+            <strong>Importante:</strong> el espacio de trabajo organiza lo que ves en el menú; lo
+            que podés abrir y editar depende de los permisos de tu rol en cada módulo.
           </p>
         </CardContent>
       </Card>
@@ -337,32 +301,20 @@ export function _GettingStarted() {
         <CardContent>
           <ol className="list-decimal pl-6 space-y-2">
             <li>
-              <strong>Empresa</strong>: datos fiscales, usuarios, roles y
-              catálogos
+              <strong>Empresa</strong>: datos fiscales, usuarios, roles y catálogos
             </li>
             <li>
-              <strong>Empleados</strong>: cargar la nómina de personal
+              <strong>Comercial</strong>: clientes, proveedores, productos y puntos de venta
             </li>
             <li>
-              <strong>Equipamiento</strong>: registrar vehículos y equipos
-            </li>
-            <li>
-              <strong>Documentos</strong>: definir tipos y asignar a empleados/equipos
-            </li>
-            <li>
-              <strong>Comercial</strong>: clientes, proveedores, productos y
-              puntos de venta
-            </li>
-            <li>
-              <strong>Almacenes</strong>: configurar depósitos para control de
-              stock
+              <strong>Almacenes</strong>: configurar depósitos para control de stock
             </li>
             <li>
               <strong>Tesorería</strong>: cuentas bancarias, cajas y cheques
             </li>
             <li>
-              <strong>Contabilidad</strong>: plan de cuentas, ejercicio fiscal,
-              integración, presupuestos y saldos de apertura
+              <strong>Contabilidad</strong>: plan de cuentas, ejercicio fiscal, integración,
+              presupuestos y saldos de apertura
             </li>
           </ol>
         </CardContent>
@@ -370,8 +322,8 @@ export function _GettingStarted() {
 
       <Alert>
         <AlertDescription>
-          Cada sección de esta guía tiene instrucciones detalladas. Navega por
-          las pestañas superiores para aprender sobre cada módulo.
+          Cada sección de esta guía tiene instrucciones detalladas. Navega por las pestañas
+          superiores para aprender sobre cada módulo.
         </AlertDescription>
       </Alert>
     </div>

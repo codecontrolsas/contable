@@ -1989,11 +1989,13 @@ model Vehicle {
 
   // Identificación
   internNumber String? @map("intern_number") // Número interno/legajo
+  description  String? // Descripción del bien de uso (ej: "Notebook Dell", "Mobiliario oficina")
+  acquisitionDate DateTime? @map("acquisition_date") @db.Date // Fecha de alta/adquisición del bien
   domain       String? // Patente/Dominio
   chassis      String? // Número de chasis
-  engine       String // Número de motor
+  engine       String? // Número de motor (opcional: bienes de uso que no son vehículos)
   serie        String? // Número de serie
-  year         String // Año del vehículo
+  year         String? // Año del vehículo (opcional: bienes de uso que no son vehículos)
   kilometer    String? @default("0") // Kilometraje
 
   // Imagen
@@ -2036,11 +2038,11 @@ model Vehicle {
   modelId String?       @map("model_id") @db.Uuid
   model   VehicleModel? @relation(fields: [modelId], references: [id])
 
-  typeId String      @map("type_id") @db.Uuid
-  type   VehicleType @relation(fields: [typeId], references: [id])
+  typeId String?      @map("type_id") @db.Uuid
+  type   VehicleType? @relation(fields: [typeId], references: [id], onDelete: Restrict)
 
-  typeOfVehicleId String        @map("type_of_vehicle_id") @db.Uuid
-  typeOfVehicle   TypeOfVehicle @relation(fields: [typeOfVehicleId], references: [id])
+  typeOfVehicleId String?        @map("type_of_vehicle_id") @db.Uuid
+  typeOfVehicle   TypeOfVehicle? @relation(fields: [typeOfVehicleId], references: [id], onDelete: Restrict)
 
   costCenterId String?     @map("cost_center_id") @db.Uuid
   costCenter   CostCenter? @relation(fields: [costCenterId], references: [id])

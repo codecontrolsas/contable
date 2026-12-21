@@ -4,7 +4,6 @@ import {
   BadgePercent,
   Building2,
   ChevronRight,
-  ClipboardList,
   FileText,
   HelpCircle,
   LayoutDashboard,
@@ -18,7 +17,6 @@ import {
   Truck,
   Users,
   Wallet,
-  Wrench,
   type LucideIcon,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -104,6 +102,11 @@ const navMain: NavItemWithSub[] = [
         title: 'Presupuestos',
         href: '/dashboard/company/accounting/budgets',
         module: 'accounting.budgets',
+      },
+      {
+        title: 'Bienes de Uso',
+        href: '/dashboard/company/accounting/fixed-assets',
+        module: 'accounting.fixed-assets',
       },
       {
         title: 'Informes',
@@ -317,20 +320,6 @@ const navMain: NavItemWithSub[] = [
       },
     ],
   },
-  {
-    title: 'Operaciones',
-    href: '/dashboard/operations',
-    icon: ClipboardList,
-    disabled: true,
-    module: null,
-  },
-  {
-    title: 'Mantenimiento',
-    href: '/dashboard/maintenance',
-    icon: Wrench,
-    disabled: true,
-    module: null,
-  },
 ];
 
 // Configuración con subitems colapsables y subgrupos
@@ -533,7 +522,7 @@ export function _AppSidebar({
   const effectiveWorkspace = resolveEffectiveWorkspace(
     pathname,
     accessibleWorkspaces,
-    activeWorkspace,
+    activeWorkspace
   );
   const navConfig = getNavConfig(isSingleMode, activeCompany.id);
 
@@ -721,11 +710,15 @@ export function _AppSidebar({
                                           >
                                             {subGroupItem.disabled ? (
                                               <span className="flex items-center text-sidebar-foreground opacity-50 cursor-not-allowed">
-                                                <span className="text-xs">{subGroupItem.title}</span>
+                                                <span className="text-xs">
+                                                  {subGroupItem.title}
+                                                </span>
                                               </span>
                                             ) : (
                                               <Link href={subGroupItem.href}>
-                                                <span className="text-xs">{subGroupItem.title}</span>
+                                                <span className="text-xs">
+                                                  {subGroupItem.title}
+                                                </span>
                                               </Link>
                                             )}
                                           </SidebarMenuSubButton>
