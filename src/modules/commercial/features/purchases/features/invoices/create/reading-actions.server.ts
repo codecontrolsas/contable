@@ -18,8 +18,7 @@ import { detectFileKind, type FileKind } from '@/shared/lib/document-ai/prepare-
 import { logger } from '@/shared/lib/logger';
 import { checkPermission } from '@/shared/lib/permissions';
 import { prisma } from '@/shared/lib/prisma';
-import { deleteStoredFileSafely } from '@/shared/lib/attachments.server';
-import { uploadFile } from '@/shared/lib/storage';
+import { deleteFile, uploadFile } from '@/shared/lib/storage';
 import { buildCommercialDocumentPath } from '@/shared/config/storage.config';
 import { toActionResult, UserFacingError, type ActionResult } from '@/shared/utils/action-result';
 
@@ -36,6 +35,13 @@ const EXTENSIONS: Record<FileKind, string> = {
   'image/png': 'png',
   'image/webp': 'webp',
 };
+
+/** Para los logs: solo el nombre del error y, en los de Prisma, su código; nunca el objeto (puede traer datos leídos). */
+function describeError(error: unknown): { name: string; code?: string } {
+  const name = error instanceof Error ? error.name : typeof error;
+  const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+  return typeof code === 'string' ? { name, code } : { name };
+}
 
 /** Valida el campo `file` del FormData (viene del cliente). */
 function readUploadedFile(formData: FormData): File {
@@ -114,6 +120,19 @@ export async function readPurchaseInvoiceFile(formData: FormData): Promise<ReadP
     const file = readUploadedFile(formData);
     alternative = parseAlternative(formData);
     const buffer = Buffer.from(await file.arrayBuffer());
+
+    // Antes de gastar en la lectura: si la base falla, no se lee.
+    let company: { taxId: string | null } | null;
+    try {
+      company = await prisma.company.findUnique({ where: { id: companyId }, select: { taxId: true } });
+    } catch (error) {
+      unstable_rethrow(error);
+      logger.error('No se pudo cargar la empresa para leer la factura', {
+        data: { userId, companyId, error: describeError(error) },
+      });
+      return { ok: false, error: 'No se pudo preparar la lectura. Probá de nuevo.', alternative: null };
+    }
+
     const config = getDocumentAiConfig(alternative);
     const logContext = {
       userId,
@@ -132,12 +151,11 @@ export async function readPurchaseInvoiceFile(formData: FormData): Promise<ReadP
       return { ok: false, error: error.message, alternative: offerAlternative(error.code, alternative) };
     }
 
-    const company = await prisma.company.findUnique({ where: { id: companyId }, select: { taxId: true } });
     let duplicate: { id: string; fullNumber: string } | null = null;
     try {
       duplicate = await findDuplicate(companyId, reading);
     } catch (error) {
-      logger.error('No se pudo buscar duplicados de la factura leída', { data: { ...logContext, error } });
+      logger.error('No se pudo buscar duplicados de la factura leída', { data: { ...logContext, error: describeError(error) } });
     }
 
     logger.info('Factura leída con IA', {
@@ -150,7 +168,7 @@ export async function readPurchaseInvoiceFile(formData: FormData): Promise<ReadP
       return { ok: false, error: error.message, alternative: null };
     }
     logger.error('Error inesperado al leer la factura con IA', {
-      data: { alternativeAuthorized: alternative ?? null, error },
+      data: { alternativeAuthorized: alternative ?? null, error: describeError(error) },
     });
     return { ok: false, error: DOCUMENT_AI_MESSAGES.PROVIDER_ERROR, alternative: null };
   }
@@ -203,12 +221,18 @@ export async function attachPurchaseInvoiceFile(
         });
         if (count === 0) throw new UserFacingError('La factura cambió y no se pudo adjuntar el archivo');
       } catch (error) {
-        await deleteStoredFileSafely(uploaded.key);
+        try {
+          await deleteFile(uploaded.key);
+        } catch (deleteError) {
+          logger.warn('No se pudo borrar el archivo subido tras fallar la actualización', {
+            data: { invoiceId: invoice.id, error: describeError(deleteError) },
+          });
+        }
         throw error;
       }
 
       logger.info('Archivo original adjuntado a factura de compra', {
-        data: { userId, companyId, invoiceId: invoice.id, key: uploaded.key },
+        data: { userId, companyId, invoiceId: invoice.id },
       });
       revalidatePath('/dashboard/commercial/invoices');
       revalidatePath('/dashboard/commercial/purchases');
@@ -217,6 +241,6 @@ export async function attachPurchaseInvoiceFile(
       return null;
     },
     'No se pudo adjuntar el archivo',
-    (error) => logger.error('Error al adjuntar archivo a factura de compra', { data: { invoiceId, error } })
+    (error) => logger.error('Error al adjuntar archivo a factura de compra', { data: { invoiceId, error: describeError(error) } })
   );
 }

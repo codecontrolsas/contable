@@ -64,6 +64,18 @@ const reading = {
   lines: [],
 };
 
+const SECRET = 'DATO-LEIDO-SECRETO';
+function prismaLikeError() {
+  return Object.assign(new Error(SECRET), {
+    name: 'PrismaClientKnownRequestError',
+    code: 'P2002',
+    meta: { query: SECRET },
+  });
+}
+function loggedText() {
+  return JSON.stringify([logger.info.mock.calls, logger.warn.mock.calls, logger.error.mock.calls]);
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   checkPermission.mockResolvedValue(undefined);
@@ -188,6 +200,29 @@ describe('readPurchaseInvoiceFile', () => {
     expect(logger.error).toHaveBeenCalled();
   });
 
+  it('si falla la base al buscar la empresa no lee y no culpa al servicio de lectura', async () => {
+    findCompany.mockRejectedValue(prismaLikeError());
+    const result = await readPurchaseInvoiceFile(form(pdf));
+    expect(result).toEqual({ ok: false, error: 'No se pudo preparar la lectura. Probá de nuevo.', alternative: null });
+    expect(readInvoice).not.toHaveBeenCalled();
+    expect(loggedText()).not.toContain(SECRET);
+  });
+
+  it('no registra objetos de error crudos en lecturas fallidas ni en la búsqueda de duplicados', async () => {
+    readInvoice.mockRejectedValue(prismaLikeError());
+    await readPurchaseInvoiceFile(form(pdf));
+    readInvoice.mockResolvedValue(reading);
+    findManyInvoices.mockRejectedValue(prismaLikeError());
+    await readPurchaseInvoiceFile(form(pdf));
+    readInvoice.mockRejectedValue(new DocumentAiError('REFUSED'));
+    await readPurchaseInvoiceFile(form(pdf));
+    const logged = loggedText();
+    expect(logged).not.toContain(SECRET);
+    expect(logged).not.toContain('Proveedor SA');
+    expect(logged).toContain('P2002');
+    expect(logged).toContain('REFUSED');
+  });
+
   it('no registra nombres de archivo ni datos leídos', async () => {
     await readPurchaseInvoiceFile(form(pdf, { alternative: 'anthropic' }));
     const logged = JSON.stringify([logger.info.mock.calls, logger.warn.mock.calls, logger.error.mock.calls]);
@@ -241,6 +276,20 @@ describe('attachPurchaseInvoiceFile', () => {
       data: { documentUrl: 'http://s/k', documentKey: 'k/factura.pdf' },
     });
     expect(revalidatePath).toHaveBeenCalledWith('/dashboard/commercial/purchases');
+  });
+
+  it('no registra la key del storage ni errores crudos al adjuntar', async () => {
+    await attachPurchaseInvoiceFile('inv-1', form(pdf));
+    updateManyInvoices.mockRejectedValue(prismaLikeError());
+    deleteFile.mockRejectedValue(prismaLikeError());
+    await attachPurchaseInvoiceFile('inv-1', form(pdf));
+    const logged = loggedText();
+    expect(logged).not.toContain('k/factura.pdf');
+    expect(logged).not.toContain('mi-empresa');
+    expect(logged).not.toContain('0001-00000123');
+    expect(logged).not.toContain(SECRET);
+    expect(logged).toContain('inv-1');
+    expect(logged).toContain('P2002');
   });
 
   it('si falla la base borra el archivo subido', async () => {
