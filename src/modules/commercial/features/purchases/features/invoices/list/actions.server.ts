@@ -18,7 +18,10 @@ import type { Prisma } from '@/generated/prisma/client';
 import type { PurchaseInvoiceFormInput } from '../shared/validators';
 import type { VoucherType } from '@/generated/prisma/enums';
 import { checkPermission } from '@/shared/lib/permissions';
-import { createJournalEntryForPurchaseInvoice } from '@/modules/accounting/features/integrations/commercial';
+import {
+  createJournalEntryForPurchaseInvoice,
+  reverseJournalEntryForDocument,
+} from '@/modules/accounting/features/integrations/commercial';
 import { isCreditNote, isDebitNote } from '@/modules/commercial/shared/voucher-utils';
 import { applyPurchaseCreditNote } from '@/modules/commercial/shared/credit-note-compensation';
 
@@ -178,10 +181,16 @@ export async function getPurchaseInvoicesPaginated(searchParams: DataTableSearch
       return {
         ...invoice,
         subtotal: Number(invoice.subtotal),
+        netTaxed: Number(invoice.netTaxed),
+        netNonTaxed: Number(invoice.netNonTaxed),
+        netExempt: Number(invoice.netExempt),
         vatAmount: Number(invoice.vatAmount),
         otherTaxes: Number(invoice.otherTaxes),
         total: Number(invoice.total),
         receptionStatus,
+        receivingNotes: invoice.receivingNotes.map((note) => ({
+          lines: note.lines.map((line) => ({ ...line, quantity: Number(line.quantity) })),
+        })),
         lines: invoice.lines.map((line) => ({
           ...line,
           quantity: Number(line.quantity),
@@ -1169,7 +1178,7 @@ export async function confirmPurchaseInvoice(id: string) {
               warehouseId: mainWarehouse.id,
               productId: line.productId,
               type: 'RETURN',
-              quantity,
+              quantity: -quantity,
               referenceType: 'purchase_invoice',
               referenceId: invoice.id,
               notes: `NC Compra ${invoice.fullNumber} - ${line.product.name}`,
@@ -1399,6 +1408,18 @@ export async function cancelPurchaseInvoice(id: string) {
           }
         }
         await updatePurchaseOrderInvoicingStatus(tx, invoice.purchaseOrderId);
+      }
+
+      if (invoice.journalEntryId) {
+        await reverseJournalEntryForDocument(
+          {
+            entryId: invoice.journalEntryId,
+            companyId,
+            userId,
+            description: `Anulación de comprobante de compra ${invoice.fullNumber}`,
+          },
+          tx
+        );
       }
 
       // Actualizar estado de la factura

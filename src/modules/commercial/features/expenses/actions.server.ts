@@ -11,6 +11,7 @@ import { parseSearchParams, stateToPrismaParams, buildFiltersWhere, buildDateRan
 import type { ExpenseFormInput, ExpenseCategoryFormInput } from './validators';
 import {
   createJournalEntryForExpense,
+  reverseJournalEntryForDocument,
   checkBudgetForExpense,
 } from '@/modules/accounting/features/integrations/commercial';
 import moment from 'moment';
@@ -598,6 +599,8 @@ export async function cancelExpense(id: string) {
       select: {
         id: true,
         status: true,
+        fullNumber: true,
+        journalEntryId: true,
         paymentOrderItems: {
           where: { paymentOrder: { status: 'CONFIRMED' } },
           select: { id: true },
@@ -611,9 +614,25 @@ export async function cancelExpense(id: string) {
       throw new Error('No se puede cancelar un gasto con pagos confirmados');
     }
 
-    await prisma.expense.update({
-      where: { id },
-      data: { status: 'CANCELLED' },
+    await prisma.$transaction(async (tx) => {
+      // Condicional: dos anulaciones en paralelo no pueden revertir el asiento dos veces
+      const claimed = await tx.expense.updateMany({
+        where: { id, companyId, status: { in: ['DRAFT', 'CONFIRMED'] } },
+        data: { status: 'CANCELLED' },
+      });
+      if (claimed.count === 0) throw new Error('Gasto no encontrado o no se puede cancelar');
+
+      if (expense.journalEntryId) {
+        await reverseJournalEntryForDocument(
+          {
+            entryId: expense.journalEntryId,
+            companyId,
+            userId,
+            description: `Anulación de gasto ${expense.fullNumber}`,
+          },
+          tx
+        );
+      }
     });
 
     logger.info('Gasto cancelado', { data: { expenseId: id } });

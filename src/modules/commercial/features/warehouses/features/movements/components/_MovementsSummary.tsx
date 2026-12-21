@@ -35,9 +35,6 @@ export function MovementsSummary({ movements }: MovementsSummaryProps) {
     return acc;
   }, {} as Record<string, number>);
 
-  // Total quantity moved (absolute values)
-  const totalQuantity = movements.reduce((sum, m) => sum + m.quantity, 0);
-
   // Most active warehouses
   const warehouseCounts = movements.reduce((acc, movement) => {
     const warehouseId = movement.warehouseId;
@@ -62,7 +59,7 @@ export function MovementsSummary({ movements }: MovementsSummaryProps) {
       acc[productId] = { name: productName, code: productCode, count: 0, quantity: 0 };
     }
     acc[productId].count++;
-    acc[productId].quantity += movement.quantity;
+    acc[productId].quantity += Math.abs(movement.quantity);
     return acc;
   }, {} as Record<string, { name: string; code: string; count: number; quantity: number }>);
 

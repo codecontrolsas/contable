@@ -36,10 +36,10 @@ import {
 import { logger } from '@/shared/lib/logger';
 import {
   processProductImport,
-  getProductImportColumns,
   type ProductImportRow,
   type ProductImportError,
 } from '../actions.server';
+import { PRODUCT_IMPORT_COLUMNS } from '../import-columns';
 
 /** Colores del tema para la plantilla Excel */
 const THEME = {
@@ -79,8 +79,6 @@ export function _ProductImportModal({
     errors: ProductImportError[];
   } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const columns = useMemo(() => getProductImportColumns(), []);
 
   const validRows = useMemo(
     () => parsedRows.filter((r) => r._errors.length === 0),
@@ -125,7 +123,7 @@ export function _ProductImportModal({
 
       // Headers
       const headerRow = dataSheet.getRow(1);
-      columns.forEach((col, index) => {
+      PRODUCT_IMPORT_COLUMNS.forEach((col, index) => {
         const cell = headerRow.getCell(index + 1);
         cell.value = col.required ? `${col.label} *` : col.label;
         cell.font = {
@@ -150,7 +148,7 @@ export function _ProductImportModal({
 
       // Example row
       const exampleRow = dataSheet.getRow(2);
-      columns.forEach((col, index) => {
+      PRODUCT_IMPORT_COLUMNS.forEach((col, index) => {
         const cell = exampleRow.getCell(index + 1);
         cell.value = col.example;
         cell.alignment = { vertical: 'middle' };
@@ -164,14 +162,14 @@ export function _ProductImportModal({
       exampleRow.height = 20;
 
       // Column widths
-      columns.forEach((col, index) => {
+      PRODUCT_IMPORT_COLUMNS.forEach((col, index) => {
         dataSheet.getColumn(index + 1).width = col.width;
       });
 
       // Auto filter
       dataSheet.autoFilter = {
         from: { row: 1, column: 1 },
-        to: { row: 1, column: columns.length },
+        to: { row: 1, column: PRODUCT_IMPORT_COLUMNS.length },
       };
 
       // Sheet 2: Instructions
@@ -257,7 +255,7 @@ export function _ProductImportModal({
       logger.error('Error al generar plantilla', { data: { error } });
       toast.error('Error al generar la plantilla');
     }
-  }, [columns]);
+  }, []);
 
   // Parse uploaded file
   const handleFileUpload = useCallback(
@@ -287,7 +285,7 @@ export function _ProductImportModal({
             .trim()
             .replace(/\s*\*$/, ''); // Remove trailing *
           // Match header to column key
-          const col = columns.find(
+          const col = PRODUCT_IMPORT_COLUMNS.find(
             (c) => c.label.toLowerCase() === value.toLowerCase()
           );
           if (col) {
@@ -399,7 +397,7 @@ export function _ProductImportModal({
         toast.error('Error al leer el archivo. Verificá que sea un archivo Excel válido.');
       }
     },
-    [columns]
+    []
   );
 
   // Import mutation

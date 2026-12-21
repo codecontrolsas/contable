@@ -363,7 +363,7 @@ DRAFT ──→ CONFIRMED ──→ PAID
               │         PARTIAL_PAID
               │
               ↓
-         CANCELLED (solo si no PAID/PARTIAL_PAID, revierte stock + invoicedQty)
+         CANCELLED (solo si no PAID/PARTIAL_PAID, revierte stock + invoicedQty + asiento)
 ```
 
 ### Factura de Venta (SalesInvoice)
@@ -374,7 +374,7 @@ DRAFT ──→ CONFIRMED ──→ PAID
               │         PARTIAL_PAID
               │
               ↓
-         CANCELLED (solo si no PAID/PARTIAL_PAID, revierte stock)
+         CANCELLED (solo si no tiene cobros confirmados; revierte stock y asiento, libera NC y remitos)
 ```
 
 ### Tipos de Comprobante (VoucherType)
@@ -568,11 +568,11 @@ OC con 3 líneas:
 
 | Efecto | Condición | Detalle |
 |--------|-----------|---------|
-| Stock -qty | Si estaba CONFIRMED y tiene productos | Revierte el stock (ADJUSTMENT) |
+| Stock +qty | Si era una NC CONFIRMED | Revierte la devolución (ADJUSTMENT). Las facturas no mueven stock: lo hace el remito de recepción |
 | OC.invoicedQty | Si está linkeada a OC | Decrementa `invoicedQty` |
 | OC.invoicingStatus | Si está linkeada a OC | Recalcula status |
+| Asiento Contable | Si tiene `journalEntryId` | DRAFT → se elimina. POSTED → contraasiento fechado hoy (`reverseJournalEntryForDocument`) |
 | Validación | Siempre | No permite si PAID o PARTIAL_PAID |
-| Validación | Stock | Verifica que haya stock suficiente para revertir |
 
 ### Confirmar Remito de Recepción
 
@@ -587,11 +587,33 @@ OC con 3 líneas:
 
 | Efecto | Condición | Detalle |
 |--------|-----------|---------|
-| Stock -qty | Si no es ND | Decrementa stock del depósito principal |
+| Stock -qty | Si no es ND ni NC | Decrementa stock del depósito principal. Descuenta sólo lo que no se entregó con los remitos facturados (`quantitiesToDiscount`) |
 | Stock +qty | Si es NC | Restaura stock (devolución del cliente) |
 | Asiento Contable | Siempre | Dr: Ctas por Cobrar → Cr: Ventas + IVA DF |
 | Auto-compensación NC | Si es NC | Aplica NC contra facturas pendientes |
 | Presupuesto +invoicedQty | Si es factura con líneas `quoteLineId` | Revalida pendiente y estado; recalcula estado del presupuesto |
+
+### Anular Factura de Venta
+
+`cancelInvoice(id)` — también para NC y ND.
+
+| Efecto | Condición | Detalle |
+|--------|-----------|---------|
+| Validación | Siempre | No permite si tiene recibos confirmados: primero hay que anularlos |
+| Stock | Si estaba confirmada | Revierte sus movimientos `sales_invoice` con el signo contrario (`netMovementReversals`). Al anular una NC verifica que haya stock |
+| Asiento Contable | Si tiene `journalEntryId` | DRAFT → se elimina. POSTED → contraasiento fechado hoy (`reverseJournalEntryForDocument`) |
+| NC aplicadas | Si compensa o fue compensada | Borra las `SalesCreditNoteApplication` y recalcula el estado de la otra parte (`releaseCreditNoteApplications`) |
+| Remitos facturados | Si la factura salió de remitos | Vuelven a ACCEPTED sin factura asociada |
+| Presupuesto -invoicedQty | Si tiene líneas `quoteLineId` | Devuelve lo facturado |
+
+### Anular Gasto
+
+`cancelExpense(id)` — sólo DRAFT o CONFIRMED sin órdenes de pago confirmadas. Revierte el asiento igual que las facturas.
+
+### Rechazar o Anular Cheque Depositado
+
+`rejectCheck` y `voidCheck` eliminan el `BankMovement` del depósito y descuentan su importe del saldo de la cuenta
+(`revertCheckDeposit`).
 
 ### Confirmar Recibo de Cobro
 
@@ -638,6 +660,9 @@ se calcula solo con recibos `CONFIRMED`.
 ---
 
 ## Impacto en Stock
+
+`StockMovement.quantity` se guarda **con signo**: positiva si entra mercadería, negativa si sale. La suma de los
+movimientos de un producto en un depósito es siempre su `WarehouseStock.quantity`.
 
 ### Resumen por Tipo de Comprobante
 
@@ -792,7 +817,7 @@ Tanto Recibos como Órdenes de Pago soportan retenciones impositivas:
 - voucherType válido según reglas AFIP (matriz emisor/receptor)
 - Punto de venta autorizado AFIP (si habilitado)
 - Solo editar si DRAFT
-- No cancelar si PAID o PARTIAL_PAID
+- No anular si tiene recibos confirmados
 
 ### Recibo / Orden de Pago
 - Requiere sesión de caja ABIERTA si paga en efectivo
@@ -812,12 +837,15 @@ Tanto Recibos como Órdenes de Pago soportan retenciones impositivas:
 | Evento | Stock | Factura Status | OC Status | OC InvoicingStatus | Banco/Caja | Asiento |
 |--------|-------|----------------|-----------|-------------------|------------|---------|
 | Confirmar FC Compra | +qty* | CONFIRMED | — | PARTIALLY/FULLY | — | Si |
-| Cancelar FC Compra | -qty | CANCELLED | — | Recalcula | — | — |
+| Cancelar FC Compra | — | CANCELLED | — | Recalcula | — | Contraasiento |
 | Confirmar NC Compra | -qty | CONFIRMED | — | — | — | Si |
 | Confirmar ND Compra | — | CONFIRMED | — | — | — | Si |
 | Confirmar Remito | +qty | — | PARTIALLY/COMPLETED | — | — | — |
 | Confirmar FC Venta | -qty | CONFIRMED | — | — | — | Si |
-| Cancelar FC Venta | +qty | CANCELLED | — | — | — | — |
+| Anular FC Venta | +qty | CANCELLED | — | — | — | Contraasiento |
+| Anular NC Venta | -qty | CANCELLED | — | — | — | Contraasiento |
+| Anular Gasto | — | CANCELLED | — | — | — | Contraasiento |
+| Rechazar Cheque | — | — | — | — | -balance | — |
 | Confirmar NC Venta | +qty | CONFIRMED | — | — | — | Si |
 | Confirmar ND Venta | — | CONFIRMED | — | — | — | Si |
 | Confirmar Recibo | — | PAID/PARTIAL | — | — | +balance | Si |

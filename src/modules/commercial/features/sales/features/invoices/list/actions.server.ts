@@ -16,9 +16,14 @@ import {
   validateVoucherType,
   mapTaxStatusToCustomerTaxCondition,
 } from '../shared/afip-validation';
-import { createJournalEntryForSalesInvoice } from '@/modules/accounting/features/integrations/commercial';
+import {
+  createJournalEntryForSalesInvoice,
+  reverseJournalEntryForDocument,
+} from '@/modules/accounting/features/integrations/commercial';
 import { isCreditNote, isDebitNote } from '@/modules/commercial/shared/voucher-utils';
 import { applySalesCreditNote } from '@/modules/commercial/shared/credit-note-compensation';
+import { getInvoiceCancellationBlocker, releaseCreditNoteApplications } from '@/modules/commercial/shared/sales-invoice-status';
+import { netMovementReversals, quantitiesToDiscount } from '@/modules/commercial/shared/stock-movements';
 import { applyQuoteInvoicing, assertQuoteLinesInvoiceable } from '@/modules/commercial/shared/quote-invoicing.server';
 
 // Obtener todas las facturas de venta
@@ -695,12 +700,25 @@ export async function confirmInvoice(id: string) {
             },
           },
         },
+        deliveryNotes: {
+          where: { status: 'INVOICED' },
+          select: { lines: { select: { productId: true, quantity: true } } },
+        },
       },
     });
 
     if (!invoice) {
       throw new Error('Factura no encontrada o ya está confirmada');
     }
+
+    // Lo entregado con remitos ya salió del stock: la factura sólo descuenta el excedente
+    const deliveredLines = invoice.deliveryNotes.flatMap((note) =>
+      note.lines.map((line) => ({ productId: line.productId, quantity: Number(line.quantity) })),
+    );
+    const discountQuantities = quantitiesToDiscount(
+      invoice.lines.map((line) => ({ productId: line.productId, quantity: Number(line.quantity) })),
+      deliveredLines,
+    );
 
     // Confirmar y descontar stock en transacción
     const result = await prisma.$transaction(async (tx) => {
@@ -729,8 +747,9 @@ export async function confirmInvoice(id: string) {
       }
 
       if (!isND) {
-        for (const line of invoice.lines) {
-          if (line.product.trackStock) {
+        for (const [index, line] of invoice.lines.entries()) {
+          const quantityToHandle = isNC ? line.quantity : new Prisma.Decimal(discountQuantities[index]);
+          if (line.product.trackStock && !quantityToHandle.isZero()) {
             // Buscar almacén principal (o el primero disponible)
             const warehouse = await tx.warehouse.findFirst({
               where: {
@@ -745,8 +764,6 @@ export async function confirmInvoice(id: string) {
             if (!warehouse) {
               throw new Error('No hay almacenes disponibles para gestionar stock');
             }
-
-            const quantityToHandle = line.quantity;
 
             if (isNC) {
               // NC de venta: restaurar stock (devuelve productos)
@@ -829,7 +846,7 @@ export async function confirmInvoice(id: string) {
                   productId: line.productId,
                   warehouseId: warehouse.id,
                   type: 'SALE',
-                  quantity: quantityToHandle,
+                  quantity: quantityToHandle.negated(),
                   referenceType: 'sales_invoice',
                   referenceId: invoice.id,
                   notes: `Factura ${invoice.fullNumber}`,
@@ -1082,13 +1099,11 @@ export async function cancelInvoice(id: string) {
       where: { id, companyId, status: { not: 'CANCELLED' } },
       include: {
         generatedByReceipt: { select: { fullNumber: true } },
-        lines: {
-          include: {
-            product: {
-              select: { id: true, trackStock: true },
-            },
-          },
+        receiptItems: {
+          where: { receipt: { status: 'CONFIRMED' } },
+          select: { receipt: { select: { fullNumber: true } } },
         },
+        lines: true,
       },
     });
 
@@ -1099,6 +1114,9 @@ export async function cancelInvoice(id: string) {
     // ND/NC por diferencia de cambio: se anula con su recibo (que también revierte la imputación)
     const generatedBlocker = generatedDocumentCancelBlocker(invoice.generatedByReceipt);
     if (generatedBlocker) throw new Error(generatedBlocker);
+
+    const receiptsBlocker = getInvoiceCancellationBlocker(invoice.receiptItems.map((item) => item.receipt.fullNumber));
+    if (receiptsBlocker) throw new Error(receiptsBlocker);
 
     const wasConfirmed = invoice.status !== 'DRAFT';
 
@@ -1116,56 +1134,27 @@ export async function cancelInvoice(id: string) {
         await applyQuoteInvoicing(tx, { companyId, customerId: invoice.customerId, currency: invoice.currency }, invoice.lines, -1);
       }
 
-      // Revertir stock si fue confirmada
+      // Los remitos facturados vuelven a Aceptado: la mercadería se entregó y se puede volver a facturar
+      await tx.deliveryNote.updateMany({
+        where: { salesInvoiceId: id, companyId },
+        data: { status: 'ACCEPTED', salesInvoiceId: null },
+      });
+
       if (wasConfirmed) {
-        for (const line of invoice.lines) {
-          if (line.product.trackStock) {
-            const stockMovement = await tx.stockMovement.findFirst({
-              where: {
-                referenceId: invoice.id,
-                referenceType: 'sales_invoice',
-                productId: line.productId,
-              },
-            });
+        await revertInvoiceStock(tx, { id, companyId, userId, fullNumber: invoice.fullNumber });
+        await releaseCreditNoteApplications(tx, id);
+      }
 
-            if (stockMovement) {
-              await tx.warehouseStock.upsert({
-                where: {
-                  warehouseId_productId: {
-                    warehouseId: stockMovement.warehouseId,
-                    productId: line.productId,
-                  },
-                },
-                update: {
-                  quantity: { increment: line.quantity },
-                  availableQty: { increment: line.quantity },
-                },
-                create: {
-                  warehouseId: stockMovement.warehouseId,
-                  productId: line.productId,
-                  quantity: line.quantity,
-                  reservedQty: 0,
-                  availableQty: line.quantity,
-                },
-              });
-
-              await tx.stockMovement.create({
-                data: {
-                  companyId,
-                  productId: line.productId,
-                  warehouseId: stockMovement.warehouseId,
-                  type: 'ADJUSTMENT',
-                  quantity: line.quantity,
-                  referenceType: 'sales_invoice_cancel',
-                  referenceId: invoice.id,
-                  notes: `Anulación de factura ${invoice.fullNumber}`,
-                  date: new Date(),
-                  createdBy: userId,
-                },
-              });
-            }
-          }
-        }
+      if (invoice.journalEntryId) {
+        await reverseJournalEntryForDocument(
+          {
+            entryId: invoice.journalEntryId,
+            companyId,
+            userId,
+            description: `Anulación de comprobante de venta ${invoice.fullNumber}`,
+          },
+          tx,
+        );
       }
 
       return updatedInvoice;
@@ -1189,5 +1178,50 @@ export async function cancelInvoice(id: string) {
     logger.error('Error al anular factura', { data: { id, companyId, error } });
     if (error instanceof Error) throw error;
     throw new Error('Error al anular la factura');
+  }
+}
+
+/**
+ * Deshace los movimientos de stock que generó el comprobante, con su signo:
+ * una factura devuelve la mercadería al almacén y una NC la vuelve a sacar.
+ */
+async function revertInvoiceStock(
+  tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0],
+  invoice: { id: string; companyId: string; userId: string; fullNumber: string },
+) {
+  const movements = await tx.stockMovement.findMany({
+    where: { companyId: invoice.companyId, referenceId: invoice.id, referenceType: 'sales_invoice' },
+    select: { warehouseId: true, productId: true, quantity: true, product: { select: { name: true } } },
+  });
+
+  const reversals = netMovementReversals(movements.map((m) => ({ ...m, quantity: Number(m.quantity) })));
+
+  for (const { warehouseId, productId, quantity } of reversals) {
+    const stock = await tx.warehouseStock.upsert({
+      where: { warehouseId_productId: { warehouseId, productId } },
+      update: { quantity: { increment: quantity }, availableQty: { increment: quantity } },
+      create: { warehouseId, productId, quantity, reservedQty: 0, availableQty: quantity },
+      select: { quantity: true },
+    });
+
+    if (quantity < 0 && stock.quantity.isNegative()) {
+      const name = movements.find((m) => m.productId === productId)?.product.name;
+      throw new Error(`Stock insuficiente para anular: faltan ${stock.quantity.abs()} unidades de ${name}`);
+    }
+
+    await tx.stockMovement.create({
+      data: {
+        companyId: invoice.companyId,
+        productId,
+        warehouseId,
+        type: 'ADJUSTMENT',
+        quantity,
+        referenceType: 'sales_invoice_cancel',
+        referenceId: invoice.id,
+        notes: `Anulación de comprobante ${invoice.fullNumber}`,
+        date: new Date(),
+        createdBy: invoice.userId,
+      },
+    });
   }
 }

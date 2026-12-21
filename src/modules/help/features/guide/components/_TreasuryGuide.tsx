@@ -587,7 +587,8 @@ export function _TreasuryGuide() {
               <strong>Endosado</strong>: transferido a un tercero
             </li>
             <li>
-              <strong>Rechazado</strong>: el banco rechazó el cheque
+              <strong>Rechazado</strong>: el banco rechazó el cheque. Se elimina el depósito y su
+              importe se descuenta del saldo de la cuenta
             </li>
           </ul>
 

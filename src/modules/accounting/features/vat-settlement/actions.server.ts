@@ -7,6 +7,7 @@ import { getActiveCompanyId } from '@/shared/lib/company';
 import { checkPermission } from '@/shared/lib/permissions';
 import moment from 'moment';
 import { revalidatePath } from 'next/cache';
+import { IN_BOOKS } from '@/modules/accounting/shared/utils/book-entries';
 
 // ============================================
 // LIQUIDACIÓN IVA — DDJJ MENSUAL
@@ -62,7 +63,7 @@ export async function previewVatSettlement(
       FROM journal_entry_lines jel
       JOIN journal_entries je ON je.id = jel.entry_id
       WHERE je.company_id = ${companyId}::uuid
-        AND je.status = 'POSTED'
+        AND ${IN_BOOKS}
         AND je.date >= ${startDate}
         AND je.date <= ${endDate}
         AND jel.account_id = ANY(${debitAccountIds}::uuid[])
@@ -74,7 +75,7 @@ export async function previewVatSettlement(
       FROM journal_entry_lines jel
       JOIN journal_entries je ON je.id = jel.entry_id
       WHERE je.company_id = ${companyId}::uuid
-        AND je.status = 'POSTED'
+        AND ${IN_BOOKS}
         AND je.date >= ${startDate}
         AND je.date <= ${endDate}
         AND jel.account_id = ANY(${creditAccountIds}::uuid[])
