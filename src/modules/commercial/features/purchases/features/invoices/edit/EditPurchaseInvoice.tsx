@@ -4,6 +4,7 @@ import {
   getPurchaseInvoiceById,
 } from '../list/actions.server';
 import { _PurchaseInvoiceForm } from '../create/components/_PurchaseInvoiceForm';
+import { savedInvoiceToFormAmounts } from '../shared/form-amounts';
 import { redirect } from 'next/navigation';
 import { Alert, AlertDescription } from '@/shared/components/ui/alert';
 import { AlertCircle } from 'lucide-react';
@@ -54,22 +55,7 @@ export async function EditPurchaseInvoice({ invoiceId }: EditPurchaseInvoiceProp
     dueDate: invoice.dueDate ? new Date(invoice.dueDate) : undefined,
     cae: invoice.cae || '',
     notes: invoice.notes || '',
-    lines: invoice.lines.map((line) => ({
-      productId: line.productId || undefined,
-      description: line.description,
-      quantity: line.quantity.toString(),
-      unitCost: line.unitCost.toString(),
-      vatRate: line.vatRate.toString(),
-      lineType: line.lineType,
-    })),
-    // La Tarea 3 agrega la edición de percepciones; se conservan las guardadas.
-    perceptions: invoice.perceptions.map((p) => ({
-      type: p.type,
-      jurisdiction: p.jurisdiction ?? undefined,
-      rate: p.rate.toString(),
-      baseAmount: p.baseAmount.toString(),
-      amount: p.amount.toString(),
-    })),
+    ...savedInvoiceToFormAmounts(invoice),
   };
 
   return (

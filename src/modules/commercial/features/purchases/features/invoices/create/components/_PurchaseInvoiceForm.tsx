@@ -1,6 +1,6 @@
 'use client';
 
-import { useForm, useFieldArray, useWatch } from 'react-hook-form';
+import { useForm, useFieldArray } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
@@ -33,40 +33,23 @@ import {
 import { isCreditNote, isDebitNote } from '@/modules/commercial/shared/voucher-utils';
 import { addProductToSupplier } from '@/modules/commercial/features/suppliers/features/detail/actions.server';
 import {
+  LINE_TYPE_LABELS,
   purchaseInvoiceFormSchema,
   VOUCHER_TYPE_LABELS,
   type PurchaseInvoiceFormInput,
 } from '../../shared/validators';
+import { stalePrintedFields } from '../../shared/form-amounts';
+import { _OptionSelect } from './_OptionSelect';
+import { _PerceptionsFields } from './_PerceptionsFields';
+import { _PurchaseLineTotals, _PurchaseTotals } from './_PurchaseTotals';
 import moment from 'moment';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Card } from '@/shared/components/ui/card';
-import { Separator } from '@/shared/components/ui/separator';
 import type { SupplierSelectItem, ProductSelectItem } from '../../list/actions.server';
 import { DateInput } from '@/shared/components/common/_DateInput';
 
-const formatCurrency = (value: number) =>
-  `$${value.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-function _PurchaseLineTotals({ form, index }: { form: ReturnType<typeof useForm<PurchaseInvoiceFormInput>>; index: number }) {
-  const line = useWatch({ control: form.control, name: `lines.${index}` });
-
-  const qty = parseFloat(line?.quantity ?? '0');
-  const price = parseFloat(line?.unitCost ?? '0');
-  const vat = parseFloat(line?.vatRate ?? '0');
-
-  const neto = isNaN(qty) || isNaN(price) ? 0 : Math.round(qty * price * 100) / 100;
-  const iva = isNaN(vat) ? 0 : Math.round(neto * (vat / 100) * 100) / 100;
-  const total = Math.round((neto + iva) * 100) / 100;
-
-  return (
-    <div className="flex justify-end gap-4 text-sm text-muted-foreground font-mono pt-1">
-      <span>Neto: {formatCurrency(neto)}</span>
-      <span>IVA: {formatCurrency(iva)}</span>
-      <span className="font-semibold text-foreground">Total: {formatCurrency(total)}</span>
-    </div>
-  );
-}
+const LINE_TYPES = Object.entries(LINE_TYPE_LABELS);
 
 interface PurchaseInvoiceFormProps {
   suppliers: SupplierSelectItem[];
@@ -84,7 +67,6 @@ export function _PurchaseInvoiceForm({
   defaultValues: initialValues,
 }: PurchaseInvoiceFormProps) {
   const router = useRouter();
-  const [totals, setTotals] = useState({ subtotal: 0, vatAmount: 0, total: 0 });
   const [originalInvoices, setOriginalInvoices] = useState<Awaited<ReturnType<typeof getSupplierInvoicesForSelect>>>([]);
   const [loadingOriginalInvoices, setLoadingOriginalInvoices] = useState(false);
 
@@ -111,37 +93,17 @@ export function _PurchaseInvoiceForm({
     name: 'lines',
   });
 
-  // Recalcular totales cuando cambien las líneas
+  // Los importes impresos dejan de valer cuando el usuario corrige lo que los origina
   useEffect(() => {
-    const subscription = form.watch((value) => {
-      if (value.lines) {
-        let subtotal = 0;
-        let vatAmount = 0;
-
-        value.lines.forEach((line) => {
-          if (line?.quantity && line?.unitCost && line?.vatRate) {
-            const qty = parseFloat(line.quantity);
-            const cost = parseFloat(line.unitCost);
-            const vat = parseFloat(line.vatRate);
-
-            const lineSubtotal = qty * cost;
-            const lineVat = lineSubtotal * (vat / 100);
-
-            subtotal += lineSubtotal;
-            vatAmount += lineVat;
-          }
-        });
-
-        setTotals({
-          subtotal: Math.round(subtotal * 100) / 100,
-          vatAmount: Math.round(vatAmount * 100) / 100,
-          total: Math.round((subtotal + vatAmount) * 100) / 100,
-        });
-      }
+    const subscription = form.watch((_values, { name }) => {
+      if (!name) return;
+      stalePrintedFields(name, mode).forEach((field) => {
+        if (form.getValues(field) !== undefined) form.setValue(field, undefined);
+      });
     });
 
     return () => subscription.unsubscribe();
-  }, [form]);
+  }, [form, mode]);
 
   // Cargar facturas originales cuando se selecciona NC/ND
   const watchedVoucherType = form.watch('voucherType');
@@ -298,13 +260,17 @@ export function _PurchaseInvoiceForm({
     });
   };
 
+  // Solo las líneas gravadas de comprobantes que no son tipo C llevan IVA
+  const lineVatRate = (index: number, rate: string) =>
+    isTypeC || form.getValues(`lines.${index}.lineType`) !== 'TAXED' ? '0' : rate;
+
   const fillProductData = async (index: number, productId: string) => {
     const product = products.find((p) => p.id === productId);
     if (!product) return;
 
     form.setValue(`lines.${index}.description`, product.name);
     form.setValue(`lines.${index}.unitCost`, product.costPrice.toString());
-    form.setValue(`lines.${index}.vatRate`, isTypeC ? '0' : product.vatRate.toString());
+    form.setValue(`lines.${index}.vatRate`, lineVatRate(index, product.vatRate.toString()));
 
     // Sugerir asociar si el producto no está vinculado al proveedor
     if (watchedSupplierId && !product.supplierIds?.includes(watchedSupplierId)) {
@@ -490,7 +456,7 @@ export function _PurchaseInvoiceForm({
                     <Input
                       {...field}
                       placeholder="0001"
-                      maxLength={4}
+                      maxLength={5}
                       className="font-mono"
                     />
                   </FormControl>
@@ -628,13 +594,13 @@ export function _PurchaseInvoiceForm({
                   </Button>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                   {/* Producto (opcional) */}
                   <FormField
                     control={form.control}
                     name={`lines.${index}.productId`}
                     render={({ field }) => (
-                      <FormItem>
+                      <FormItem className="lg:col-span-2">
                         <FormLabel>Producto</FormLabel>
                         <Select
                           onValueChange={(value) => {
@@ -721,6 +687,31 @@ export function _PurchaseInvoiceForm({
                     )}
                   />
 
+                  {/* Tipo de línea */}
+                  <FormField
+                    control={form.control}
+                    name={`lines.${index}.lineType`}
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Tipo *</FormLabel>
+                        <_OptionSelect
+                          value={field.value}
+                          options={LINE_TYPES}
+                          onChange={(value) => {
+                            field.onChange(value);
+                            const productId = form.getValues(`lines.${index}.productId`);
+                            const product = products.find((p) => p.id === productId);
+                            form.setValue(
+                              `lines.${index}.vatRate`,
+                              lineVatRate(index, product?.vatRate.toString() ?? '21')
+                            );
+                          }}
+                        />
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+
                   {/* Alícuota IVA */}
                   <FormField
                     control={form.control}
@@ -728,7 +719,11 @@ export function _PurchaseInvoiceForm({
                     render={({ field }) => (
                       <FormItem>
                         <FormLabel>IVA % *</FormLabel>
-                        <Select onValueChange={field.onChange} value={field.value} disabled={isTypeC}>
+                        <Select
+                          onValueChange={field.onChange}
+                          value={field.value}
+                          disabled={isTypeC || form.watch(`lines.${index}.lineType`) !== 'TAXED'}
+                        >
                           <FormControl>
                             <SelectTrigger>
                               <SelectValue placeholder="Selecciona" />
@@ -736,6 +731,8 @@ export function _PurchaseInvoiceForm({
                           </FormControl>
                           <SelectContent>
                             <SelectItem value="0">0%</SelectItem>
+                            <SelectItem value="2.5">2.5%</SelectItem>
+                            <SelectItem value="5">5%</SelectItem>
                             <SelectItem value="10.5">10.5%</SelectItem>
                             <SelectItem value="21">21%</SelectItem>
                             <SelectItem value="27">27%</SelectItem>
@@ -753,27 +750,9 @@ export function _PurchaseInvoiceForm({
           </div>
         </Card>
 
-        {/* Totales */}
-        {fields.length > 0 && (
-          <Card className="p-6">
-            <h3 className="text-lg font-semibold mb-4">Totales</h3>
-            <div className="space-y-2">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Subtotal:</span>
-                <span className="font-mono">${totals.subtotal.toFixed(2)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">IVA:</span>
-                <span className="font-mono">${totals.vatAmount.toFixed(2)}</span>
-              </div>
-              <Separator />
-              <div className="flex justify-between text-lg font-semibold">
-                <span>Total:</span>
-                <span className="font-mono">${totals.total.toFixed(2)}</span>
-              </div>
-            </div>
-          </Card>
-        )}
+        <_PerceptionsFields form={form} />
+
+        {fields.length > 0 && <_PurchaseTotals form={form} />}
 
         {/* Botones de Acción */}
         <div className="flex justify-end gap-4">

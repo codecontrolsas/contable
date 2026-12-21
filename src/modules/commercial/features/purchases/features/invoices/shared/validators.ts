@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import type { VoucherType, PurchaseInvoiceStatus } from '@/generated/prisma/enums';
+import type {
+  InvoiceLineType,
+  PerceptionType,
+  PurchaseInvoiceStatus,
+  VoucherType,
+} from '@/generated/prisma/enums';
 
 // ============================================
 // CONSTANTES - Etiquetas para UI
@@ -23,6 +28,18 @@ export const VOUCHER_TYPE_LABELS: Partial<Record<VoucherType, string>> = {
   NOTA_DEBITO_A: 'Nota de Débito A',
   NOTA_DEBITO_B: 'Nota de Débito B',
   NOTA_DEBITO_C: 'Nota de Débito C',
+};
+
+export const LINE_TYPE_LABELS: Record<InvoiceLineType, string> = {
+  TAXED: 'Gravado',
+  NON_TAXED: 'No gravado',
+  EXEMPT: 'Exento',
+};
+
+export const PERCEPTION_TYPE_LABELS: Record<PerceptionType, string> = {
+  IVA: 'IVA',
+  IIBB: 'IIBB',
+  MUNICIPAL: 'Municipal',
 };
 
 // ============================================
@@ -78,7 +95,7 @@ export const purchaseInvoiceFormSchema = z.object({
     .min(1, 'Debe agregar al menos una línea'),
   perceptions: z.array(purchaseInvoicePerceptionSchema),
   printedTotal: z.string().regex(/^\d+(\.\d{1,2})?$/, 'Total impreso inválido').optional(),
-  untypedTaxes: z.string().regex(/^\d+(\.\d{1,2})?$/, 'Importe inválido').optional(),
+  untypedTaxes: z.string().regex(/^\d+(\.\d{1,2})?$/, 'Importe inválido').optional().or(z.literal('')),
 });
 
 export type PurchaseInvoiceFormInput = z.infer<typeof purchaseInvoiceFormSchema>;
