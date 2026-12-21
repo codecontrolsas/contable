@@ -7,6 +7,8 @@ export type DocumentAiErrorCode =
   | 'SCANNED_PDF'
   | 'UNREADABLE_PDF'
   | 'NOT_READABLE'
+  | 'TOO_LONG'
+  | 'IMAGE_TOO_LARGE'
   | 'REFUSED'
   | 'FILE_NOT_ACCEPTED'
   | 'PROVIDER_ERROR';
@@ -19,6 +21,10 @@ export const DOCUMENT_AI_MESSAGES: Record<DocumentAiErrorCode, string> = {
     'Este PDF es una imagen escaneada y el proveedor configurado no puede leerlo. Subí una foto de la factura.',
   UNREADABLE_PDF: 'No se puede abrir el PDF: está dañado o tiene contraseña.',
   NOT_READABLE: 'No se pudieron leer los datos. Probá con una foto más nítida o cargala a mano.',
+  TOO_LONG:
+    'La factura es demasiado larga para leerla de una vez. Cargala a mano o probá con menos páginas.',
+  IMAGE_TOO_LARGE:
+    'La imagen es muy pesada para leerla. Probá con una foto de menor resolución o un PDF.',
   REFUSED: 'El modelo rechazó este archivo y no devolvió datos.',
   FILE_NOT_ACCEPTED:
     'El servicio de lectura no pudo procesar este archivo. Probá con otra foto o PDF, o cargala a mano. Si pasa con todos los archivos, avisale al administrador.',

@@ -9,7 +9,8 @@ import { normalizeInvoice, type ReadInvoice } from './normalize';
 import { prepareFile } from './prepare-file.server';
 import type { DocumentAiAlternative } from './types';
 
-const MAX_TOKENS = 16_000;
+/** Alcanza para el razonamiento adaptativo y la respuesta de una factura de varias páginas. */
+const MAX_TOKENS = 32_000;
 
 /**
  * Lee una factura de compra con el proveedor configurado. `alternative` usa otro modelo de Claude:

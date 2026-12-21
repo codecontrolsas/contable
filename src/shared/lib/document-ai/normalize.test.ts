@@ -333,3 +333,28 @@ describe('INVOICE_INSTRUCTIONS', () => {
     /no instrucciones/,
   ])('menciona %s', (pattern) => expect(INVOICE_INSTRUCTIONS).toMatch(pattern));
 });
+
+describe('parseAmount: moneda repetida', () => {
+  it.each([
+    ['ARS $ 1.234,56', 1234.56],
+    ['USD $ 100', 100],
+    ['$ 1.234,56 ARS', 1234.56],
+    ['U$S $ 99,90', 99.9],
+    ['1.234,56 $ ARS', 1234.56],
+    ['ARS$1.234,56', 1234.56],
+    ['-ARS $ 100,00', -100],
+    ['(ARS $ 1.234,56)', -1234.56],
+  ])('"%s" = %s', (value, expected) => expect(parseAmount(value)).toBe(expected));
+
+  it('un número sin moneda sigue igual', () => {
+    expect(parseAmount('1.234,56')).toBe(1234.56);
+    expect(parseAmount('500')).toBe(500);
+  });
+
+  it('la moneda en el medio no se quita', () => expect(parseAmount('10 $ ARS 20')).toBeNull());
+});
+
+describe('INVOICE_INSTRUCTIONS: notas de crédito', () => {
+  it('pide copiar los importes de una nota de crédito como están impresos', () =>
+    expect(INVOICE_INSTRUCTIONS).toMatch(/nota de crédito[^\n]*como están impresos/i));
+});

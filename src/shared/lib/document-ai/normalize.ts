@@ -72,11 +72,12 @@ function isThousandsGrouping(groups: string[], separators: string[]): boolean {
 
 /** Quita moneda y signo. `null` si el signo no es claro ('100-' puede ser un guion suelto). */
 function splitSign(raw: string): { digits: string; negative: boolean } | null {
+  // La moneda puede venir repetida al principio o al final: "ARS $ 1.234,56", "1.234,56 $ ARS".
   const text = raw
     .replace(/\s/g, ' ')
     .trim()
-    .replace(/^([-−–(]?) *(?:u\$s|us\$|usd|ars|\$) */i, '$1')
-    .replace(/ *(?:u\$s|us\$|usd|ars|\$)(\)?)$/i, '$1')
+    .replace(/^([-−–(]?) *(?:(?:u\$s|us\$|usd|ars|\$) *)+/i, '$1')
+    .replace(/(?: *(?:u\$s|us\$|usd|ars|\$))+(\)?)$/i, '$1')
     .replace(/[−–]/g, '-')
     .replace(/[.,] *-$/, ''); // "100.-": el guion reemplaza a los centavos
   const negative = /^- *(.+)$|^(.+[.,]\d{1,2}) *-$|^\( *(.+?) *\)$/.exec(text);

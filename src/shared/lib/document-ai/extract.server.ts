@@ -8,6 +8,7 @@ import { DocumentAiError } from './errors';
 import type { DocumentAiConfig, DocumentInput } from './types';
 
 const MINIMAX_BASE_URL = 'https://api.minimax.io/anthropic';
+const ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
 const TOOL_NAME = 'entregar_datos';
 const MAX_ATTEMPTS = 2;
 /** Tiempo máximo de toda la lectura: intentos, reintentos del SDK y sus esperas. */
@@ -63,7 +64,13 @@ async function askClaude<T extends z.ZodType>(
   args: ExtractArgs<T>,
   signal: AbortSignal
 ): Promise<Reply<T>> {
-  const client = new Anthropic({ ...CLIENT_OPTIONS, apiKey: args.config.apiKey });
+  const client = new Anthropic({
+    ...CLIENT_OPTIONS,
+    apiKey: args.config.apiKey,
+    // En producción las facturas van solo a la API oficial: un ANTHROPIC_BASE_URL suelto en el
+    // entorno no las puede desviar. Fuera de producción se respeta (pruebas y stub local).
+    ...(process.env.NODE_ENV === 'production' && { baseURL: ANTHROPIC_BASE_URL }),
+  });
   const format = zodOutputFormat(args.schema);
   const message = await client.messages.parse(
     {
@@ -131,12 +138,12 @@ async function askMiniMax<T extends z.ZodType>(
   return { message, data: parsed.success ? parsed.data : null };
 }
 
-function resultOf(reply: Reply<z.ZodType>): 'OK' | 'INVALID_OUTPUT' | 'REFUSED' | 'NOT_READABLE' {
+function resultOf(reply: Reply<z.ZodType>): 'OK' | 'INVALID_OUTPUT' | 'REFUSED' | 'TOO_LONG' {
   const { stop_reason } = reply.message;
   if (stop_reason === 'refusal') return 'REFUSED';
-  // Respuesta cortada: aunque valide, puede faltarle una parte.
+  // Respuesta cortada: aunque valide, puede faltarle una parte. Reintentar daría lo mismo.
   if (stop_reason === 'max_tokens' || stop_reason === 'model_context_window_exceeded') {
-    return 'NOT_READABLE';
+    return 'TOO_LONG';
   }
   return reply.data === null ? 'INVALID_OUTPUT' : 'OK';
 }
@@ -193,7 +200,7 @@ async function attempt<T extends z.ZodType>(
       result,
     },
   });
-  if (result === 'REFUSED' || result === 'NOT_READABLE') throw new DocumentAiError(result);
+  if (result === 'REFUSED' || result === 'TOO_LONG') throw new DocumentAiError(result);
   return reply.data;
 }
 

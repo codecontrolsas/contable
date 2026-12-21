@@ -66,9 +66,27 @@ describe('prepareFile', () => {
     const header = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     const atLimit = Buffer.concat([header, Buffer.alloc(MAX_DOCUMENT_BYTES - header.length)]);
     expect(atLimit.length).toBe(10 * 1024 * 1024);
-    expect((await prepareFile(atLimit, 'anthropic')).kind).toBe('image');
+    expect((await prepareFile(atLimit, 'minimax')).kind).toBe('image');
     const over = Buffer.concat([atLimit, Buffer.alloc(1)]);
     await expect(prepareFile(over, 'anthropic')).rejects.toMatchObject({ code: 'FILE_TOO_LARGE' });
+  });
+
+  it('Claude no recibe imágenes de más de 10 MB en base64: avisa antes de enviarlas', async () => {
+    const header = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+    // 7.864.320 bytes dan exactamente 10 MB (10.485.760) en base64.
+    const atLimit = Buffer.concat([header, Buffer.alloc(7_864_320 - header.length)]);
+    expect(atLimit.toString('base64').length).toBe(10 * 1024 * 1024);
+    expect((await prepareFile(atLimit, 'anthropic')).kind).toBe('image');
+
+    const over = Buffer.concat([atLimit, Buffer.alloc(1)]);
+    const error = await prepareFile(over, 'anthropic').catch((e) => e);
+    expect(error).toBeInstanceOf(DocumentAiError);
+    expect(error).toMatchObject({
+      code: 'IMAGE_TOO_LARGE',
+      message: 'La imagen es muy pesada para leerla. Probá con una foto de menor resolución o un PDF.',
+    });
+    // MiniMax no tiene ese límite: la misma imagen se le envía.
+    expect((await prepareFile(over, 'minimax')).kind).toBe('image');
   });
 
   it('los errores son UserFacingError con el mensaje del código', async () => {

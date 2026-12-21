@@ -22,6 +22,7 @@ Emisor y receptor
 
 Líneas
 - Una por renglón de producto o servicio, en el orden impreso. Los descuentos o recargos generales van como una línea más; los descuentos, con importe negativo.
+- En una nota de crédito copiá los importes (líneas, percepciones y total) como están impresos: si tienen signo menos, dejalo; si no, no lo agregues.
 - quantity: sin separador de miles y sin ceros decimales de relleno. Si dice "1,000" o "1.000" y significa una unidad, devolvé "1".
 - subtotal: el importe del renglón ya neto de su bonificación. En comprobantes A y M, sin IVA.
 - En una Factura B o C el precio de línea ya incluye el IVA: copiá el precio y el subtotal impresos, no les restes nada, y dejá vatRate en "" aunque figure un "IVA contenido".

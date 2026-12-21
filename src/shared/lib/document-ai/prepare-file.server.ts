@@ -7,6 +7,13 @@ import type { DocumentAiProviderName, DocumentInput } from './types';
 
 /** Menos caracteres (sin espacios) que esto = PDF escaneado, sin texto real. */
 const MIN_TEXT_CHARS = 40;
+/**
+ * Tamaño máximo de una imagen para la API de Claude: 10 MB ya codificada en base64 (unos 7,5 MB
+ * del archivo). Más grande, la API la rechaza con un error que no le dice nada al usuario.
+ */
+const CLAUDE_MAX_IMAGE_BASE64_BYTES = 10 * 1024 * 1024;
+
+const base64Length = (bytes: number): number => Math.ceil(bytes / 3) * 4;
 
 export type FileKind = 'pdf' | 'image/jpeg' | 'image/png' | 'image/webp';
 
@@ -49,7 +56,12 @@ export async function prepareFile(file: Buffer, provider: DocumentAiProviderName
   const kind = detectFileKind(file);
   if (!kind) throw new DocumentAiError('UNSUPPORTED_FILE');
 
-  if (kind !== 'pdf') return { kind: 'image', mediaType: kind, base64: file.toString('base64') };
+  if (kind !== 'pdf') {
+    if (provider === 'anthropic' && base64Length(file.length) > CLAUDE_MAX_IMAGE_BASE64_BYTES) {
+      throw new DocumentAiError('IMAGE_TOO_LARGE');
+    }
+    return { kind: 'image', mediaType: kind, base64: file.toString('base64') };
+  }
 
   const text = await readPdf(file, provider === 'minimax');
   if (provider === 'anthropic') return { kind: 'pdf', base64: file.toString('base64') };

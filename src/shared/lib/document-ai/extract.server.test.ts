@@ -119,9 +119,29 @@ describe('extractStructured con Claude', () => {
     expect(client.baseURL).toBe('http://localhost:9999');
   });
 
+  it('en producción lee siempre con la API oficial, aunque haya ANTHROPIC_BASE_URL', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('ANTHROPIC_BASE_URL', 'http://otro-servidor.test');
+    const parse = vi
+      .spyOn(Anthropic.Messages.prototype, 'parse')
+      .mockResolvedValue({ stop_reason: 'end_turn', parsed_output: validRaw, usage } as never);
+    await extractStructured(claudeArgs);
+    const client = (parse.mock.contexts[0] as unknown as { _client: Anthropic })._client;
+    expect(client.baseURL).toBe('https://api.anthropic.com');
+  });
+
+  it('una respuesta cortada por largo tiene su propio mensaje', async () => {
+    reply(claudeReply('{"documentKind":"INV', 'max_tokens'));
+    await expect(extractStructured(claudeArgs)).rejects.toMatchObject({
+      code: 'TOO_LONG',
+      message:
+        'La factura es demasiado larga para leerla de una vez. Cargala a mano o probá con menos páginas.',
+    });
+  });
+
   it.each([
     ['refusal', 'REFUSED'],
-    ['max_tokens', 'NOT_READABLE'],
+    ['max_tokens', 'TOO_LONG'],
   ])(
     'Claude con stop_reason %s no devuelve datos ni prueba otro modelo',
     async (stop_reason, code) => {
@@ -138,8 +158,8 @@ describe('extractStructured con Claude', () => {
   it.each([
     ['refusal', 'REFUSED', 'No puedo ayudar con esto'],
     ['refusal', 'REFUSED', JSON.stringify(validRaw)],
-    ['max_tokens', 'NOT_READABLE', '{"documentKind":"INV'],
-    ['model_context_window_exceeded', 'NOT_READABLE', '{'],
+    ['max_tokens', 'TOO_LONG', '{"documentKind":"INV'],
+    ['model_context_window_exceeded', 'TOO_LONG', '{'],
   ])('stop_reason %s con texto da %s sin reintentar', async (stop, code, text) => {
     reply(claudeReply(text, stop));
     await expect(extractStructured(claudeArgs)).rejects.toMatchObject({ code });
@@ -213,7 +233,7 @@ describe('extractStructured con MiniMax', () => {
 
   it.each([
     ['refusal', 'REFUSED'],
-    ['max_tokens', 'NOT_READABLE'],
+    ['max_tokens', 'TOO_LONG'],
   ])('stop_reason %s no usa los datos ni reintenta', async (stop, code) => {
     reply(toolReply(validRaw, stop));
     await expect(extractStructured(minimaxArgs)).rejects.toMatchObject({ code });

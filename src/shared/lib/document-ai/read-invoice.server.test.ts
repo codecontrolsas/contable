@@ -42,6 +42,12 @@ describe('readInvoice', () => {
     expect(parse.mock.calls[0][0]).toMatchObject({ model: 'claude-opus-5-5' });
   });
 
+  it('deja lugar para el razonamiento adaptativo y la respuesta: 32000 tokens', async () => {
+    claudeReads(validRaw);
+    await readInvoice(textPdf);
+    expect(parse.mock.calls[0][0]).toMatchObject({ max_tokens: 32_000, thinking: { type: 'adaptive' } });
+  });
+
   it('no registra el contenido del documento', async () => {
     claudeReads(validRaw);
     await readInvoice(textPdf);
@@ -77,6 +83,12 @@ describe('readInvoice', () => {
       model: 'claude-opus-4-8',
       thinking: { type: 'adaptive' },
     });
+  });
+
+  it('una imagen demasiado pesada para Claude no se envía', async () => {
+    const heavy = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(8 * 1024 * 1024)]);
+    await expect(readInvoice(heavy)).rejects.toMatchObject({ code: 'IMAGE_TOO_LARGE' });
+    expect(parse).not.toHaveBeenCalled();
   });
 
   it('sin clave avisa que no está configurado', async () => {
