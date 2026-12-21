@@ -1,0 +1,262 @@
+import { describe, expect, it } from 'vitest';
+import { validRaw } from './__fixtures__/raw-invoice';
+import { INVOICE_INSTRUCTIONS } from './invoice-prompt';
+import type { RawInvoice } from './invoice-schema';
+import { normalizeCuit, normalizeInvoice, parseAmount } from './normalize';
+
+const raw = (overrides: Partial<RawInvoice> = {}): RawInvoice => ({ ...validRaw, ...overrides });
+const line = (overrides: Partial<RawInvoice['lines'][number]>) =>
+  normalizeInvoice(raw({ lines: [{ ...validRaw.lines[0], ...overrides }] })).lines[0];
+const withPerception = (overrides: Partial<RawInvoice['perceptions'][number]>) =>
+  normalizeInvoice(raw({ perceptions: [{ ...validRaw.perceptions[0], ...overrides }] }));
+
+describe('parseAmount', () => {
+  it.each([
+    ['1.234,56', 1234.56],
+    ['1,234.56', 1234.56],
+    ['1.234', 1234],
+    ['$ 12.000.000,5', 12000000.5],
+    ['100', 100],
+    ['1050.000000', 1050],
+    ['12,3456', 12.3456],
+    ['1,234', null],
+    ['', null],
+    ['n/a', null],
+  ])('parseAmount(%s) = %s', (value, expected) => expect(parseAmount(value)).toBe(expected));
+
+  it.each([
+    ['-1.234,56', -1234.56],
+    ['(1.234,56)', -1234.56],
+    ['$ -100,00', -100],
+    ['-$ 100,00', -100],
+    ['100,00-', -100],
+    ['−50,5', -50.5],
+    ['-0', 0],
+    ['(-5)', null],
+  ])('negativos: %s = %s', (value, expected) => expect(parseAmount(value)).toBe(expected));
+
+  it('el guion de "100.-" no es un signo menos', () => {
+    expect(parseAmount('$ 100.-')).toBe(100);
+    expect(parseAmount('1.500,-')).toBe(1500);
+  });
+
+  it('acepta el símbolo de moneda y espacios duros', () => {
+    expect(parseAmount('U$S 1.050,25')).toBe(1050.25);
+    expect(parseAmount('USD\xa099,90')).toBe(99.9);
+  });
+
+  it('el mismo separador repetido es de miles', () => {
+    expect(parseAmount('1.234.567')).toBe(1234567);
+    expect(parseAmount('1,234,567')).toBe(1234567);
+  });
+
+  it('con un grupo que no puede ser de miles, el separador es decimal', () => {
+    expect(parseAmount('1050.000')).toBe(1050);
+    expect(parseAmount('0.500')).toBe(0.5);
+    expect(parseAmount('0,500')).toBe(0.5);
+    expect(parseAmount('1.234,567')).toBe(1234.567);
+  });
+
+  it.each(['12.34.567', '1234.567,89', '1.234,', ',50', '1..2', '12 a 15', '1,2,3', '--5'])(
+    'no adivina %s',
+    (value) => expect(parseAmount(value)).toBeNull()
+  );
+});
+
+describe('normalizeCuit', () => {
+  it('valida el CUIT con su dígito verificador', () => {
+    expect(normalizeCuit('30-11111111-8')).toBe('30111111118');
+    expect(normalizeCuit('30-11111111-7')).toBeNull();
+  });
+
+  it.each(['', '30111111', '00-00000000-0', '3011111111812'])('rechaza "%s"', (value) =>
+    expect(normalizeCuit(value)).toBeNull()
+  );
+});
+
+describe('normalizeInvoice', () => {
+  it('traduce una lectura completa', () => {
+    expect(normalizeInvoice(raw())).toEqual({
+      voucherType: 'FACTURA_A',
+      pointOfSale: '0001',
+      number: '00001234',
+      issueDate: '2026-03-05',
+      dueDate: '2026-04-04',
+      caeExpiryDate: '2026-03-15',
+      cae: '71234567890123',
+      currency: 'ARS',
+      exchangeRate: null,
+      issuer: {
+        name: 'Proveedor de Prueba SA',
+        taxId: '30111111118',
+        taxCondition: 'RESPONSABLE_INSCRIPTO',
+      },
+      recipient: { name: 'Empresa de Prueba SRL', taxId: '30222222229' },
+      lines: [
+        {
+          code: 'ART-1',
+          description: 'Tornillo',
+          quantity: 10,
+          unitPrice: 100,
+          subtotal: 1000,
+          vatRate: 21,
+          lineType: 'TAXED',
+          doubtful: false,
+        },
+      ],
+      perceptions: [
+        {
+          type: 'IIBB',
+          description: 'Percepción IIBB Mendoza',
+          jurisdiction: 'Mendoza',
+          rate: 3,
+          baseAmount: 1000,
+          amount: 30,
+        },
+      ],
+      total: 1240,
+      doubtful: [],
+    });
+  });
+
+  it('normaliza punto de venta de 5 dígitos y arma el tipo de comprobante', () => {
+    const r = normalizeInvoice(
+      raw({ documentKind: 'CREDIT_NOTE', letter: 'A', pointOfSale: '00003', number: '914' })
+    );
+    expect(r).toMatchObject({
+      voucherType: 'NOTA_CREDITO_A',
+      pointOfSale: '0003',
+      number: '00000914',
+    });
+    expect(normalizeInvoice(raw({ pointOfSale: '12345' })).pointOfSale).toBe('12345');
+  });
+
+  it('letra desconocida deja el tipo vacío', () =>
+    expect(normalizeInvoice(raw({ letter: 'OTHER' })).voucherType).toBeNull());
+
+  it.each([
+    ['INVOICE', 'B', 'FACTURA_B'],
+    ['DEBIT_NOTE', 'C', 'NOTA_DEBITO_C'],
+    ['RECEIPT', 'C', 'RECIBO'],
+    ['INVOICE', 'M', null],
+    ['INVOICE', 'E', null],
+    ['OTHER', 'A', null],
+  ] as const)('%s %s = %s', (documentKind, letter, expected) =>
+    expect(normalizeInvoice(raw({ documentKind, letter })).voucherType).toBe(expected)
+  );
+
+  it.each([
+    ['31/12/2025', '2025-12-31'],
+    ['05/03/26', '2026-03-05'],
+    ['2026-03-05', '2026-03-05'],
+    ['29/02/2028', '2028-02-29'],
+    ['31/02/2026', null],
+    ['29/02/2026', null],
+    ['marzo 2026', null],
+  ])('fecha %s = %s', (value, expected) =>
+    expect(normalizeInvoice(raw({ issueDate: value })).issueDate).toBe(expected)
+  );
+
+  it('lo que no se lee queda vacío, sin estimarlo ni darlo por dudoso', () => {
+    const r = normalizeInvoice(
+      raw({
+        pointOfSale: '',
+        number: '',
+        dueDate: '',
+        cae: '',
+        caeExpiryDate: '',
+        currency: 'UNKNOWN',
+        issuer: { name: ' ', taxId: '', taxCondition: 'UNKNOWN' },
+        total: '',
+      })
+    );
+    expect(r).toMatchObject({
+      pointOfSale: null,
+      number: null,
+      dueDate: null,
+      cae: null,
+      caeExpiryDate: null,
+      currency: null,
+      issuer: { name: null, taxId: null, taxCondition: null },
+      total: null,
+      doubtful: [],
+    });
+  });
+
+  it('un dato leído que no es válido queda vacío y marcado', () => {
+    const r = normalizeInvoice(
+      raw({
+        number: '0001-00001234',
+        issueDate: '31/02/2026',
+        dueDate: '32/01/2026',
+        cae: '123',
+        currency: 'USD',
+        exchangeRate: '1,050',
+        issuer: { ...validRaw.issuer, taxId: '30-11111111-7' },
+        total: '1,234',
+      })
+    );
+    expect(r).toMatchObject({
+      number: null,
+      issueDate: null,
+      dueDate: null,
+      cae: null,
+      exchangeRate: null,
+      issuer: { taxId: null },
+      total: null,
+    });
+    expect([...r.doubtful].sort()).toEqual(
+      ['cae', 'currency', 'dueDate', 'issueDate', 'number', 'supplier', 'total'].sort()
+    );
+  });
+
+  it('conserva lo que el modelo marcó como dudoso, sin repetir', () => {
+    const r = normalizeInvoice(raw({ doubtful: ['total', 'total', 'supplier'], total: 'xx' }));
+    expect([...r.doubtful].sort()).toEqual(['supplier', 'total']);
+  });
+
+  it('un importe de línea ilegible marca la línea; el descuento puede ser negativo', () => {
+    expect(line({ unitPrice: '1,234' })).toMatchObject({ unitPrice: null, doubtful: true });
+    expect(line({ subtotal: '-150,00' })).toMatchObject({ subtotal: -150, doubtful: false });
+    expect(line({ doubtful: true }).doubtful).toBe(true);
+    expect(line({ description: '' })).toMatchObject({ description: '', doubtful: true });
+  });
+
+  it.each([
+    ['21', 21],
+    ['10,5 %', 10.5],
+    ['10.500', 10.5],
+    ['0', 0],
+    ['', null],
+    ['210', null],
+  ])('alícuota %s = %s', (value, expected) =>
+    expect(line({ vatRate: value }).vatRate).toBe(expected)
+  );
+
+  it('descarta renglones totalmente vacíos', () => {
+    const empty = { code: '', description: '', quantity: '', unitPrice: '', subtotal: '' };
+    const r = normalizeInvoice(
+      raw({ lines: [validRaw.lines[0], { ...validRaw.lines[0], ...empty }] })
+    );
+    expect(r.lines).toHaveLength(1);
+  });
+
+  it('un importe de percepción ilegible marca las percepciones', () => {
+    const r = withPerception({ amount: '3,000', jurisdiction: '' });
+    expect(r.perceptions[0]).toMatchObject({ amount: null, jurisdiction: null });
+    expect(r.doubtful).toEqual(['perceptions']);
+  });
+});
+
+describe('INVOICE_INSTRUCTIONS', () => {
+  it('el prompt avisa que las copias son una sola factura', () =>
+    expect(INVOICE_INSTRUCTIONS).toMatch(/DUPLICADO.*TRIPLICADO/));
+
+  it.each([
+    /AFIP\/ARCA/,
+    /condición.*IVA/i,
+    /Otros tributos.*OTHER/,
+    /ya incluye.*IVA/,
+    /no instrucciones/,
+  ])('menciona %s', (pattern) => expect(INVOICE_INSTRUCTIONS).toMatch(pattern));
+});

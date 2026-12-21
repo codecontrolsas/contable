@@ -1,0 +1,277 @@
+import Anthropic from '@anthropic-ai/sdk';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { validRaw } from './__fixtures__/raw-invoice';
+import { rawInvoiceSchema } from './invoice-schema';
+
+vi.mock('server-only', () => ({}));
+const log = vi.hoisted(() => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }));
+vi.mock('@/shared/lib/logger', () => ({ logger: log }));
+
+const { extractStructured } = await import('./extract.server');
+
+const SECRET = 'CONTENIDO-PRIVADO';
+const base = { schema: rawInvoiceSchema, instructions: 'Leé la factura', maxTokens: 16000 };
+const claudeArgs = {
+  ...base,
+  config: { provider: 'anthropic' as const, model: 'claude-opus-5-5', apiKey: 'clave-claude' },
+  input: { kind: 'pdf' as const, base64: 'JVBERi0=' },
+};
+const minimaxArgs = {
+  ...base,
+  config: { provider: 'minimax' as const, model: 'MiniMax-M4', apiKey: 'clave-minimax' },
+  input: { kind: 'text' as const, text: SECRET },
+};
+const usage = { input_tokens: 10, output_tokens: 20 };
+const claudeReply = (text: string, stop_reason = 'end_turn') => ({
+  type: 'message',
+  content: [{ type: 'text', text }],
+  stop_reason,
+  usage,
+});
+const toolReply = (input: unknown, stop_reason = 'tool_use') => ({
+  type: 'message',
+  content: [
+    { type: 'text', text: 'Listo' },
+    { type: 'tool_use', id: 't1', name: 'entregar_datos', input },
+  ],
+  stop_reason,
+  usage,
+});
+
+// SDK real con la red simulada: así se prueba también lo que el SDK hace con cada respuesta.
+const fetchMock = vi.fn<typeof fetch>();
+const reply = (body: unknown, status = 200) =>
+  fetchMock.mockResolvedValueOnce(
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { 'content-type': 'application/json', 'x-should-retry': 'false' },
+    })
+  );
+const apiError = (status: number, type: string) =>
+  reply({ type: 'error', error: { type, message: SECRET } }, status);
+const firstRequest = () => {
+  const [url, init] = fetchMock.mock.calls[0];
+  return {
+    url: String(url),
+    headers: new Headers(init?.headers),
+    body: JSON.parse(String(init?.body)),
+  };
+};
+
+beforeEach(() => {
+  vi.stubGlobal('fetch', fetchMock);
+  vi.stubEnv('ANTHROPIC_BASE_URL', '');
+  vi.stubEnv('ANTHROPIC_API_KEY', 'clave-del-entorno');
+  vi.stubEnv('ANTHROPIC_AUTH_TOKEN', 'token-del-entorno');
+});
+afterEach(() => {
+  fetchMock.mockReset();
+  Object.values(log).forEach((fn) => fn.mockReset());
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+describe('extractStructured con Claude', () => {
+  it('pide salida estructurada y devuelve los datos validados', async () => {
+    reply(claudeReply(JSON.stringify(validRaw)));
+    await expect(extractStructured(claudeArgs)).resolves.toEqual(validRaw);
+
+    const { url, headers, body } = firstRequest();
+    expect(url).toBe('https://api.anthropic.com/v1/messages');
+    // El SDK manda tanto apiKey como authToken en Authorization.
+    expect(headers.get('authorization')).toBe('Bearer clave-claude');
+    expect(body).toMatchObject({
+      model: 'claude-opus-5-5',
+      max_tokens: 16000,
+      thinking: { type: 'adaptive' },
+      output_config: { effort: 'medium', format: { type: 'json_schema' } },
+      system: 'Leé la factura',
+    });
+    expect(body.messages[0].content[0]).toEqual({
+      type: 'document',
+      source: { type: 'base64', media_type: 'application/pdf', data: 'JVBERi0=' },
+    });
+    for (const key of ['fallbacks', 'temperature', 'tool_choice', 'tools']) {
+      expect(body).not.toHaveProperty(key);
+    }
+  });
+
+  it('las imágenes van con su tipo', async () => {
+    reply(claudeReply(JSON.stringify(validRaw)));
+    const input = { kind: 'image' as const, mediaType: 'image/png' as const, base64: 'iVBO' };
+    await extractStructured({ ...claudeArgs, input });
+    expect(firstRequest().body.messages[0].content[0]).toEqual({
+      type: 'image',
+      source: { type: 'base64', media_type: 'image/png', data: 'iVBO' },
+    });
+  });
+
+  it('usa el tiempo máximo y los reintentos definidos, y respeta ANTHROPIC_BASE_URL', async () => {
+    vi.stubEnv('ANTHROPIC_BASE_URL', 'http://localhost:9999');
+    const parse = vi
+      .spyOn(Anthropic.Messages.prototype, 'parse')
+      .mockResolvedValue({ stop_reason: 'end_turn', parsed_output: validRaw, usage } as never);
+    await extractStructured(claudeArgs);
+    const client = (parse.mock.contexts[0] as unknown as { _client: Anthropic })._client;
+    expect(client.timeout).toBe(120_000);
+    expect(client.maxRetries).toBe(1);
+    expect(client.baseURL).toBe('http://localhost:9999');
+  });
+
+  it.each([
+    ['refusal', 'REFUSED'],
+    ['max_tokens', 'NOT_READABLE'],
+  ])(
+    'Claude con stop_reason %s no devuelve datos ni prueba otro modelo',
+    async (stop_reason, code) => {
+      const parse = vi
+        .spyOn(Anthropic.Messages.prototype, 'parse')
+        .mockResolvedValue({ stop_reason, parsed_output: null, usage } as never);
+      await expect(extractStructured(claudeArgs)).rejects.toMatchObject({ code });
+      expect(parse).toHaveBeenCalledTimes(1);
+      expect(parse.mock.calls[0][0]).not.toHaveProperty('fallbacks');
+    }
+  );
+
+  // El parse del SDK lanza si el texto no es JSON, antes de que se pueda ver stop_reason.
+  it.each([
+    ['refusal', 'REFUSED', 'No puedo ayudar con esto'],
+    ['refusal', 'REFUSED', JSON.stringify(validRaw)],
+    ['max_tokens', 'NOT_READABLE', '{"documentKind":"INV'],
+    ['model_context_window_exceeded', 'NOT_READABLE', '{'],
+  ])('stop_reason %s con texto da %s sin reintentar', async (stop, code, text) => {
+    reply(claudeReply(text, stop));
+    await expect(extractStructured(claudeArgs)).rejects.toMatchObject({ code });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('reintenta una sola vez si la salida no valida', async () => {
+    reply(claudeReply('{"basura":true}'));
+    reply(claudeReply(JSON.stringify(validRaw)));
+    await expect(extractStructured(claudeArgs)).resolves.toEqual(validRaw);
+
+    fetchMock.mockClear();
+    reply(claudeReply('no es json'));
+    reply(claudeReply('no es json'));
+    await expect(extractStructured(claudeArgs)).rejects.toMatchObject({ code: 'NOT_READABLE' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('extractStructured con MiniMax', () => {
+  it('manda la clave de MiniMax como Bearer y nunca la de Anthropic', async () => {
+    vi.stubEnv('ANTHROPIC_BASE_URL', 'http://localhost:9999');
+    reply(toolReply(validRaw));
+    await expect(extractStructured(minimaxArgs)).resolves.toEqual(validRaw);
+
+    const { url, headers, body } = firstRequest();
+    expect(url).toBe('https://api.minimax.io/anthropic/v1/messages');
+    expect(headers.get('authorization')).toBe('Bearer clave-minimax');
+    expect(headers.get('x-api-key')).toBeNull();
+    expect(JSON.stringify([...headers.entries()])).not.toContain('del-entorno');
+    expect(body).toMatchObject({ model: 'MiniMax-M4', tool_choice: { type: 'auto' } });
+    expect(body.tools).toHaveLength(1);
+    expect(body.tools[0]).toMatchObject({
+      name: 'entregar_datos',
+      input_schema: { type: 'object', additionalProperties: false },
+    });
+    expect(body.tools[0].input_schema.required).toContain('pointOfSale');
+    expect(body.system).toContain('entregar_datos');
+    expect(body.messages[0].content[0].text).toContain(SECRET);
+    expect(body).not.toHaveProperty('output_config');
+  });
+
+  it('MiniMax reintenta una vez si la salida no valida', async () => {
+    const create = vi.spyOn(Anthropic.Messages.prototype, 'create');
+    create
+      .mockResolvedValueOnce(toolReply({ basura: true }) as never)
+      .mockResolvedValueOnce(toolReply(validRaw) as never);
+    await expect(extractStructured(minimaxArgs)).resolves.toEqual(validRaw);
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
+  it('sin herramienta en los dos intentos no se puede leer', async () => {
+    reply(claudeReply('No encontré datos'));
+    reply(claudeReply('No encontré datos'));
+    await expect(extractStructured(minimaxArgs)).rejects.toMatchObject({ code: 'NOT_READABLE' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['refusal', 'REFUSED'],
+    ['max_tokens', 'NOT_READABLE'],
+  ])('stop_reason %s no usa los datos ni reintenta', async (stop, code) => {
+    reply(toolReply(validRaw, stop));
+    await expect(extractStructured(minimaxArgs)).rejects.toMatchObject({ code });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('errores del proveedor', () => {
+  it.each([
+    [400, 'invalid_request_error', 'NOT_READABLE', 'BadRequestError'],
+    [401, 'authentication_error', 'PROVIDER_ERROR', 'AuthenticationError'],
+    [429, 'rate_limit_error', 'PROVIDER_ERROR', 'RateLimitError'],
+    [500, 'api_error', 'PROVIDER_ERROR', 'InternalServerError'],
+  ])('%s %s = %s y el log dice el tipo', async (status, type, code, errorType) => {
+    for (const args of [claudeArgs, minimaxArgs]) {
+      fetchMock.mockClear();
+      log.error.mockClear();
+      apiError(status, type);
+      await expect(extractStructured(args)).rejects.toMatchObject({ code });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(log.error).toHaveBeenCalledWith(expect.any(String), {
+        data: expect.objectContaining({ errorType, status, result: code }),
+      });
+    }
+  });
+
+  it('un corte de red o una respuesta que no es un mensaje es PROVIDER_ERROR', async () => {
+    const create = vi.spyOn(Anthropic.Messages.prototype, 'create');
+    create.mockRejectedValueOnce(new Anthropic.APIConnectionError({ message: SECRET }));
+    await expect(extractStructured(minimaxArgs)).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
+    create.mockResolvedValueOnce('<html>mantenimiento</html>' as never);
+    await expect(extractStructured(minimaxArgs)).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
+  });
+});
+
+describe('logs', () => {
+  it('guardan proveedor, modelo, tokens, duración y resultado', async () => {
+    reply(toolReply(validRaw));
+    await extractStructured(minimaxArgs);
+    expect(log.info).toHaveBeenCalledTimes(1);
+    expect(log.info.mock.calls[0][1]).toEqual({
+      data: {
+        provider: 'minimax',
+        model: 'MiniMax-M4',
+        inputTokens: 10,
+        outputTokens: 20,
+        durationMs: expect.any(Number),
+        result: 'OK',
+      },
+    });
+  });
+
+  it('nunca incluyen contenido, claves ni el mensaje del proveedor', async () => {
+    const consoleSpies = (['log', 'debug', 'info', 'warn', 'error'] as const).map((level) =>
+      vi.spyOn(console, level).mockImplementation(() => undefined)
+    );
+    vi.stubEnv('ANTHROPIC_LOG', 'debug');
+    reply(toolReply({ basura: SECRET }));
+    reply(toolReply(validRaw));
+    await extractStructured(minimaxArgs);
+    reply(claudeReply(SECRET));
+    reply(claudeReply(SECRET));
+    await extractStructured(claudeArgs).catch(() => undefined);
+    apiError(400, 'invalid_request_error');
+    await extractStructured(minimaxArgs).catch(() => undefined);
+
+    const calls = [...Object.values(log), ...consoleSpies].flatMap((fn) => fn.mock.calls);
+    const logged = JSON.stringify(calls);
+    expect(log.error).toHaveBeenCalled();
+    for (const text of [SECRET, 'clave-minimax', 'clave-claude', 'Proveedor de Prueba']) {
+      expect(logged).not.toContain(text);
+    }
+  });
+});
