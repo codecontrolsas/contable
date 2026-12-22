@@ -7,19 +7,23 @@ import { getCompanyDocumentAiConfig } from '@/shared/lib/document-ai';
 import { DOCUMENT_AI_PROVIDER_LABELS } from '@/shared/lib/document-ai/models';
 import { DocumentFromFileButton } from '@/modules/commercial/shared/components/document-reading/DocumentFromFileButton';
 
+async function getDocumentAiProvider() {
+  const companyId = await getActiveCompanyId();
+  return companyId ? (await getCompanyDocumentAiConfig(companyId))?.provider : undefined;
+}
+
 interface CreatePurchaseInvoiceProps {
   /** Carga desde un PDF o foto; sin lector configurado se muestra el formulario normal. */
   fromFile?: boolean;
 }
 
 export async function CreatePurchaseInvoice({ fromFile = false }: CreatePurchaseInvoiceProps) {
-  const [suppliers, products] = await Promise.all([
+  // Al cliente va solo el nombre del proveedor, nunca la configuración ni la clave.
+  const [suppliers, products, provider] = await Promise.all([
     getSuppliersForSelect(),
     getProductsForSelect(),
+    getDocumentAiProvider(),
   ]);
-  // Al cliente va solo el nombre del proveedor, nunca la configuración ni la clave.
-  const companyId = await getActiveCompanyId();
-  const provider = companyId ? (await getCompanyDocumentAiConfig(companyId))?.provider : undefined;
   const providerLabel = provider && DOCUMENT_AI_PROVIDER_LABELS[provider];
 
   return (

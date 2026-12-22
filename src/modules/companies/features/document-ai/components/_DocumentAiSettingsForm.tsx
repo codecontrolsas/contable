@@ -132,7 +132,8 @@ export function _DocumentAiSettingsForm({ initial }: { initial: DocumentAiSettin
         <CardContent className="space-y-6">
           {PROVIDERS.map((name) => (
             <_ApiKeyField
-              key={name}
+              // Al guardar cambian los últimos 4: se remonta para salir del modo "cambiando".
+              key={`${name}-${last4[name] ?? 'none'}`}
               providerLabel={DOCUMENT_AI_PROVIDER_LABELS[name]}
               last4={last4[name]}
               unreadable={unreadable[name]}

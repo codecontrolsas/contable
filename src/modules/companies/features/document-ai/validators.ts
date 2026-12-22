@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import type { DocumentAiProvider } from '@/generated/prisma/enums';
 import { isModelOfProvider } from '@/shared/lib/document-ai/models';
 
 const keyField = z.preprocess(
@@ -24,7 +25,7 @@ export const documentAiSettingsSchema = z
 export type DocumentAiSettingsInput = z.infer<typeof documentAiSettingsSchema>;
 
 export interface DocumentAiSettingsView {
-  provider: 'anthropic' | 'minimax';
+  provider: DocumentAiProvider;
   model: string;
   anthropicKeyLast4: string | null;
   minimaxKeyLast4: string | null;

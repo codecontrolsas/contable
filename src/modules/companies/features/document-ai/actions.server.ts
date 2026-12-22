@@ -9,13 +9,17 @@ import {
   isCredentialEncryptionReady,
 } from '@/shared/lib/crypto/credentials.server';
 import { getCurrentUserId } from '@/shared/lib/current-user';
-import { loadDocumentAiSettings } from '@/shared/lib/document-ai/company-config.server';
+import {
+  loadDocumentAiSettings,
+  loadDocumentAiSettingsWithMeta,
+} from '@/shared/lib/document-ai/company-config.server';
 import { testDocumentAiConnection } from '@/shared/lib/document-ai/connection.server';
 import { DEFAULT_DOCUMENT_AI_MODEL, DOCUMENT_AI_PROVIDER_LABELS } from '@/shared/lib/document-ai/models';
 import { logger } from '@/shared/lib/logger';
 import { checkPermission } from '@/shared/lib/permissions';
 import { prisma } from '@/shared/lib/prisma';
 import { toActionResult, UserFacingError, type ActionResult } from '@/shared/utils/action-result';
+import { describeError } from '@/shared/utils/describe-error';
 
 import {
   documentAiSettingsSchema,
@@ -29,6 +33,12 @@ const PATHS = [
   '/dashboard/commercial/purchases',
 ];
 
+async function requireCompanyId(): Promise<string> {
+  const companyId = await getActiveCompanyId();
+  if (!companyId) throw new Error('No hay empresa activa');
+  return companyId;
+}
+
 function parseInput(input: unknown): DocumentAiSettingsInput {
   const parsed = documentAiSettingsSchema.safeParse(input);
   if (!parsed.success) {
@@ -39,37 +49,25 @@ function parseInput(input: unknown): DocumentAiSettingsInput {
 
 export async function getDocumentAiSettings(): Promise<DocumentAiSettingsView> {
   await checkPermission('company.general.users', 'view', { redirect: true });
-  const companyId = (await getActiveCompanyId())!;
-
-  const [row, stored] = await Promise.all([
-    prisma.companyDocumentAiSettings.findUnique({
-      where: { companyId },
-      select: {
-        provider: true,
-        model: true,
-        anthropicKey: true,
-        anthropicKeyLast4: true,
-        minimaxKey: true,
-        minimaxKeyLast4: true,
-      },
-    }),
-    loadDocumentAiSettings(companyId),
-  ]);
+  const companyId = await requireCompanyId();
+  const encryptionReady = isCredentialEncryptionReady();
+  // Sin la clave maestra no se descifra: lo explica el aviso de ARCA_ENCRYPTION_KEY, no "clave ilegible".
+  const stored = await loadDocumentAiSettingsWithMeta(companyId, { decrypt: encryptionReady });
 
   return {
-    provider: row?.provider ?? 'anthropic',
-    model: row?.model ?? DEFAULT_DOCUMENT_AI_MODEL.anthropic,
-    anthropicKeyLast4: row?.anthropicKey ? row.anthropicKeyLast4 : null,
-    minimaxKeyLast4: row?.minimaxKey ? row.minimaxKeyLast4 : null,
-    anthropicKeyUnreadable: Boolean(row?.anthropicKey) && !stored?.anthropicKey,
-    minimaxKeyUnreadable: Boolean(row?.minimaxKey) && !stored?.minimaxKey,
-    encryptionReady: isCredentialEncryptionReady(),
+    provider: stored?.settings.provider ?? 'anthropic',
+    model: stored?.settings.model ?? DEFAULT_DOCUMENT_AI_MODEL.anthropic,
+    anthropicKeyLast4: stored?.anthropicKeyLast4 ?? null,
+    minimaxKeyLast4: stored?.minimaxKeyLast4 ?? null,
+    anthropicKeyUnreadable: encryptionReady && Boolean(stored?.anthropicKeyStored) && !stored?.settings.anthropicKey,
+    minimaxKeyUnreadable: encryptionReady && Boolean(stored?.minimaxKeyStored) && !stored?.settings.minimaxKey,
+    encryptionReady,
   };
 }
 
 export async function saveDocumentAiSettings(input: unknown): Promise<ActionResult<null>> {
   await checkPermission('company.general.users', 'update', { redirect: true });
-  const companyId = (await getActiveCompanyId())!;
+  const companyId = await requireCompanyId();
   const userId = await getCurrentUserId();
 
   return toActionResult(
@@ -121,13 +119,13 @@ export async function saveDocumentAiSettings(input: unknown): Promise<ActionResu
       return null;
     },
     'No se pudo guardar la configuración',
-    () => logger.error('Error guardando la configuración de IA', { data: { companyId } })
+    (error) => logger.error('Error guardando la configuración de IA', { data: { companyId, error: describeError(error) } })
   );
 }
 
 export async function testDocumentAiSettings(input: unknown): Promise<ActionResult<null>> {
   await checkPermission('company.general.users', 'update', { redirect: true });
-  const companyId = (await getActiveCompanyId())!;
+  const companyId = await requireCompanyId();
 
   return toActionResult(
     async () => {
@@ -135,7 +133,9 @@ export async function testDocumentAiSettings(input: unknown): Promise<ActionResu
       const label = DOCUMENT_AI_PROVIDER_LABELS[data.provider];
       const typed = data.provider === 'anthropic' ? data.anthropicKey : data.minimaxKey;
       let apiKey = typed ?? null;
-      if (!apiKey) {
+      const cleared = data.provider === 'anthropic' ? data.clearAnthropicKey : data.clearMinimaxKey;
+      // Si la clave se marcó para quitar y no se escribió otra, no se prueba la guardada.
+      if (!apiKey && !cleared) {
         const stored = await loadDocumentAiSettings(companyId);
         apiKey = (data.provider === 'anthropic' ? stored?.anthropicKey : stored?.minimaxKey) ?? null;
       }
@@ -146,6 +146,6 @@ export async function testDocumentAiSettings(input: unknown): Promise<ActionResu
       return null;
     },
     'No se pudo probar la conexión',
-    () => logger.error('Error probando la conexión de IA', { data: { companyId } })
+    (error) => logger.error('Error probando la conexión de IA', { data: { companyId, error: describeError(error) } })
   );
 }

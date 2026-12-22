@@ -6,14 +6,17 @@ const loadSettings = vi.fn();
 const testConnection = vi.fn();
 const encryptionReady = vi.fn();
 const logInfo = vi.fn();
+const logError = vi.fn();
+const loadMeta = vi.fn();
+const activeCompany = vi.hoisted(() => vi.fn(async (): Promise<string | null> => 'company-1'));
 const RAW_KEY = '  sk-ant-xxxxxxxxxxxxxxxx4f2a\n';
 const TRIMMED = 'sk-ant-xxxxxxxxxxxxxxxx4f2a';
 const MISSING = 'Falta configurar ARCA_ENCRYPTION_KEY';
 
 vi.mock('@/shared/lib/permissions', () => ({ checkPermission: vi.fn(async () => undefined) }));
-vi.mock('@/shared/lib/company', () => ({ getActiveCompanyId: vi.fn(async () => 'company-1') }));
+vi.mock('@/shared/lib/company', () => ({ getActiveCompanyId: () => activeCompany() }));
 vi.mock('@/shared/lib/current-user', () => ({ getCurrentUserId: vi.fn(async () => 'user-1') }));
-vi.mock('@/shared/lib/logger', () => ({ logger: { error: vi.fn(), info: logInfo, warn: vi.fn() } }));
+vi.mock('@/shared/lib/logger', () => ({ logger: { error: (...a: unknown[]) => logError(...a), info: logInfo, warn: vi.fn() } }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('next/navigation', () => ({ unstable_rethrow: vi.fn() }));
 vi.mock('@/shared/lib/prisma', () => ({
@@ -26,6 +29,7 @@ vi.mock('@/shared/lib/crypto/credentials.server', () => ({
 }));
 vi.mock('@/shared/lib/document-ai/company-config.server', () => ({
   loadDocumentAiSettings: (id: string) => loadSettings(id),
+  loadDocumentAiSettingsWithMeta: (id: string, opts?: unknown) => loadMeta(id, opts),
 }));
 vi.mock('@/shared/lib/document-ai/connection.server', () => ({
   testDocumentAiConnection: (config: unknown) => testConnection(config),
@@ -37,12 +41,23 @@ const { revalidatePath } = await import('next/cache');
 const claude = { provider: 'anthropic', model: 'claude-opus-5-5' } as const;
 
 beforeEach(() => {
-  for (const fn of [findUnique, upsert, loadSettings, testConnection, logInfo]) fn.mockReset();
+  for (const fn of [findUnique, upsert, loadSettings, loadMeta, testConnection, logInfo, logError]) fn.mockReset();
   vi.mocked(revalidatePath).mockClear();
   encryptionReady.mockReturnValue(true);
   findUnique.mockResolvedValue(null);
   loadSettings.mockResolvedValue(null);
+  loadMeta.mockResolvedValue(null);
+  activeCompany.mockResolvedValue('company-1');
   testConnection.mockResolvedValue({ ok: true });
+});
+
+const meta = (over: Record<string, unknown> = {}) => ({
+  settings: { ...claude, anthropicKey: null, minimaxKey: null },
+  anthropicKeyLast4: null,
+  minimaxKeyLast4: null,
+  anthropicKeyStored: false,
+  minimaxKeyStored: false,
+  ...over,
 });
 
 describe('getDocumentAiSettings', () => {
@@ -58,26 +73,43 @@ describe('getDocumentAiSettings', () => {
     });
   });
 
+  it('lee la fila una sola vez (sin consulta aparte a prisma)', async () => {
+    loadMeta.mockResolvedValue(meta());
+    await getDocumentAiSettings();
+    expect(loadMeta).toHaveBeenCalledTimes(1);
+    expect(findUnique).not.toHaveBeenCalled();
+  });
+
   it('clave guardada que no descifra → unreadable, sin devolver la clave', async () => {
-    findUnique.mockResolvedValue({
-      provider: 'anthropic', model: 'claude-opus-5-5',
-      anthropicKey: new Uint8Array([1, 2]), anthropicKeyLast4: '4f2a', minimaxKey: null, minimaxKeyLast4: null,
-    });
-    loadSettings.mockResolvedValue({ ...claude, anthropicKey: null, minimaxKey: null });
+    loadMeta.mockResolvedValue(meta({ anthropicKeyLast4: '4f2a', anthropicKeyStored: true }));
     const view = await getDocumentAiSettings();
     expect(view.anthropicKeyUnreadable).toBe(true);
     expect(view.minimaxKeyUnreadable).toBe(false);
     expect(JSON.stringify(view)).not.toContain('anthropicKey"');
   });
 
+  it('sin cifrado en el servidor no marca las claves como ilegibles', async () => {
+    encryptionReady.mockReturnValue(false);
+    loadMeta.mockResolvedValue(meta({ anthropicKeyLast4: '4f2a', anthropicKeyStored: true }));
+    const view = await getDocumentAiSettings();
+    expect(view).toMatchObject({ anthropicKeyUnreadable: false, anthropicKeyLast4: '4f2a', encryptionReady: false });
+  });
+
   it('clave legible → últimos 4 y no unreadable', async () => {
-    findUnique.mockResolvedValue({
-      provider: 'minimax', model: 'MiniMax-M4',
-      anthropicKey: null, anthropicKeyLast4: null, minimaxKey: new Uint8Array([1]), minimaxKeyLast4: 'abcd',
-    });
-    loadSettings.mockResolvedValue({ provider: 'minimax', model: 'MiniMax-M4', anthropicKey: null, minimaxKey: 'k'.repeat(30) });
+    loadMeta.mockResolvedValue(
+      meta({
+        settings: { provider: 'minimax', model: 'MiniMax-M4', anthropicKey: null, minimaxKey: 'k'.repeat(30) },
+        minimaxKeyLast4: 'abcd',
+        minimaxKeyStored: true,
+      })
+    );
     const view = await getDocumentAiSettings();
     expect(view).toMatchObject({ provider: 'minimax', minimaxKeyLast4: 'abcd', minimaxKeyUnreadable: false });
+  });
+
+  it('sin empresa activa lanza', async () => {
+    activeCompany.mockResolvedValueOnce(null);
+    await expect(getDocumentAiSettings()).rejects.toThrow('No hay empresa activa');
   });
 });
 
@@ -147,6 +179,23 @@ describe('saveDocumentAiSettings', () => {
     expect(result).toEqual({ ok: false, error: 'La clave parece incompleta' });
   });
 
+  it('sin empresa activa lanza', async () => {
+    activeCompany.mockResolvedValueOnce(null);
+    await expect(saveDocumentAiSettings({ ...claude, anthropicKey: RAW_KEY })).rejects.toThrow('No hay empresa activa');
+  });
+
+  it('un error inesperado registra el tipo de error y la empresa, nunca el payload', async () => {
+    upsert.mockRejectedValue(Object.assign(new TypeError('boom ' + TRIMMED), { code: 'P2002' }));
+    const result = await saveDocumentAiSettings({ ...claude, anthropicKey: RAW_KEY });
+    expect(result.ok).toBe(false);
+    const logged = JSON.stringify(logError.mock.calls);
+    expect(logged).toContain('TypeError');
+    expect(logged).toContain('P2002');
+    expect(logged).toContain('company-1');
+    expect(logged).not.toContain('4f2a');
+    expect(logged).not.toContain('boom');
+  });
+
   it('sin cifrado → CREDENTIAL_ENCRYPTION_MISSING', async () => {
     encryptionReady.mockReturnValue(false);
     const result = await saveDocumentAiSettings({ ...claude, anthropicKey: RAW_KEY });
@@ -174,6 +223,19 @@ describe('testDocumentAiSettings', () => {
     const result = await testDocumentAiSettings({ provider: 'minimax', model: 'MiniMax-M4' });
     expect(result).toEqual({ ok: false, error: 'Cargá la clave de MiniMax para probarla' });
     expect(testConnection).not.toHaveBeenCalled();
+  });
+
+  it('clave del proveedor marcada como quitada y sin clave nueva → no usa la guardada', async () => {
+    loadSettings.mockResolvedValue({ ...claude, anthropicKey: 'guardada'.repeat(4), minimaxKey: null });
+    const result = await testDocumentAiSettings({ ...claude, clearAnthropicKey: true });
+    expect(result).toEqual({ ok: false, error: 'Cargá la clave de Claude para probarla' });
+    expect(testConnection).not.toHaveBeenCalled();
+  });
+
+  it('marcada como quitada pero con clave nueva escrita → prueba la nueva', async () => {
+    loadSettings.mockResolvedValue({ ...claude, anthropicKey: 'guardada'.repeat(4), minimaxKey: null });
+    await testDocumentAiSettings({ ...claude, clearAnthropicKey: true, anthropicKey: RAW_KEY });
+    expect(testConnection).toHaveBeenCalledWith({ provider: 'anthropic', model: 'claude-opus-5-5', apiKey: TRIMMED });
   });
 
   it('error de conexión → mensaje de testDocumentAiConnection', async () => {

@@ -10,7 +10,7 @@ const TAG_LENGTH = 16;
 
 // La clave se lee al usarla, no al cargar el módulo.
 function getKey(): Buffer {
-  const raw = process.env.ARCA_ENCRYPTION_KEY ?? '';
+  const raw = (process.env.ARCA_ENCRYPTION_KEY ?? '').trim();
   if (!/^[0-9a-fA-F]{64}$/.test(raw)) throw new Error(CREDENTIAL_ENCRYPTION_MISSING);
   return Buffer.from(raw, 'hex');
 }

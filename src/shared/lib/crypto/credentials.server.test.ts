@@ -45,6 +45,15 @@ describe('credentials.server', () => {
     expect(() => decryptCredential(Buffer.alloc(40))).toThrow(CREDENTIAL_ENCRYPTION_MISSING);
   });
 
+  it('tolera un salto de línea o espacios alrededor de la clave', () => {
+    vi.stubEnv('ARCA_ENCRYPTION_KEY', 'a'.repeat(64) + '\n');
+    expect(isCredentialEncryptionReady()).toBe(true);
+    const data = Buffer.from('secreto-123');
+    expect(decryptCredential(encryptCredential(data)).equals(data)).toBe(true);
+    vi.stubEnv('ARCA_ENCRYPTION_KEY', '  ' + 'a'.repeat(64) + ' ');
+    expect(isCredentialEncryptionReady()).toBe(true);
+  });
+
   it('con clave válida está lista', () => {
     vi.stubEnv('ARCA_ENCRYPTION_KEY', 'a'.repeat(64));
     expect(isCredentialEncryptionReady()).toBe(true);

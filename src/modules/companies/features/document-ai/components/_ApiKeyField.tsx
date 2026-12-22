@@ -110,6 +110,7 @@ export function _ApiKeyField({
             <AlertDialogAction
               onClick={() => {
                 onClear();
+                onChange('');
                 setChanging(false);
                 setConfirmOpen(false);
               }}

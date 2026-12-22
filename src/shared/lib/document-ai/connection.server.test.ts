@@ -8,6 +8,7 @@ vi.mock('@/shared/lib/logger', () => ({ logger: log }));
 const { testDocumentAiConnection } = await import('./connection.server');
 const { DOCUMENT_AI_MESSAGES } = await import('./errors');
 
+const retrieve = vi.spyOn(Anthropic.Models.prototype, 'retrieve');
 const list = vi.spyOn(Anthropic.Models.prototype, 'list');
 const create = vi.spyOn(Anthropic.Messages.prototype, 'create');
 const SECRET = 'sk-secreta-123';
@@ -16,22 +17,32 @@ const minimax = { provider: 'minimax' as const, model: 'MiniMax-M4', apiKey: SEC
 const httpError = (status: number) => Anthropic.APIError.generate(status, { type: 'error' }, 'x', new Headers());
 
 afterEach(() => {
+  retrieve.mockReset();
   list.mockReset();
   create.mockReset();
   Object.values(log).forEach((fn) => fn.mockReset());
 });
 
 describe('testDocumentAiConnection', () => {
-  it('Claude: lista un modelo (sin costo) y responde ok', async () => {
-    list.mockResolvedValue({} as never);
+  it('Claude: consulta el modelo elegido (sin costo) y responde ok', async () => {
+    retrieve.mockResolvedValue({} as never);
     await expect(testDocumentAiConnection(claude)).resolves.toEqual({ ok: true });
-    expect(list.mock.calls[0][0]).toMatchObject({ limit: 1 });
+    expect(retrieve.mock.calls[0][0]).toBe('claude-opus-5-5');
+    expect(list).not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it('Claude: 404 dice que la cuenta no tiene acceso al modelo', async () => {
+    retrieve.mockRejectedValue(httpError(404));
+    await expect(testDocumentAiConnection(claude)).resolves.toEqual({
+      ok: false,
+      error: 'Tu cuenta no tiene acceso al modelo elegido.',
+    });
   });
 
   it('Claude: 401 y 403 dicen que la clave no es válida', async () => {
     for (const status of [401, 403]) {
-      list.mockRejectedValueOnce(httpError(status));
+      retrieve.mockRejectedValueOnce(httpError(status));
       await expect(testDocumentAiConnection(claude)).resolves.toEqual({ ok: false, error: 'La clave no es válida.' });
     }
   });
@@ -49,7 +60,7 @@ describe('testDocumentAiConnection', () => {
   });
 
   it('un error de red da el mensaje de proveedor y no registra la clave', async () => {
-    list.mockRejectedValue(new Error('fetch failed ' + SECRET));
+    retrieve.mockRejectedValue(new Error('fetch failed ' + SECRET));
     await expect(testDocumentAiConnection(claude)).resolves.toEqual({
       ok: false,
       error: DOCUMENT_AI_MESSAGES.PROVIDER_ERROR,

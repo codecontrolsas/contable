@@ -11,6 +11,11 @@ import {
   getActiveProducts,
 } from './helpers.server';
 
+async function getDocumentAiProvider() {
+  const companyId = await getActiveCompanyId();
+  return companyId ? (await getCompanyDocumentAiConfig(companyId))?.provider : undefined;
+}
+
 interface CreateInvoiceProps {
   fromQuoteId?: string;
   /** Carga desde un PDF o foto; sin lector configurado se muestra el formulario normal. */
@@ -18,14 +23,13 @@ interface CreateInvoiceProps {
 }
 
 export async function CreateInvoice({ fromQuoteId: quoteId, fromFile = false }: CreateInvoiceProps) {
-  const [customers, pointsOfSale, products] = await Promise.all([
+  // Al cliente va solo el nombre del proveedor, nunca la configuración ni la clave.
+  const [customers, pointsOfSale, products, provider] = await Promise.all([
     getActiveCustomers(),
     getActivePointsOfSale(),
     getActiveProducts(),
+    getDocumentAiProvider(),
   ]);
-  // Al cliente va solo el nombre del proveedor, nunca la configuración ni la clave.
-  const companyId = await getActiveCompanyId();
-  const provider = companyId ? (await getCompanyDocumentAiConfig(companyId))?.provider : undefined;
   const providerLabel = provider && DOCUMENT_AI_PROVIDER_LABELS[provider];
   const isFromFile = fromFile && !!providerLabel;
   // La carga desde archivo no se combina con un presupuesto.

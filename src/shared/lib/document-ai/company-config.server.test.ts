@@ -8,7 +8,7 @@ vi.mock('@/shared/lib/logger', () => ({ logger: log }));
 const decryptCredential = vi.hoisted(() => vi.fn());
 vi.mock('@/shared/lib/crypto/credentials.server', () => ({ decryptCredential }));
 
-const { loadDocumentAiSettings, getCompanyDocumentAiConfig } = await import('./company-config.server');
+const { loadDocumentAiSettings, loadDocumentAiSettingsWithMeta, getCompanyDocumentAiConfig } = await import('./company-config.server');
 
 const row = {
   provider: 'anthropic',
@@ -61,6 +61,34 @@ describe('loadDocumentAiSettings', () => {
     expect(logged).toContain('anthropic');
     expect(logged).not.toContain('clave-m');
     expect(logged).not.toContain('cifrada');
+  });
+});
+
+describe('loadDocumentAiSettingsWithMeta', () => {
+  it('lee la fila una vez y devuelve ajustes, últimos 4 y si hay clave guardada', async () => {
+    findUnique.mockResolvedValue({ ...row, minimaxKey: null, anthropicKeyLast4: '4f2a', minimaxKeyLast4: null });
+    const result = await loadDocumentAiSettingsWithMeta('c1');
+    expect(findUnique).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({
+      settings: { provider: 'anthropic', model: 'claude-opus-5-5', anthropicKey: 'clave-a', minimaxKey: null },
+      anthropicKeyLast4: '4f2a',
+      minimaxKeyLast4: null,
+      anthropicKeyStored: true,
+      minimaxKeyStored: false,
+    });
+  });
+
+  it('con decrypt:false no descifra ni avisa', async () => {
+    findUnique.mockResolvedValue({ ...row, anthropicKeyLast4: '4f2a', minimaxKeyLast4: 'abcd' });
+    const result = await loadDocumentAiSettingsWithMeta('c1', { decrypt: false });
+    expect(decryptCredential).not.toHaveBeenCalled();
+    expect(log.warn).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ anthropicKeyStored: true, minimaxKeyStored: true, anthropicKeyLast4: '4f2a' });
+  });
+
+  it('sin fila devuelve null', async () => {
+    findUnique.mockResolvedValue(null);
+    await expect(loadDocumentAiSettingsWithMeta('c1')).resolves.toBeNull();
   });
 });
 
