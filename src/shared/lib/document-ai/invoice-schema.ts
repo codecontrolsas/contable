@@ -3,6 +3,7 @@ import { z } from 'zod';
 /** Datos de la cabecera que se le pueden pedir al usuario que revise. */
 export const REVIEW_FIELDS = [
   'supplier',
+  'customer',
   'voucherType',
   'number',
   'issueDate',
@@ -14,6 +15,15 @@ export const REVIEW_FIELDS = [
 ] as const;
 
 export type ReviewField = (typeof REVIEW_FIELDS)[number];
+
+const taxConditionSchema = z.enum([
+  'RESPONSABLE_INSCRIPTO',
+  'MONOTRIBUTISTA',
+  'EXENTO',
+  'NO_RESPONSABLE',
+  'CONSUMIDOR_FINAL',
+  'UNKNOWN',
+]);
 
 /**
  * Lo que devuelve el modelo: textos tal como están impresos, siempre presentes y con "" cuando no
@@ -30,19 +40,8 @@ export const rawInvoiceSchema = z.object({
   caeExpiryDate: z.string(),
   currency: z.enum(['ARS', 'USD', 'OTHER', 'UNKNOWN']),
   exchangeRate: z.string(),
-  issuer: z.object({
-    name: z.string(),
-    taxId: z.string(),
-    taxCondition: z.enum([
-      'RESPONSABLE_INSCRIPTO',
-      'MONOTRIBUTISTA',
-      'EXENTO',
-      'NO_RESPONSABLE',
-      'CONSUMIDOR_FINAL',
-      'UNKNOWN',
-    ]),
-  }),
-  recipient: z.object({ name: z.string(), taxId: z.string() }),
+  issuer: z.object({ name: z.string(), taxId: z.string(), taxCondition: taxConditionSchema }),
+  recipient: z.object({ name: z.string(), taxId: z.string(), taxCondition: taxConditionSchema }),
   lines: z.array(
     z.object({
       code: z.string(),

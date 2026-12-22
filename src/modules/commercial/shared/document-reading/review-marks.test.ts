@@ -8,6 +8,7 @@ type TestKey = 'customerId' | 'pointOfSaleId' | 'number' | 'printedTotal';
 
 const table: Record<ReviewField, { keys: TestKey[]; label: string }> = {
   supplier: { keys: ['customerId'], label: 'cliente' },
+  customer: { keys: [], label: 'cliente (receptor)' },
   voucherType: { keys: [], label: 'tipo de comprobante' },
   number: { keys: ['pointOfSaleId', 'number'], label: 'número' },
   issueDate: { keys: [], label: 'fecha de emisión' },

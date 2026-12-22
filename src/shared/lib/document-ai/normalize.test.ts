@@ -101,6 +101,30 @@ describe('normalizeCuit', () => {
   );
 });
 
+describe('normalizeInvoice: receptor', () => {
+  const withRecipient = (recipient: Partial<RawInvoice['recipient']>) =>
+    normalizeInvoice(raw({ recipient: { ...validRaw.recipient, ...recipient } }));
+
+  it('conserva la condición frente al IVA y traduce UNKNOWN a null', () => {
+    expect(withRecipient({ taxCondition: 'RESPONSABLE_INSCRIPTO' }).recipient.taxCondition).toBe(
+      'RESPONSABLE_INSCRIPTO'
+    );
+    expect(withRecipient({ taxCondition: 'UNKNOWN' }).recipient.taxCondition).toBeNull();
+  });
+
+  it('un CUIT del receptor con verificador inválido queda en null y marca el cliente', () => {
+    const r = withRecipient({ taxId: '30-54668997-8' });
+    expect(r.recipient.taxId).toBeNull();
+    expect(r.doubtful).toContain('customer');
+  });
+
+  it('un DNI del receptor queda en null sin marcar', () => {
+    const r = withRecipient({ taxId: '28123456' });
+    expect(r.recipient.taxId).toBeNull();
+    expect(r.doubtful).not.toContain('customer');
+  });
+});
+
 describe('normalizeInvoice', () => {
   it('traduce una lectura completa', () => {
     expect(normalizeInvoice(raw())).toEqual({
@@ -118,7 +142,7 @@ describe('normalizeInvoice', () => {
         taxId: '30111111118',
         taxCondition: 'RESPONSABLE_INSCRIPTO',
       },
-      recipient: { name: 'Empresa de Prueba SRL', taxId: '30222222229' },
+      recipient: { name: 'Empresa de Prueba SRL', taxId: '30222222229', taxCondition: null },
       lines: [
         {
           code: 'ART-1',

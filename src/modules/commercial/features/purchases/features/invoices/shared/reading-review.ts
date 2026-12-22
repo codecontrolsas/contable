@@ -19,6 +19,7 @@ export type ReviewKey = ReviewKeyOf<PurchaseHeaderKey>;
 /** La moneda no tiene campo en el formulario: se avisa con un texto. */
 const PURCHASE_REVIEW_TABLE: Record<ReviewField, { keys: PurchaseHeaderKey[]; label: string }> = {
   supplier: { keys: ['supplierId'], label: 'proveedor' },
+  customer: { keys: [], label: 'cliente' },
   voucherType: { keys: ['voucherType'], label: 'tipo de comprobante' },
   number: { keys: ['pointOfSale', 'number'], label: 'número' },
   issueDate: { keys: ['issueDate'], label: 'fecha de emisión' },

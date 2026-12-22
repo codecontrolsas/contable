@@ -17,7 +17,7 @@ export const validRaw: RawInvoice = {
     taxId: '30-11111111-8',
     taxCondition: 'RESPONSABLE_INSCRIPTO',
   },
-  recipient: { name: 'Empresa de Prueba SRL', taxId: '30-22222222-9' },
+  recipient: { name: 'Empresa de Prueba SRL', taxId: '30-22222222-9', taxCondition: 'UNKNOWN' },
   lines: [
     {
       code: 'ART-1',
