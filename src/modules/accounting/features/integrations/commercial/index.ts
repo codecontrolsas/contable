@@ -719,16 +719,16 @@ export type DocumentEntryReversalResult =
  * Deja sin efecto el asiento generado por un comprobante que se anula.
  *
  * - Borrador: se elimina, nunca impactó en los libros.
- * - Registrado: se genera un contraasiento fechado hoy y el original pasa a REVERSED.
+ * - Registrado: se genera un contraasiento fechado hoy (o en `date`, si se indica) y el original pasa a REVERSED.
  * - Ya anulado: no hace nada.
  *
  * Corre dentro de la transacción del comprobante: si el período está cerrado, falla todo.
  */
 export async function reverseJournalEntryForDocument(
-  input: { entryId: string; companyId: string; userId: string; description: string },
+  input: { entryId: string; companyId: string; userId: string; description: string; date?: Date },
   tx: PrismaTransactionClient
 ): Promise<DocumentEntryReversalResult> {
-  const { entryId, companyId, userId, description } = input;
+  const { entryId, companyId, userId, description, date } = input;
 
   const entry = await tx.journalEntry.findFirst({
     where: { id: entryId, companyId },
@@ -778,7 +778,7 @@ export async function reverseJournalEntryForDocument(
   );
 
   const now = new Date();
-  const reversalEntryId = await createJournalEntry({ companyId, date: now, description, lines }, tx);
+  const reversalEntryId = await createJournalEntry({ companyId, date: date ?? now, description, lines }, tx);
   if (!reversalEntryId) {
     throw new Error('No se pudo generar el contraasiento');
   }
