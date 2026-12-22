@@ -1,40 +1,12 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
-import { unstable_rethrow } from 'next/navigation';
-
-import { getActiveCompanyId } from '@/shared/lib/company';
-import { getCurrentUserId } from '@/shared/lib/current-user';
-import {
-  offerAlternative,
-  parseAlternative,
-  readUploadedFile,
-} from '@/modules/commercial/shared/document-reading/reading-input.server';
-import {
-  DOCUMENT_AI_MESSAGES,
-  DocumentAiError,
-  getDocumentAiConfig,
-  readInvoice,
-  type DocumentAiAlternative,
-  type ReadInvoice,
-} from '@/shared/lib/document-ai';
-import { detectFileKind, type FileKind } from '@/shared/lib/document-ai/prepare-file.server';
-import { logger } from '@/shared/lib/logger';
+import { attachDocumentFile, readDocumentFile } from '@/modules/commercial/shared/document-reading/document-actions.server';
+import type { ReadInvoice } from '@/shared/lib/document-ai';
 import { checkPermission } from '@/shared/lib/permissions';
 import { prisma } from '@/shared/lib/prisma';
-import { deleteFile, uploadFile } from '@/shared/lib/storage';
-import { buildCommercialDocumentPath } from '@/shared/config/storage.config';
-import { toActionResult, UserFacingError, type ActionResult } from '@/shared/utils/action-result';
-import { describeError } from '@/shared/utils/describe-error';
+import type { ActionResult } from '@/shared/utils/action-result';
 
 import type { ReadPurchaseInvoiceResult } from './reading.types';
-
-const EXTENSIONS: Record<FileKind, string> = {
-  pdf: 'pdf',
-  'image/jpeg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-};
 
 /** Busca una factura ya cargada con el mismo CUIT del emisor, tipo y número, en la empresa activa. */
 async function findDuplicate(
@@ -61,138 +33,32 @@ async function findDuplicate(
  */
 export async function readPurchaseInvoiceFile(formData: FormData): Promise<ReadPurchaseInvoiceResult> {
   await checkPermission('commercial.purchases', 'create', { redirect: true });
-
-  let alternative: DocumentAiAlternative | undefined;
-  try {
-    const companyId = await getActiveCompanyId();
-    if (!companyId) throw new UserFacingError('No hay empresa activa');
-    const userId = await getCurrentUserId();
-    if (!userId) throw new UserFacingError('Tu sesión expiró. Volvé a ingresar.');
-
-    const file = readUploadedFile(formData);
-    alternative = parseAlternative(formData);
-    const buffer = Buffer.from(await file.arrayBuffer());
-
-    // Antes de gastar en la lectura: si la base falla, no se lee.
-    let company: { taxId: string | null } | null;
-    try {
-      company = await prisma.company.findUnique({ where: { id: companyId }, select: { taxId: true } });
-    } catch (error) {
-      unstable_rethrow(error);
-      logger.error('No se pudo cargar la empresa para leer la factura', {
-        data: { userId, companyId, error: describeError(error) },
-      });
-      return { ok: false, error: 'No se pudo preparar la lectura. Probá de nuevo.', alternative: null };
-    }
-
-    const config = getDocumentAiConfig(alternative);
-    const logContext = {
-      userId,
-      companyId,
-      provider: config?.provider ?? null,
-      model: config?.model ?? null,
-      alternativeAuthorized: alternative ?? null,
-    };
-
-    let reading: ReadInvoice;
-    try {
-      reading = await readInvoice(buffer, alternative);
-    } catch (error) {
-      if (!(error instanceof DocumentAiError)) throw error;
-      logger.warn('Lectura de factura con IA fallida', { data: { ...logContext, result: error.code } });
-      return { ok: false, error: error.message, alternative: offerAlternative(error.code, alternative) };
-    }
-
-    let duplicate: { id: string; fullNumber: string } | null = null;
-    try {
-      duplicate = await findDuplicate(companyId, reading);
-    } catch (error) {
-      logger.error('No se pudo buscar duplicados de la factura leída', { data: { ...logContext, error: describeError(error) } });
-    }
-
-    logger.info('Factura leída con IA', {
-      data: { ...logContext, result: 'OK', duplicate: duplicate !== null },
-    });
-    return { ok: true, data: { reading, companyTaxId: company?.taxId ?? null, duplicate } };
-  } catch (error) {
-    unstable_rethrow(error);
-    if (error instanceof UserFacingError && !(error instanceof DocumentAiError)) {
-      return { ok: false, error: error.message, alternative: null };
-    }
-    logger.error('Error inesperado al leer la factura con IA', {
-      data: { alternativeAuthorized: alternative ?? null, error: describeError(error) },
-    });
-    return { ok: false, error: DOCUMENT_AI_MESSAGES.PROVIDER_ERROR, alternative: null };
-  }
+  return readDocumentFile(formData, { noun: 'factura', findDuplicate: (reading, companyId) => findDuplicate(companyId, reading) });
 }
 
-/**
- * Adjunta el archivo original a una factura de compra en borrador de la empresa activa.
- * FormData: `file`. El tipo se detecta por el contenido, no por lo que informe el cliente.
- */
-export async function attachPurchaseInvoiceFile(
-  invoiceId: string,
-  formData: FormData
-): Promise<ActionResult<null>> {
+/** Adjunta el archivo original a una factura de compra en borrador de la empresa activa. FormData: `file`. */
+export async function attachPurchaseInvoiceFile(invoiceId: string, formData: FormData): Promise<ActionResult<null>> {
   await checkPermission('commercial.purchases', 'create', { redirect: true });
-
-  return toActionResult(
-    async () => {
-      const companyId = await getActiveCompanyId();
-      if (!companyId) throw new UserFacingError('No hay empresa activa');
-      const userId = await getCurrentUserId();
-      if (!userId) throw new UserFacingError('Tu sesión expiró. Volvé a ingresar.');
-
-      const file = readUploadedFile(formData);
-      const buffer = Buffer.from(await file.arrayBuffer());
-      const kind = detectFileKind(buffer);
-      if (!kind) throw new UserFacingError(DOCUMENT_AI_MESSAGES.UNSUPPORTED_FILE);
-
-      const invoice = await prisma.purchaseInvoice.findFirst({
-        where: { id: invoiceId, companyId, status: 'DRAFT' },
+  return attachDocumentFile(invoiceId, formData, {
+    noun: 'factura de compra',
+    documentType: 'facturas-compra',
+    findDraft: (id, companyId) =>
+      prisma.purchaseInvoice.findFirst({
+        where: { id, companyId, status: 'DRAFT' },
         select: { id: true, fullNumber: true, documentKey: true, company: { select: { name: true } } },
-      });
-      if (!invoice) throw new UserFacingError('Factura no encontrada o ya no es un borrador');
-      if (invoice.documentKey) throw new UserFacingError('La factura ya tiene un archivo adjunto');
-
-      const folder = buildCommercialDocumentPath({
-        companyName: invoice.company.name,
-        documentType: 'facturas-compra',
-        documentNumber: invoice.fullNumber,
-        filename: 'factura',
-      }).split('/').slice(0, -1).join('/'); // solo la carpeta: uploadFile arma el nombre único
-      const uploaded = await uploadFile(buffer, `factura.${EXTENSIONS[kind]}`, {
-        folder,
-        contentType: kind === 'pdf' ? 'application/pdf' : kind,
-      });
-
-      try {
-        const { count } = await prisma.purchaseInvoice.updateMany({
-          where: { id: invoice.id, companyId, status: 'DRAFT', documentKey: null },
+      }),
+    saveAttachment: async (id, companyId, uploaded) =>
+      (
+        await prisma.purchaseInvoice.updateMany({
+          where: { id, companyId, status: 'DRAFT', documentKey: null },
           data: { documentUrl: uploaded.url, documentKey: uploaded.key },
-        });
-        if (count === 0) throw new UserFacingError('La factura cambió y no se pudo adjuntar el archivo');
-      } catch (error) {
-        try {
-          await deleteFile(uploaded.key);
-        } catch (deleteError) {
-          logger.warn('No se pudo borrar el archivo subido tras fallar la actualización', {
-            data: { invoiceId: invoice.id, error: describeError(deleteError) },
-          });
-        }
-        throw error;
-      }
-
-      logger.info('Archivo original adjuntado a factura de compra', {
-        data: { userId, companyId, invoiceId: invoice.id },
-      });
-      revalidatePath('/dashboard/commercial/invoices');
-      revalidatePath('/dashboard/commercial/purchases');
-      revalidatePath('/dashboard/commercial/treasury/receipts');
-      revalidatePath('/dashboard/commercial/treasury/payment-orders');
-      return null;
-    },
-    'No se pudo adjuntar el archivo',
-    (error) => logger.error('Error al adjuntar archivo a factura de compra', { data: { invoiceId, error: describeError(error) } })
-  );
+        })
+      ).count,
+    revalidate: [
+      '/dashboard/commercial/invoices',
+      '/dashboard/commercial/purchases',
+      '/dashboard/commercial/treasury/receipts',
+      '/dashboard/commercial/treasury/payment-orders',
+    ],
+  });
 }
