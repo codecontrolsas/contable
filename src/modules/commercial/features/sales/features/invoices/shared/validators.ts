@@ -49,9 +49,18 @@ export const invoiceFormSchema = z.object({
   currency: z.enum(['ARS', 'USD']),
   exchangeRate: z.string().optional(),
   lines: z.array(invoiceLineSchema).min(1, 'Debe agregar al menos una línea'),
+  // Factura ya emitida (solo en ese modo; en la carga manual quedan sin definir). El servidor las
+  // vuelve a validar con createIssuedInvoiceSchema.
+  issuedNumber: z.string().regex(/^\d{1,8}$/, 'Ingresá el número del comprobante').optional(),
+  cae: z.string().regex(/^(\d{14})?$/, 'El CAE tiene 14 dígitos').optional(),
+  caeExpiryDate: z.date().optional(),
+  printedTotal: z.string().optional(),
 }).refine((data) => data.currency === 'ARS' || parseFloat(data.exchangeRate ?? '') > 0, {
   message: 'Ingresá el tipo de cambio',
   path: ['exchangeRate'],
+}).refine((data) => !data.cae || data.caeExpiryDate !== undefined, {
+  message: 'Cargá el vencimiento del CAE',
+  path: ['caeExpiryDate'],
 });
 
 export type InvoiceFormInput = z.infer<typeof invoiceFormSchema>;

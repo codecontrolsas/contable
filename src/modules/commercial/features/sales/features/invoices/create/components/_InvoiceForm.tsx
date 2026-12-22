@@ -44,6 +44,17 @@ import { DateInput } from '@/shared/components/common/_DateInput';
 import { productPriceForInvoice, quoteLineToInvoicePrice, toArs } from '@/modules/commercial/shared/exchange-difference';
 import { _InvoiceCurrencyFields } from './_InvoiceCurrencyFields';
 import { _QuotePendingPanel } from './_QuotePendingPanel';
+import { _ReviewHint } from '@/modules/commercial/shared/components/document-reading/_ReviewHint';
+import { _TotalMismatchDialog } from '@/modules/commercial/shared/components/document-reading/_TotalMismatchDialog';
+import { ISSUED_VOUCHER_TYPES, issuedFormValues } from '../../shared/issued-invoice';
+import type { IssuedFields, SaleReadingResult } from '../../shared/sale-from-reading';
+import { lineKey } from '../../shared/sale-reading-review';
+import { useSalesReadingReview } from '../hooks/useSalesReadingReview';
+import { useSaveIssuedInvoice } from '../hooks/useSaveIssuedInvoice';
+import { _ApplyProductToLines } from './_ApplyProductToLines';
+import { _IssuedVoucherFields } from './_IssuedVoucherFields';
+import { _SalesPrintedTotal } from './_SalesPrintedTotal';
+import { _SalesReadingNotices } from './_SalesReadingNotices';
 import {
   pendingLineToInvoiceLine,
   quotePriceMemoFromLines,
@@ -70,6 +81,9 @@ interface InvoiceLineRowProps {
   isTypeB: boolean;
   /** Número del presupuesto del que viene la línea, si se conoce */
   quoteLineLabel?: string;
+  /** Solo en una factura leída: sector de la línea para las marcas de revisión */
+  reviewScope?: string;
+  isMarked?: boolean;
 }
 
 function _InvoiceLineRow({
@@ -82,6 +96,8 @@ function _InvoiceLineRow({
   isTypeC,
   isTypeB,
   quoteLineLabel,
+  reviewScope,
+  isMarked = false,
 }: InvoiceLineRowProps) {
   const line = useWatch({ control: form.control, name: `lines.${index}` });
   const lineCurrency = useWatch({ control: form.control, name: 'currency' });
@@ -119,7 +135,8 @@ function _InvoiceLineRow({
   const selectedProduct = products.find((p) => p.id === line?.productId);
 
   return (
-    <div className="py-3 px-2">
+    <div className="py-3 px-2" data-review-scope={reviewScope}>
+      <_ReviewHint show={isMarked} />
       {/* Desktop: fila tipo tabla */}
       <div className="hidden lg:block space-y-1.5">
         {/* Fila principal: datos numéricos alineados con headers */}
@@ -466,12 +483,23 @@ interface InvoiceFormProps {
   invoiceId?: string;
   initialData?: FormInput;
   fromQuoteId?: string;
+  /** Factura ya emitida: número, CAE y vencimiento cargados (fijos al editarla) */
+  issued?: { values: IssuedFields; readOnly: boolean };
+  /** Carga desde archivo: lo leído y el original, que se adjunta al guardar */
+  reading?: {
+    result: SaleReadingResult;
+    file: File;
+    duplicate?: { id: string; fullNumber: string } | null;
+  };
 }
 
-export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create', invoiceId, initialData, fromQuoteId }: InvoiceFormProps) {
+export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create', invoiceId, initialData, fromQuoteId, issued, reading }: InvoiceFormProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const isEdit = mode === 'edit';
+  const isIssuedCreate = !!issued && !isEdit;
+  const isBlocked = (reading?.result.blockers.length ?? 0) > 0;
+  const issuedSave = useSaveIssuedInvoice({ file: reading?.file });
   const [totals, setTotals] = useState({
     subtotalBeforeDiscount: 0,
     lineDiscounts: 0,
@@ -490,27 +518,32 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
   const [originalInvoices, setOriginalInvoices] = useState<Awaited<ReturnType<typeof getCustomerInvoicesForSelect>>>([]);
   const [loadingOriginalInvoices, setLoadingOriginalInvoices] = useState(false);
 
+  const manualDefaultValues: FormInput = initialData || {
+    customerId: '',
+    pointOfSaleId: '',
+    voucherType: 'FACTURA_B',
+    originalInvoiceId: '',
+    currency: 'ARS',
+    exchangeRate: '',
+    issueDate: new Date(),
+    dueDate: undefined,
+    notes: '',
+    internalNotes: '',
+    lines: [],
+  };
   const form = useForm<FormInput>({
     resolver: zodResolver(invoiceFormSchema),
-    defaultValues: initialData || {
-      customerId: '',
-      pointOfSaleId: '',
-      voucherType: 'FACTURA_B',
-      originalInvoiceId: '',
-      currency: 'ARS',
-      exchangeRate: '',
-      issueDate: new Date(),
-      dueDate: undefined,
-      notes: '',
-      internalNotes: '',
-      lines: [],
-    },
+    defaultValues: isIssuedCreate
+      ? issuedFormValues(manualDefaultValues, issued.values, reading?.result)
+      : manualDefaultValues,
   });
 
   const { fields, append, remove } = useFieldArray({
     control: form.control,
     name: 'lines',
   });
+
+  const review = useSalesReadingReview({ form, reading: reading?.result, rows: fields, customers, products });
 
   // Presupuesto del que viene cada línea (para mostrarlo en la fila)
   const [quoteLineLabels, setQuoteLineLabels] = useState<Record<string, string>>({});
@@ -522,7 +555,7 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
 
   // Load pre-filled data from sessionStorage when coming from a quote conversion
   useEffect(() => {
-    if (!fromQuoteId) return;
+    if (!fromQuoteId || issued) return;
 
     const storageKey = `quote-conversion-${fromQuoteId}`;
     const raw = sessionStorage.getItem(storageKey);
@@ -674,7 +707,8 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
   useEffect(() => {
     const customerId = form.watch('customerId');
 
-    if (!customerId) {
+    // Una factura ya emitida conserva su tipo: no se limita ni se cambia según el cliente
+    if (!customerId || issued) {
       setAllowedVoucherTypes(null);
       return;
     }
@@ -836,7 +870,20 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
 
   return (
     <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+      {reading && (
+        <_SalesReadingNotices
+          form={form}
+          reading={reading.result}
+          duplicate={reading.duplicate ?? null}
+          pendingLabels={review.pendingLabels}
+          onCustomerCreated={review.handleCustomerCreated}
+        />
+      )}
+      <form
+        onSubmit={form.handleSubmit(isIssuedCreate ? issuedSave.submit : onSubmit)}
+        onBlur={reading ? review.handleBlur : undefined}
+        className="space-y-6"
+      >
         {/* Encabezado de Factura */}
         <Card className="p-6">
           <h3 className="text-lg font-semibold mb-4">Datos de la Factura</h3>
@@ -845,7 +892,7 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
               control={form.control}
               name="customerId"
               render={({ field }) => (
-                <FormItem>
+                <FormItem data-review-scope={reading && 'customerId'}>
                   <FormLabel>Cliente</FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl>
@@ -854,7 +901,7 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>
-                      {customers.map((customer) => (
+                      {review.customers.map((customer) => (
                         <SelectItem key={customer.id} value={customer.id}>
                           {customer.name}
                           {customer.taxId && ` - ${customer.taxId}`}
@@ -862,52 +909,64 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
                       ))}
                     </SelectContent>
                   </Select>
+                  <_ReviewHint show={review.isMarked('customerId')} />
                   <FormMessage />
                 </FormItem>
               )}
             />
 
-            <FormField
-              control={form.control}
-              name="pointOfSaleId"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Punto de Venta</FormLabel>
-                  <Select onValueChange={field.onChange} value={field.value} disabled={isEdit}>
-                    <FormControl>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Seleccionar punto de venta" />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent>
-                      {pointsOfSale.map((pos) => (
-                        <SelectItem key={pos.id} value={pos.id}>
-                          {pos.number.toString().padStart(4, '0')} - {pos.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+            {issued ? (
+              <_IssuedVoucherFields
+                form={form}
+                pointsOfSale={pointsOfSale}
+                issued={issued}
+                isMarked={review.isMarked}
+              />
+            ) : (
+              <FormField
+                control={form.control}
+                name="pointOfSaleId"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Punto de Venta</FormLabel>
+                    <Select onValueChange={field.onChange} value={field.value} disabled={isEdit}>
+                      <FormControl>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Seleccionar punto de venta" />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        {pointsOfSale.map((pos) => (
+                          <SelectItem key={pos.id} value={pos.id}>
+                            {pos.number.toString().padStart(4, '0')} - {pos.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
 
             <FormField
               control={form.control}
               name="voucherType"
               render={({ field }) => (
-                <FormItem>
+                <FormItem data-review-scope={reading && 'voucherType'}>
                   <FormLabel>Tipo de Comprobante</FormLabel>
                   <Select
                     onValueChange={field.onChange}
                     value={field.value}
-                    disabled={loadingVoucherTypes || !form.watch('customerId')}
+                    disabled={issued ? issued.readOnly : loadingVoucherTypes || !form.watch('customerId')}
                   >
                     <FormControl>
                       <SelectTrigger>
                         <SelectValue
                           placeholder={
-                            loadingVoucherTypes
+                            issued
+                              ? 'Seleccionar tipo'
+                              : loadingVoucherTypes
                               ? 'Cargando tipos...'
                               : !form.watch('customerId')
                               ? 'Primero seleccione un cliente'
@@ -917,11 +976,12 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>
-                      {Object.entries(VOUCHER_TYPE_LABELS)
-                        .filter(([value]) =>
-                          !allowedVoucherTypes ||
-                          allowedVoucherTypes.includes(value as VoucherType)
-                        )
+                      {(issued
+                        ? ISSUED_VOUCHER_TYPES
+                        : Object.entries(VOUCHER_TYPE_LABELS).filter(([value]) =>
+                            !allowedVoucherTypes ||
+                            allowedVoucherTypes.includes(value as VoucherType)
+                          ))
                         .map(([value, label]) => (
                           <SelectItem key={value} value={value}>
                             {label}
@@ -934,6 +994,7 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
                       Tipos permitidos según condición fiscal del cliente
                     </p>
                   )}
+                  <_ReviewHint show={review.isMarked('voucherType')} />
                   <FormMessage />
                 </FormItem>
               )}
@@ -983,7 +1044,7 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
               control={form.control}
               name="issueDate"
               render={({ field }) => (
-                <FormItem>
+                <FormItem data-review-scope={reading && 'issueDate'}>
                   <FormLabel>Fecha de Emisión</FormLabel>
                   <FormControl>
                     <DateInput
@@ -992,6 +1053,7 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
                       onChange={field.onChange}
                     />
                   </FormControl>
+                  <_ReviewHint show={review.isMarked('issueDate')} />
                   <FormMessage />
                 </FormItem>
               )}
@@ -1001,7 +1063,7 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
               control={form.control}
               name="dueDate"
               render={({ field }) => (
-                <FormItem>
+                <FormItem data-review-scope={reading && 'dueDate'}>
                   <FormLabel>Fecha de Vencimiento (Opcional)</FormLabel>
                   <FormControl>
                     <DateInput
@@ -1010,17 +1072,22 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
                       onChange={field.onChange}
                     />
                   </FormControl>
+                  <_ReviewHint show={review.isMarked('dueDate')} />
                   <FormMessage />
                 </FormItem>
               )}
             />
 
-            <_InvoiceCurrencyFields form={form} />
+            <_InvoiceCurrencyFields
+              form={form}
+              suggestRate={!issued}
+              isMarked={reading ? review.isMarked('currency') : undefined}
+            />
           </div>
         </Card>
 
         {/* Ítems pendientes de presupuestos aceptados (solo facturas) */}
-        {watchedCustomerId && !showOriginalInvoice && (
+        {watchedCustomerId && !showOriginalInvoice && !issued && (
           <_QuotePendingPanel
             customerId={watchedCustomerId}
             invoiceCurrency={watchedCurrency === 'USD' ? 'USD' : 'ARS'}
@@ -1039,6 +1106,14 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
               Agregar Línea
             </Button>
           </div>
+
+          {reading && (
+            <_ApplyProductToLines
+              form={form}
+              products={products}
+              onApply={review.applyProductToEmptyLines}
+            />
+          )}
 
           {fields.length > 0 && (
             <div className="overflow-x-auto">
@@ -1063,11 +1138,13 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
                     index={index}
                     products={products}
                     discountPresets={discountPresets}
-                    onProductSelect={handleProductSelect}
+                    onProductSelect={reading ? review.applyProduct : handleProductSelect}
                     onRemove={() => remove(index)}
                     isTypeC={isTypeC}
                     isTypeB={isTypeB}
                     quoteLineLabel={quoteLineLabels[watchedLines?.[index]?.quoteLineId ?? '']}
+                    reviewScope={reading && lineKey(field.id)}
+                    isMarked={review.isMarked(lineKey(field.id))}
                   />
                 ))}
               </div>
@@ -1224,7 +1301,7 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
               )}
               <Separator />
               <div className="flex justify-between text-lg font-semibold">
-                <span>Total:</span>
+                <span>{reading ? 'Total calculado:' : 'Total:'}</span>
                 <span className="font-mono">{money(totals.total)}</span>
               </div>
               {watchedCurrency === 'USD' && (
@@ -1245,6 +1322,9 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
                     <span className="font-mono">{money(totals.vatAmount)}</span>
                   </div>
                 </div>
+              )}
+              {reading && (
+                <_SalesPrintedTotal form={form} isMarked={review.isMarked('printedTotal')} />
               )}
             </div>
           </Card>
@@ -1297,13 +1377,31 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
           >
             Cancelar
           </Button>
-          <Button type="submit" disabled={form.formState.isSubmitting}>
-            {form.formState.isSubmitting
-              ? (isEdit ? 'Guardando...' : 'Creando...')
-              : (isEdit ? 'Guardar Cambios' : 'Crear Factura')}
-          </Button>
+          {isIssuedCreate ? (
+            <Button
+              type="submit"
+              disabled={form.formState.isSubmitting || issuedSave.isSaving || isBlocked}
+            >
+              {form.formState.isSubmitting || issuedSave.isSaving ? 'Guardando...' : 'Guardar Factura'}
+            </Button>
+          ) : (
+            <Button type="submit" disabled={form.formState.isSubmitting}>
+              {form.formState.isSubmitting
+                ? (isEdit ? 'Guardando...' : 'Creando...')
+                : (isEdit ? 'Guardar Cambios' : 'Crear Factura')}
+            </Button>
+          )}
         </div>
       </form>
+
+      {isIssuedCreate && (
+        <_TotalMismatchDialog
+          check={issuedSave.mismatch}
+          isForeign={watchedCurrency === 'USD'}
+          onConfirm={issuedSave.confirmMismatch}
+          onClose={issuedSave.closeMismatch}
+        />
+      )}
     </Form>
   );
 }

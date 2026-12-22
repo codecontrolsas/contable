@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createInvoiceSchema, invoiceLineSchema } from './validators';
+import { createInvoiceSchema, invoiceFormSchema, invoiceLineSchema } from './validators';
 
 const QUOTE_LINE_ID = '33333333-3333-4333-8333-333333333333';
 
@@ -35,5 +35,35 @@ describe('createInvoiceSchema quoteLineId', () => {
   it('form line accepts quoteLineId', () => {
     const result = invoiceLineSchema.safeParse({ ...invoice(QUOTE_LINE_ID).lines[0] });
     expect(result.success && result.data.quoteLineId).toBe(QUOTE_LINE_ID);
+  });
+});
+
+describe('invoiceFormSchema: factura ya emitida', () => {
+  const form = (over: Record<string, unknown> = {}) => ({
+    ...invoice(undefined),
+    issueDate: new Date('2026-12-08T12:00:00Z'),
+    ...over,
+  });
+  const messages = (over: Record<string, unknown>) => {
+    const result = invoiceFormSchema.safeParse(form(over));
+    return result.success ? [] : result.error.issues.map((issue) => issue.message);
+  };
+
+  it('la carga manual no trae número ni CAE y sigue valiendo', () => {
+    expect(invoiceFormSchema.safeParse(form()).success).toBe(true);
+  });
+
+  it('pide el número y un CAE de 14 dígitos', () => {
+    expect(messages({ issuedNumber: '' })).toEqual(['Ingresá el número del comprobante']);
+    expect(messages({ issuedNumber: '12977', cae: '123', caeExpiryDate: new Date() })).toEqual([
+      'El CAE tiene 14 dígitos',
+    ]);
+  });
+
+  it('con CAE pide su vencimiento; sin CAE no', () => {
+    expect(messages({ issuedNumber: '12977', cae: '70123456789012' })).toEqual([
+      'Cargá el vencimiento del CAE',
+    ]);
+    expect(messages({ issuedNumber: '12977', cae: '' })).toEqual([]);
   });
 });
