@@ -17,6 +17,7 @@ import { checkPermission } from '@/shared/lib/permissions';
 import type { DeliveryNoteFormInput } from '../shared/validators';
 import moment from 'moment';
 import { resolveDraftNumbering } from '../../invoices/shared/draft-numbering';
+import { toFiscalDate } from '@/shared/utils/fiscal-date';
 
 const BASE_PATH = '/dashboard/commercial/delivery-notes';
 
@@ -740,7 +741,7 @@ export async function invoiceDeliveryNotes(deliveryNoteIds: string[]) {
           voucherType,
           number: draftNumber,
           fullNumber,
-          issueDate: new Date(),
+          issueDate: toFiscalDate(),
           subtotal: new Prisma.Decimal(totals.subtotal),
           netTaxed: new Prisma.Decimal(totals.subtotal),
           netNonTaxed: new Prisma.Decimal(0),

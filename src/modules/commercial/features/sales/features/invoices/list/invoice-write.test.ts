@@ -27,6 +27,7 @@ vi.mock('@/shared/lib/prisma', () => ({
     salesPointOfSale: { findFirst: findPointOfSale },
     contractor: { findFirst: findCustomer },
     company: { findUnique: findCompany },
+    arcaRequest: { findFirst: vi.fn(async () => null) },
     $transaction: (cb: (t: typeof tx) => unknown) => cb(tx),
   },
 }));
@@ -44,7 +45,8 @@ const input = (overrides: Record<string, unknown> = {}) => ({
   customerId: CUSTOMER,
   pointOfSaleId: POS,
   voucherType: 'FACTURA_A',
-  issueDate: '2026-12-01T00:00:00.000Z',
+  // Lo que envía DateInput: el día elegido a las 12:00 local
+  issueDate: new Date(2026, 11, 1, 12),
   notes: 'nota',
   internalNotes: 'interna',
   currency: 'ARS',
@@ -67,7 +69,7 @@ const expectedLines = [
 ];
 
 const expectedAmounts = {
-  issueDate: '2026-12-01T00:00:00.000Z',
+  issueDate: new Date(2026, 11, 1, 12).toISOString(),
   subtotal: '250',
   netTaxed: '250',
   netNonTaxed: '0',
