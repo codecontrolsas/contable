@@ -70,7 +70,7 @@ export async function createExchangeDifferenceDocument(tx: TransactionClient, p:
 
   const last = await tx.salesInvoice.findFirst({
     where: { companyId: p.companyId, pointOfSaleId: p.invoice.pointOfSaleId, voucherType },
-    orderBy: { number: 'desc' },
+    orderBy: { number: { sort: 'desc', nulls: 'last' } },
     select: { number: true },
   });
   const number = (last?.number ?? 0) + 1;

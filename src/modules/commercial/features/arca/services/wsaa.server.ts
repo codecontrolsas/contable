@@ -42,6 +42,10 @@ export async function getTokenSign(
     }
   }
 
+  if (!credential.certificate) {
+    throw new Error('La credencial ARCA no tiene certificado cargado');
+  }
+
   // Descifrar credenciales y solicitar nuevo token
   const credWithBuffers = {
     certificate: decrypt(Buffer.from(credential.certificate)),

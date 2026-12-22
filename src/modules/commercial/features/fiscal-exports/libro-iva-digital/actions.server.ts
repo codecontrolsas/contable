@@ -62,6 +62,8 @@ export async function generateLibroIVADigital(
     const ventasAlicuotas: string[] = [];
 
     for (const inv of salesInvoices) {
+      // Los comprobantes confirmados siempre tienen número; se omiten borradores sin numerar
+      if (inv.number == null) continue;
       const cbteTipo = VOUCHER_TYPE_MAP[inv.voucherType] ?? 0;
       const documento = parseTaxId(inv.customer.taxId);
 

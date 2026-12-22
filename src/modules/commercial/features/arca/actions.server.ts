@@ -119,6 +119,8 @@ export async function requestCAE(invoiceId: string): Promise<RequestCAEResult> {
       cbteTipo
     );
 
+    if (invoice.number == null) throw new Error('La factura no tiene número asignado');
+
     if (invoice.number !== lastAuthorized + 1) {
       throw new Error(
         `Error de correlatividad: último autorizado es ${lastAuthorized}, ` +

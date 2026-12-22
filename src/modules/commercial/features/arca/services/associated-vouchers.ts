@@ -15,7 +15,7 @@ export function buildAssociatedVouchers(
     voucherType: string;
     originalInvoice: {
       voucherType: string;
-      number: number;
+      number: number | null;
       issueDate: Date;
       pointOfSale: { number: number };
     } | null;
@@ -28,6 +28,8 @@ export function buildAssociatedVouchers(
 
   const tipo = VOUCHER_TYPE_MAP[original.voucherType];
   if (tipo == null) return undefined;
+  // Una original sin número (borrador) no se puede referenciar
+  if (original.number == null) return undefined;
 
   return [
     {

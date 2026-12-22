@@ -425,14 +425,14 @@ export async function getNextInvoiceNumber(
         voucherType: voucherType as any,
       },
       orderBy: {
-        number: 'desc',
+        number: { sort: 'desc', nulls: 'last' },
       },
       select: {
         number: true,
       },
     });
 
-    return lastInvoice ? lastInvoice.number + 1 : 1;
+    return (lastInvoice?.number ?? 0) + 1;
   } catch (error) {
     logger.error('Error al obtener próximo número de factura', {
       data: { pointOfSaleId, voucherType, companyId, error },
