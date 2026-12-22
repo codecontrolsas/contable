@@ -50,7 +50,7 @@ export function _ArcaGuide() {
           </li>
         </ol>
         <p className="text-sm text-muted-foreground">
-          El certificado vence: la pantalla muestra la fecha. Antes de que venza, generá uno nuevo.
+          El certificado vence: la tarjeta muestra la fecha y avisa cuando faltan menos de 30 días. Antes de que venza, generá uno nuevo. Si ya tenés certificado y clave, usá la opción <strong>Ya tengo certificado y clave</strong> en lugar de generar la solicitud.
         </p>
 
         <p>

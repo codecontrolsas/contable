@@ -643,7 +643,7 @@ Integración con los web services de ARCA (ex AFIP) para autorizar comprobantes 
 
 #### Pantalla `/dashboard/commercial/arca` (permiso `commercial.arca`)
 
-Generar clave privada + CSR (alias ≥ 3 caracteres, por ambiente), subir el `.crt` (se valida contra la clave y se lee el vencimiento), importar un par certificado/clave existente, **Activar** (una activa por empresa), **Probar conexión** (FEDummy + puntos de venta habilitados para web service) y registro de los últimos pedidos (`arca_requests`). Ambientes: `HOMOLOGACION` y `PRODUCCION`.
+Generar clave privada + CSR (alias ≥ 3 caracteres, por ambiente), subir el `.crt` (se valida contra la clave y se lee el vencimiento), importar un par certificado/clave existente, **Activar** (una activa por empresa), **Probar conexión** (FEDummy + puntos de venta habilitados para web service) y registro de los últimos pedidos (`arca_requests`). Ambientes: `HOMOLOGACION` y `PRODUCCION`. La tarjeta de cada ambiente muestra el vencimiento del certificado y avisa cuando faltan menos de 30 días (`EXPIRY_WARNING_DAYS` en `_ArcaCredentialCard.tsx`).
 
 #### Numeración
 
