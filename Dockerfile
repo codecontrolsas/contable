@@ -15,11 +15,8 @@ RUN npm ci
 
 # --- Stage 2: Build ---
 FROM node:22-alpine AS builder
-RUN apk add --no-cache libc6-compat openssl tzdata
+RUN apk add --no-cache libc6-compat openssl
 WORKDIR /app
-# Zona horaria de Argentina: las fechas fiscales (emisión, CbteFch de ARCA, PDF, QR) se calculan
-# con moment en hora local; en UTC una factura emitida después de las 21 h quedaría con el día siguiente.
-ENV TZ=America/Argentina/Buenos_Aires
 
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
@@ -51,11 +48,9 @@ RUN npm init -y >/dev/null 2>&1 && npm install prisma@7.3.0 @prisma/config@7.3.0
 
 # --- Stage 4: Production ---
 FROM node:22-alpine AS runner
-RUN apk add --no-cache libc6-compat openssl tzdata
+RUN apk add --no-cache libc6-compat openssl
 WORKDIR /app
 
-# Zona horaria de Argentina (ver stage builder): fechas fiscales en hora local
-ENV TZ=America/Argentina/Buenos_Aires
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 

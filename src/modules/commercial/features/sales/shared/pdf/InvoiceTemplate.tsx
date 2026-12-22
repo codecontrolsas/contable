@@ -7,7 +7,7 @@ import React from 'react';
 import { Document, Image, Page, Text, View } from '@react-pdf/renderer';
 import { styles } from './styles';
 import type { InvoicePDFData } from './types';
-import moment from 'moment';
+import { formatFiscalDate } from '@/shared/utils/fiscal-date';
 import { LinkedDocumentsSection } from '@/modules/commercial/shared/pdf/LinkedDocumentsSection';
 
 interface InvoiceTemplateProps {
@@ -106,14 +106,14 @@ export function InvoiceTemplate({ data }: InvoiceTemplateProps) {
             <View style={styles.infoRow}>
               <Text style={styles.infoLabel}>Fecha de Emisión:</Text>
               <Text style={styles.infoValue}>
-                {moment(invoice.issueDate).format('DD/MM/YYYY')}
+                {formatFiscalDate(invoice.issueDate, 'DD/MM/YYYY')}
               </Text>
             </View>
             {invoice.dueDate && (
               <View style={styles.infoRow}>
                 <Text style={styles.infoLabel}>Fecha de Vto.:</Text>
                 <Text style={styles.infoValue}>
-                  {moment(invoice.dueDate).format('DD/MM/YYYY')}
+                  {formatFiscalDate(invoice.dueDate, 'DD/MM/YYYY')}
                 </Text>
               </View>
             )}
@@ -311,7 +311,7 @@ export function InvoiceTemplate({ data }: InvoiceTemplateProps) {
                 <Text style={styles.caeLabel}>Fecha de Vencimiento CAE:</Text>
                 <Text style={styles.caeValue}>
                   {invoice.caeExpiryDate
-                    ? moment(invoice.caeExpiryDate).format('DD/MM/YYYY')
+                    ? formatFiscalDate(invoice.caeExpiryDate, 'DD/MM/YYYY')
                     : '-'}
                 </Text>
               </View>

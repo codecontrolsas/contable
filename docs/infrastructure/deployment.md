@@ -27,12 +27,9 @@ Requisitos:
 
 ## Zona horaria (TZ)
 
-Las fechas fiscales (fecha de emision de los comprobantes, `CbteFch` que se informa a ARCA, PDF y QR) se calculan en **hora local** con moment. El servidor tiene que correr en `America/Argentina/Buenos_Aires`:
+**No se define `TZ` en el contenedor ni en la plataforma** (ni Docker ni nixpacks): el servidor corre en UTC. Fijar un `TZ` global cambia los limites de dia de todo el servidor y desplaza los reportes contables (rangos de fechas armados con `setHours`/moment locales, asientos guardados a 00:00 UTC).
 
-- **Docker**: el `Dockerfile` ya define `ENV TZ=America/Argentina/Buenos_Aires` en los stages builder y runner (e instala `tzdata`).
-- **Sin Docker (nixpacks / `next start`)**: no hay archivo de configuracion de nixpacks en el repo; definir la variable de entorno `TZ=America/Argentina/Buenos_Aires` en la plataforma del servicio.
-
-Con el contenedor en UTC, una factura emitida despues de las 21 h quedaria con la fecha del dia siguiente.
+Las fechas fiscales (fecha de emision de los comprobantes, `CbteFch` y demas fechas que se informan a ARCA, ventana de fechas, PDF y QR, vencimiento del CAE) no dependen de la zona del servidor: usan el **offset fijo de Argentina (-03:00, sin horario de verano)** a traves de `toFiscalDate` / `formatFiscalDate` / `parseFiscalDate` (`src/shared/utils/fiscal-date.ts`), el mismo criterio que `import-dates.ts`.
 
 ## Migracion de facturas de compra (carga desde archivo)
 

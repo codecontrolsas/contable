@@ -1,4 +1,3 @@
-import moment from 'moment';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
@@ -35,8 +34,8 @@ describe('invoiceDeliveryNotes', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.useFakeTimers({ toFake: ['Date'] });
-    // 23:30 hora local: con new Date() la fecha se correría al día siguiente en un servidor en UTC
-    vi.setSystemTime(new Date(2026, 11, 22, 23, 30));
+    // 22/12 23:30 en Argentina (23/12 en UTC): con new Date() la fecha se correría al día siguiente
+    vi.setSystemTime(new Date('2026-12-23T02:30:00.000Z'));
     mocks.findManyNotes.mockResolvedValue([
       { id: 'dn-1', fullNumber: 'R-0001', status: 'ACCEPTED', customerId: 'cust-1', lines: [] },
     ]);
@@ -49,10 +48,10 @@ describe('invoiceDeliveryNotes', () => {
     vi.useRealTimers();
   });
 
-  it('la factura en borrador toma como fecha de emisión el día de hoy al mediodía local', async () => {
+  it('la factura en borrador toma como fecha de emisión el día argentino de hoy al mediodía', async () => {
     await invoiceDeliveryNotes(['dn-1']);
 
     const { issueDate } = mocks.createInvoice.mock.calls[0][0].data as { issueDate: Date };
-    expect(moment(issueDate).format('YYYY-MM-DD HH:mm')).toBe('2026-12-22 12:00');
+    expect(issueDate.toISOString()).toBe('2026-12-22T15:00:00.000Z');
   });
 });

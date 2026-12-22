@@ -45,8 +45,8 @@ const input = (overrides: Record<string, unknown> = {}) => ({
   customerId: CUSTOMER,
   pointOfSaleId: POS,
   voucherType: 'FACTURA_A',
-  // Lo que envía DateInput: el día elegido a las 12:00 local
-  issueDate: new Date(2026, 11, 1, 12),
+  // Lo que envía DateInput desde un navegador en Argentina: el día elegido a las 12:00 (15:00 UTC)
+  issueDate: new Date('2026-12-01T15:00:00.000Z'),
   notes: 'nota',
   internalNotes: 'interna',
   currency: 'ARS',
@@ -69,7 +69,7 @@ const expectedLines = [
 ];
 
 const expectedAmounts = {
-  issueDate: new Date(2026, 11, 1, 12).toISOString(),
+  issueDate: '2026-12-01T15:00:00.000Z',
   subtotal: '250',
   netTaxed: '250',
   netNonTaxed: '0',

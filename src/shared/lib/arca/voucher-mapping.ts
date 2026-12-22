@@ -6,6 +6,7 @@ import type {
   ProductType,
   VoucherType,
 } from '@/generated/prisma/enums';
+import { ARGENTINA_UTC_OFFSET_MINUTES, formatFiscalDate, toFiscalDate } from '@/shared/utils/fiscal-date';
 import {
   ARCA_CF_IDENTIFICATION_THRESHOLD,
   ARCA_DATE_WINDOW_DAYS,
@@ -98,7 +99,9 @@ function round2(n: number): number {
 const toCents = (n: number): number => Math.round((n + Number.EPSILON) * 100);
 const fromCents = (c: number): number => c / 100;
 
-const formatDate = (d: Date): string => moment(d).format('YYYYMMDD');
+// Fechas en el huso de Argentina: no dependen de la zona horaria del servidor
+const formatDate = (d: Date): string => formatFiscalDate(d, 'YYYYMMDD');
+const fiscalDay = (d: Date) => moment(toFiscalDate(d)).utcOffset(ARGENTINA_UTC_OFFSET_MINUTES).startOf('day');
 
 /**
  * Suma los centavos sobrantes al primer ítem (los ítems vienen por base descendente).
@@ -152,10 +155,10 @@ export function resolveConcept(lines: { productType: ProductType }[]): 1 | 2 | 3
   return 1;
 }
 
-/** Valida que la fecha de emisión esté dentro de la ventana que admite ARCA (por día calendario). */
+/** Valida que la fecha de emisión esté dentro de la ventana que admite ARCA (por día calendario argentino). */
 export function assertIssueDateInWindow(issueDate: Date, concept: 1 | 2 | 3, today: Date): void {
   const max = ARCA_DATE_WINDOW_DAYS[concept];
-  const diff = Math.abs(moment(issueDate).startOf('day').diff(moment(today).startOf('day'), 'days'));
+  const diff = Math.abs(fiscalDay(issueDate).diff(fiscalDay(today), 'days'));
   if (diff > max) {
     throw new ArcaValidationError(
       `La fecha de emisión debe estar a no más de ${max} días de hoy para este tipo de comprobante`,
@@ -325,7 +328,7 @@ export function buildWsfeVoucher(input: ArcaVoucherInput, today: Date): WsfeVouc
 
   if (concept !== 1) {
     // Período del servicio = fecha de emisión; el vencimiento no puede ser anterior
-    if (input.dueDate && moment(input.dueDate).isBefore(input.issueDate, 'day')) {
+    if (input.dueDate && fiscalDay(input.dueDate).isBefore(fiscalDay(input.issueDate))) {
       throw new ArcaValidationError('El vencimiento no puede ser anterior a la fecha de emisión');
     }
     const due = input.dueDate ?? input.issueDate;

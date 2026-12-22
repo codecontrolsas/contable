@@ -1,4 +1,4 @@
-import moment from 'moment';
+import { formatFiscalDate } from '@/shared/utils/fiscal-date';
 
 /** Datos para el QR de comprobantes electrónicos (RG 4892). */
 export type ArcaQrInput = {
@@ -16,13 +16,13 @@ export type ArcaQrInput = {
 };
 
 /**
- * Arma la URL del QR de ARCA. La fecha se formatea igual que en el PDF
- * (moment, hora local) para que nunca difieran.
+ * Arma la URL del QR de ARCA. La fecha se formatea igual que en el PDF y en el CbteFch
+ * (día argentino, formatFiscalDate) para que nunca difieran, en cualquier zona del servidor.
  */
 export function buildArcaQrUrl(d: ArcaQrInput): string {
   const payload = {
     ver: 1,
-    fecha: moment(d.issueDate).format('YYYY-MM-DD'),
+    fecha: formatFiscalDate(d.issueDate, 'YYYY-MM-DD'),
     cuit: Number(d.cuit.replace(/\D/g, '')),
     ptoVta: d.pointOfSale,
     tipoCmp: d.cbteTipo,

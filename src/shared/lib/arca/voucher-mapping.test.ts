@@ -10,7 +10,9 @@ import {
 } from './voucher-mapping';
 import { ARCA_CF_IDENTIFICATION_THRESHOLD } from './constants';
 
-const today = new Date(2026, 11, 22);
+// Fechas fiscales: mediodía argentino (15:00 UTC), independiente de la zona del proceso
+const arDay = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d, 15));
+const today = arDay(2026, 11, 22);
 
 const base = (over: Partial<ArcaVoucherInput> = {}): ArcaVoucherInput => ({
   voucherType: 'FACTURA_A',
@@ -57,7 +59,7 @@ describe('resolveConcept', () => {
 });
 
 describe('assertIssueDateInWindow', () => {
-  const daysAgo = (n: number) => new Date(2026, 11, 22 - n);
+  const daysAgo = (n: number) => arDay(2026, 11, 22 - n);
   it('concepto 1: 6 días falla, 5 pasa', () => {
     expect(() => assertIssueDateInWindow(daysAgo(6), 1, today)).toThrow(ArcaValidationError);
     expect(() => assertIssueDateInWindow(daysAgo(5), 1, today)).not.toThrow();
@@ -117,7 +119,7 @@ describe('buildWsfeVoucher', () => {
     const v = buildWsfeVoucher(
       base({
         voucherType: 'NOTA_CREDITO_B',
-        associated: { voucherType: 'FACTURA_B', pointOfSale: 1, number: 7, issueDate: new Date(2026, 11, 1), cuit: '20-11111111-2' },
+        associated: { voucherType: 'FACTURA_B', pointOfSale: 1, number: 7, issueDate: arDay(2026, 11, 1), cuit: '20-11111111-2' },
       }),
       today,
     );
@@ -148,7 +150,7 @@ describe('buildWsfeVoucher', () => {
         netTaxed: 100,
         vatAmount: 21,
         total: 121,
-        dueDate: new Date(2027, 0, 10),
+        dueDate: arDay(2027, 0, 10),
       }),
       today,
     );
@@ -240,7 +242,7 @@ describe('buildWsfeVoucher', () => {
           netTaxed: 100,
           vatAmount: 21,
           total: 121,
-          dueDate: new Date(2026, 11, 20),
+          dueDate: arDay(2026, 11, 20),
         }),
         today,
       ),
@@ -301,5 +303,35 @@ describe('buildWsfeVoucher', () => {
         today,
       ),
     ).toThrow(ArcaValidationError);
+  });
+});
+
+describe('fechas en el huso fijo de Argentina (independiente de la zona del servidor)', () => {
+  // 22/12 23:30 en Argentina = 23/12 02:30 UTC
+  const lateNight = new Date('2026-12-23T02:30:00.000Z');
+
+  it('CbteFch, FchServDesde/Hasta y FchVtoPago usan el día argentino', () => {
+    const v = buildWsfeVoucher(
+      base({
+        issueDate: lateNight,
+        dueDate: new Date('2027-01-11T01:00:00.000Z'), // 10/01 22:00 en Argentina
+        lines: [{ vatRate: 21, subtotal: 100, vatAmount: 21, productType: 'SERVICE' }],
+        netTaxed: 100,
+        vatAmount: 21,
+        total: 121,
+      }),
+      lateNight,
+    );
+    expect(v.CbteFch).toBe('20261222');
+    expect(v.FchServDesde).toBe('20261222');
+    expect(v.FchServHasta).toBe('20261222');
+    expect(v.FchVtoPago).toBe('20270110');
+  });
+
+  it('la ventana cuenta días argentinos: "hoy" es el día argentino', () => {
+    const issueDate = new Date('2026-12-22T15:00:00.000Z'); // 22/12 en Argentina
+    const today = new Date('2026-12-28T02:00:00.000Z'); // 27/12 23:00 en Argentina (28/12 en UTC)
+    expect(() => assertIssueDateInWindow(issueDate, 1, today)).not.toThrow();
+    expect(() => assertIssueDateInWindow(issueDate, 1, new Date('2026-12-28T04:00:00.000Z'))).toThrow(ArcaValidationError);
   });
 });

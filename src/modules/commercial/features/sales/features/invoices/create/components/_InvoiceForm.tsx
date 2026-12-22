@@ -533,7 +533,7 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
     originalInvoiceId: '',
     currency: 'ARS',
     exchangeRate: '',
-    // Hoy a las 12:00 local, como DateInput: con la hora actual la fecha se puede correr de día
+    // Hoy (día argentino) a las 12:00, como DateInput: con la hora actual la fecha se puede correr de día
     issueDate: toFiscalDate(),
     dueDate: undefined,
     notes: '',

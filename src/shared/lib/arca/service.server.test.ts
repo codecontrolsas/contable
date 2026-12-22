@@ -133,3 +133,31 @@ describe('getArcaSalesPoints', () => {
     await expect(getArcaSalesPoints('c1')).rejects.toThrow(/600/);
   });
 });
+
+describe('fechas que devuelve ARCA', () => {
+  it('el vencimiento del CAE es el mediodía argentino del día informado (igual en cualquier zona)', async () => {
+    const approved = await authorizeVoucher(
+      fakeAfip({
+        createVoucher: async () => ({
+          cae: '75123456789012',
+          caeFchVto: '20270101',
+          response: { FeCabResp: { Resultado: 'A' }, FeDetResp: { FECAEDetResponse: [{}] }, Errors: undefined },
+        }),
+      }),
+      req,
+    );
+    expect(approved.caeExpiry?.toISOString()).toBe('2027-01-01T15:00:00.000Z');
+
+    const info = await getVoucherInfo(
+      fakeAfip({
+        getVoucherInfo: async () => ({
+          ResultGet: { CodAutorizacion: '75123456789012', FchVto: '20270101', ImpTotal: 121, DocNro: 1, DocTipo: 80, CbteFch: '20261222' },
+        }),
+      }),
+      5,
+      1,
+      1,
+    );
+    expect(info?.caeExpiry.toISOString()).toBe('2027-01-01T15:00:00.000Z');
+  });
+});

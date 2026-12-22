@@ -1,11 +1,10 @@
-import moment from 'moment';
 import { describe, expect, it } from 'vitest';
 
 import { buildArcaQrUrl } from './qr';
 
 describe('buildArcaQrUrl', () => {
   const input = {
-    issueDate: moment('2026-12-22', 'YYYY-MM-DD').toDate(),
+    issueDate: new Date('2026-12-22T15:00:00.000Z'), // 22/12 al mediodía argentino
     cuit: '30500123457',
     pointOfSale: 2,
     cbteTipo: 1,
@@ -29,5 +28,23 @@ describe('buildArcaQrUrl', () => {
     const url = buildArcaQrUrl({ ...input, cuit: '30-50012345-7' });
     const p = decodeURIComponent(url.split('?p=')[1]);
     expect(JSON.parse(Buffer.from(p, 'base64').toString('utf8')).cuit).toBe(30500123457);
+  });
+});
+
+describe('fecha del QR', () => {
+  it('usa el día argentino aunque en UTC ya sea el día siguiente', () => {
+    const url = buildArcaQrUrl({
+      issueDate: new Date('2026-12-23T02:30:00.000Z'), // 22/12 23:30 en Argentina
+      cuit: '30500123457',
+      pointOfSale: 2,
+      cbteTipo: 1,
+      number: 8,
+      total: 1210,
+      docTipo: 80,
+      docNro: 20111111112,
+      cae: '74123456789012',
+    });
+    const payload = JSON.parse(atob(decodeURIComponent(url.split('?p=')[1])));
+    expect(payload.fecha).toBe('2026-12-22');
   });
 });

@@ -1,6 +1,6 @@
 import 'server-only';
 
-import moment from 'moment';
+import { parseFiscalDate } from '@/shared/utils/fiscal-date';
 
 import type { Prisma } from '@/generated/prisma/client';
 import type { CustomerTaxCondition } from '@/generated/prisma/enums';
@@ -86,7 +86,7 @@ export async function authorizeVoucher(
     approved,
     cae: approved ? result.cae : undefined,
     caeExpiry:
-      approved && result.caeFchVto ? moment(result.caeFchVto, 'YYYYMMDD').toDate() : undefined,
+      approved && result.caeFchVto ? parseFiscalDate(String(result.caeFchVto)) : undefined,
     observations,
     errors,
   };
@@ -122,7 +122,7 @@ export async function getVoucherInfo(
   const reportedType = (data as { CbteTipo?: number | string }).CbteTipo;
   return {
     cae: String(data.CodAutorizacion),
-    caeExpiry: moment(String(data.FchVto), 'YYYYMMDD').toDate(),
+    caeExpiry: parseFiscalDate(String(data.FchVto)),
     impTotal: Number(data.ImpTotal),
     docNro: Number(data.DocNro),
     docTipo: Number(data.DocTipo),
