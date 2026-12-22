@@ -1397,7 +1397,7 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
       {isIssuedCreate && (
         <_TotalMismatchDialog
           check={issuedSave.mismatch}
-          isForeign={watchedCurrency === 'USD'}
+          currency={watchedCurrency}
           onConfirm={issuedSave.confirmMismatch}
           onClose={issuedSave.closeMismatch}
         />

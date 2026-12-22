@@ -1,43 +1,12 @@
 'use client';
 
 import { useWatch, type UseFormReturn } from 'react-hook-form';
-import { CircleCheck, TriangleAlert } from 'lucide-react';
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/shared/components/ui/form';
 import { Input } from '@/shared/components/ui/input';
-import { formatCurrency } from '@/shared/utils/formatters';
-import type { TotalCheck } from '@/modules/commercial/shared/document-reading/types';
 import { _ReviewHint } from '@/modules/commercial/shared/components/document-reading/_ReviewHint';
+import { _TotalCheckMessage } from '@/modules/commercial/shared/components/document-reading/_TotalCheckMessage';
 import { checkSalePrintedTotal } from '../../shared/issued-invoice';
 import type { InvoiceFormInput } from '../../shared/validators';
-
-function TotalCheckMessage({ check, currency }: { check: TotalCheck | null; currency: string }) {
-  if (!check) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        No pudimos leer el total impreso. Si lo cargás, lo comparamos con el calculado.
-      </p>
-    );
-  }
-  if (check.matches) {
-    return (
-      <p className="flex items-start gap-1.5 text-sm text-green-700 dark:text-green-400">
-        <CircleCheck className="mt-0.5 h-4 w-4 shrink-0" />
-        {check.difference === 0
-          ? 'Coincide con el total calculado.'
-          : currency === 'ARS'
-            ? `Coincide: ajustamos ${formatCurrency(check.difference)} de redondeo.`
-            : `Coincide salvo ${formatCurrency(check.difference, currency)} de redondeo.`}
-      </p>
-    );
-  }
-  return (
-    <p className="flex items-start gap-1.5 text-sm text-destructive">
-      <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
-      Hay {formatCurrency(check.difference, currency)} de diferencia con el total calculado. Revisá
-      las líneas y los descuentos.
-    </p>
-  );
-}
 
 interface SalesPrintedTotalProps {
   form: UseFormReturn<InvoiceFormInput>;
@@ -82,7 +51,13 @@ export function _SalesPrintedTotal({ form, isMarked }: SalesPrintedTotalProps) {
         )}
       />
       <_ReviewHint show={isMarked} />
-      <TotalCheckMessage check={check} currency={currency ?? 'ARS'} />
+      <_TotalCheckMessage
+        check={check}
+        currency={currency ?? 'ARS'}
+        // En dólares no se ajusta: solo se compara.
+        adjusts={currency !== 'USD'}
+        reviewHint="Revisá las líneas y los descuentos."
+      />
     </div>
   );
 }
