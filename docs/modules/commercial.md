@@ -533,7 +533,7 @@ La factura se emite **en pesos** (a ARCA siempre `PES`, cotización 1) con una m
 
 ### Carga de Facturas de Compra desde Archivo (lectura con IA)
 
-Permite crear una factura de compra **en borrador** subiendo un PDF o una foto. Ruta: `/dashboard/commercial/purchases/new?origen=archivo` (botón "Cargar desde archivo" en el listado y en "Nueva Factura"). Solo está implementada para **facturas de compra**: la carga de facturas de venta y de extractos bancarios no existe todavía.
+Permite crear una factura de compra **en borrador** subiendo un PDF o una foto. Ruta: `/dashboard/commercial/purchases/new?origen=archivo` (botón "Cargar desde archivo" en el listado y en "Nueva Factura"). La carga de facturas de **venta** está en la sección siguiente; la de extractos bancarios no existe todavía. Las piezas de lectura que no dependen del tipo de factura son compartidas entre compras y ventas (`commercial/shared/document-reading` y `commercial/shared/components/document-reading`).
 
 **Disponibilidad:** el botón y la pantalla aparecen solo si `getDocumentAiConfig()` devuelve configuración (hay clave del proveedor elegido). Sin clave se muestra el formulario manual de siempre. Variables en `docs/infrastructure/setup.md`.
 
@@ -560,7 +560,7 @@ Archivo (cliente: valida tipo/tamaño, reduce imágenes grandes)
 
 Un PDF dañado o con contraseña da `UNREADABLE_PDF`. Con Claude, una imagen de más de 10 MB en base64 (unos 7,5 MB de archivo) da `IMAGE_TOO_LARGE` sin enviarse. El archivo se envía a un servicio externo (Anthropic o MiniMax).
 
-**Lectura (`extract.server.ts`):** salida estructurada validada con Zod; si no valida, un segundo intento con el mismo modelo; tope total de 120 s y 32.000 tokens de salida (razonamiento adaptativo incluido). Una respuesta cortada por largo (`max_tokens` o ventana de contexto) da `TOO_LONG`, sin reintentar. En producción Claude se llama siempre en `https://api.anthropic.com` (se ignora `ANTHROPIC_BASE_URL`). Nunca se prueba otro modelo o proveedor por cuenta propia: tras ciertos fallos (`SCANNED_PDF` con MiniMax, `REFUSED`) la action devuelve `alternative` y la pantalla pide **autorización expresa en un diálogo, cada vez**; recién ahí se reenvía con `alternative` (`anthropic` o `anthropic-backup`). Los logs guardan proveedor, modelo, tokens, duración y resultado; nunca el contenido del archivo ni las claves.
+**Lectura (`extract.server.ts`):** salida estructurada validada con Zod (con MiniMax, antes de validar, `fillMissing` completa con `UNKNOWN` la condición fiscal del receptor si falta: `fillMissingRawInvoiceFields`); si no valida, un segundo intento con el mismo modelo; tope total de 120 s y 32.000 tokens de salida (razonamiento adaptativo incluido). Una respuesta cortada por largo (`max_tokens` o ventana de contexto) da `TOO_LONG`, sin reintentar. En producción Claude se llama siempre en `https://api.anthropic.com` (se ignora `ANTHROPIC_BASE_URL`). Nunca se prueba otro modelo o proveedor por cuenta propia: tras ciertos fallos (`SCANNED_PDF` con MiniMax, `REFUSED`) la action devuelve `alternative` y la pantalla pide **autorización expresa en un diálogo, cada vez**; recién ahí se reenvía con `alternative` (`anthropic` o `anthropic-backup`). Los logs guardan proveedor, modelo, tokens, duración y resultado; nunca el contenido del archivo ni las claves.
 
 **Reglas al armar el formulario (`shared/from-reading.ts`):**
 - Un dato no leído queda vacío y marcado ("Revisá este dato"); no bloquea el guardado.
@@ -575,6 +575,56 @@ Un PDF dañado o con contraseña da `UNREADABLE_PDF`. Con Claude, una imagen de 
 - Adjunto: si el guardado funciona pero falla el adjunto, la factura queda creada y se avisa que puede subirse desde el detalle.
 
 **Precisión y costos:** todavía no se midieron con facturas reales (queda pendiente la prueba con claves y comprobantes reales): no se asumen cifras.
+
+### Carga de Facturas de Venta desde Archivo (lectura con IA)
+
+Permite crear una factura de venta **ya emitida** (con número, CAE y vencimiento del CAE) en **borrador** subiendo el PDF (ARCA/AFIP) o una foto. Ruta: `/dashboard/commercial/invoices/new?origen=archivo` (botón "Cargar desde archivo" en el listado y en "Nueva Factura"). Reutiliza el lector de compras (`shared/lib/document-ai/`, mismo prompt neutro, que además lee `recipient.taxCondition`; compras no la usa), con la misma disponibilidad, archivos aceptados (PDF/JPG/PNG/WEBP, 10 MB) y reglas de proveedor.
+
+**Flujo:**
+
+```
+Archivo → readSalesInvoiceFile(formData)       [sales/invoices/create/reading-actions.server.ts]
+     checkPermission('commercial.invoices','create') → readDocumentFile() [commercial/shared/document-reading] → busca duplicado
+   → saleFormFromReading() [sales/invoices/shared/sale-from-reading.ts]  valores del formulario + bloqueos + avisos + marcas
+   → _InvoiceForm en modo "ya emitida" (archivo a la vista, _SalesReadingNotices, "Revisá este dato")
+   → createIssuedInvoice (DRAFT con número y CAE del archivo) [create/issued-actions.server.ts]
+      (en borrador se corrige con updateIssuedInvoice)
+   → attachSalesInvoiceFile (adjunta el original, carpeta facturas-venta)
+```
+
+**Acciones nuevas y permisos:**
+
+| Acción | Archivo | Permiso |
+|--------|---------|---------|
+| `readSalesInvoiceFile` (leer) | `create/reading-actions.server.ts` | `commercial.invoices` `create` |
+| `createIssuedInvoice` (guardar borrador emitido) | `create/issued-actions.server.ts` | `commercial.invoices` `create` |
+| `updateIssuedInvoice` (corregir borrador emitido) | `create/issued-actions.server.ts` | `commercial.invoices` `update` |
+| `attachSalesInvoiceFile` (adjuntar) | `create/reading-actions.server.ts` | `commercial.invoices` `create` |
+| `createCustomerFromReading` (crear cliente) | `create/customer-actions.server.ts` | `commercial.clients` `create` |
+
+Las acciones devuelven `ActionResult` con `UserFacingError` para los mensajes al usuario; la empresa sale de `getActiveCompanyId()`. El punto de venta no se crea desde la carga: el aviso enlaza a `/dashboard/commercial/points-of-sale`.
+
+**Decisiones:**
+1. **Ya emitida = tiene número del archivo.** Número, punto de venta, tipo y CAE se cargan del archivo y se pueden corregir antes de guardar. Mientras siga en borrador, al editarla se pueden corregir número, punto de venta, tipo, CAE y vencimiento (`updateIssuedInvoice`, que repite los controles de la carga; el duplicado excluye a la propia factura y un P2002 da el mismo aviso). Al confirmarla quedan fijos. `updateInvoice` rechaza las facturas con CAE. (cambiada el 2026-12-22 a pedido del usuario)
+2. **La letra no se valida contra la condición fiscal actual del cliente** al guardar una emitida (AFIP ya la aceptó). En la carga manual se sigue validando.
+3. **Punto de venta con `afipEnabled`:** CAE y vencimiento obligatorios. Sin AFIP son opcionales; si hay CAE debe tener 14 dígitos y va con su vencimiento.
+4. **Total impreso** (`issued-invoice.ts`): en pesos, una diferencia de hasta $1 se absorbe en el neto de la línea de mayor importe para guardar el total impreso; más de $1 exige confirmar (como compras). En dólares no se ajusta, solo se compara.
+5. **Editar un borrador emitido** recalcula con la misma regla, usando el total guardado como impreso (`printedTotal: Number(invoice.total)`; ARS ≤ $1 se absorbe). (cambiada el 2026-12-22 a pedido del usuario)
+6. **Factura B:** el precio impreso ya incluye IVA; la alícuota sale del producto elegido o, si no hay, 21, y la línea queda marcada.
+7. **Bloquean el guardado desde archivo** (con el motivo a la vista): percepciones, importes no gravados o exentos, recibos, letras M y E (`ReadInvoice.letter`; no tienen `VoucherType`) y monedas que no sean ARS/USD. El aviso ofrece "Cargar a mano con el archivo" (por si el bloqueo salió de un dato mal leído): misma carga a mano que tras un error, con el archivo adjunto y sin marcas ni avisos de la lectura.
+8. **Cliente:** se busca por CUIT comparando solo dígitos; si no existe, "Crear cliente" (nombre, CUIT y condición fiscal editables; si ya existe devuelve el existente). Consumidor final sin CUIT: se elige o crea uno a mano, no se inventa un cliente genérico.
+9. **Emisor distinto de la empresa:** aviso, no bloquea. **Receptor = la empresa:** aviso "corresponde a Compras" con enlace a la carga de compras.
+
+**Otras reglas:**
+- Duplicado: mismo punto de venta + tipo + número; el aviso enlaza a la factura existente y el guardado se rechaza. `single-save.ts` solo evita el doble clic; dos guardados simultáneos los frena el índice único de la base (punto de venta + tipo + número), y `createIssuedInvoice` y `updateIssuedInvoice` traducen su P2002 al mismo aviso (la corrección excluye a la propia factura del control de duplicado). `3`, `0003` y `00003` son el mismo punto de venta.
+- En dólares el tipo de cambio sale del archivo; no se precarga la cotización del día. Un dato no leído queda vacío y marcado, nunca se estima.
+- Nota de crédito impresa con importes negativos: se carga en positivo, con aviso. Los renglones negativos (descuentos) se suman como descuento general. Bonificación de una línea: si cantidad × precio supera el subtotal impreso (más que el redondeo del precio a centavos), la diferencia va a `discountAmount` de la línea; si es menor, el precio sale de subtotal ÷ cantidad. En los dos casos la línea queda marcada.
+- CAE leído sin vencimiento: el vencimiento queda vacío y el CAE marcado. Una nota de crédito/débito con `originalInvoiceId` se guarda solo si esa factura es de la empresa activa y del mismo cliente. Las líneas sin producto se completan con "Aplicar a las líneas sin producto".
+- "Cargar a mano" (tras un error de lectura) deja el archivo a la vista y lo adjunta igual al guardar. Si falla solo el adjunto, la factura queda creada y se avisa.
+- "Cargar a mano" de la pantalla para subir el archivo (`manualWithoutFile` de `_DocumentFromFile`) abre el modo ya emitida sin archivo (número, CAE y vencimiento a completar), nunca el formulario de emisión, que asignaría el próximo número. En compras sigue siendo un enlace a la carga manual (`manualUrl`).
+- **Nunca se lee con otro modelo o proveedor que el configurado sin autorización expresa del usuario en pantalla, cada vez** (ver compras: `alternative` + diálogo).
+- Confirmar la factura **no cambia**: descuenta stock y genera el asiento como cualquier factura (sin pedir CAE). Si la mercadería ya salió con un remito no vinculado, revisar el stock.
+- Logs: ids, proveedor, modelo, tokens, duración y resultado; nunca contenido del archivo, claves, importes ni datos del cliente.
 
 ### Facturación Parcial de OC
 
@@ -935,6 +985,8 @@ Tanto Recibos como Órdenes de Pago soportan retenciones impositivas:
 | Facturas Compra | `modules/commercial/features/purchases/features/invoices/shared/validators.ts` |
 | Lectura de facturas con IA (lógica) | `shared/lib/document-ai/` (`config.server.ts`, `prepare-file.server.ts`, `extract.server.ts`, `read-invoice.server.ts`, `invoice-schema.ts`) |
 | Carga de factura de compra desde archivo | `modules/commercial/features/purchases/features/invoices/create/` (`reading-actions.server.ts`, `supplier-actions.server.ts`, `components/_PurchaseInvoiceFromFile.tsx`) y `invoices/shared/` (`from-reading.ts`, `reading-form.ts`, `reading-review.ts`, `total-check.ts`) |
+| Carga de factura de venta desde archivo | `modules/commercial/features/sales/features/invoices/create/` (`reading-actions.server.ts`, `issued-actions.server.ts`, `customer-actions.server.ts`, `components/_SalesInvoiceFromFile.tsx`, `_SalesReadingNotices.tsx`, `_IssuedVoucherFields.tsx`, `_SalesPrintedTotal.tsx`) y `invoices/shared/` (`sale-from-reading.ts`, `sale-reading-review.ts`, `issued-invoice.ts`) |
+| Lectura compartida compras/ventas | `modules/commercial/shared/document-reading/` y `modules/commercial/shared/components/document-reading/` |
 | Facturas Venta | `modules/commercial/features/sales/features/invoices/shared/validators.ts` |
 | OC | `modules/commercial/features/purchases/features/purchase-orders/shared/validators.ts` |
 | Tesorería | `modules/commercial/features/treasury/shared/validators.ts` |

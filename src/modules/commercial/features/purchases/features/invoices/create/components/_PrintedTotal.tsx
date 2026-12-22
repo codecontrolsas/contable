@@ -1,41 +1,13 @@
 'use client';
 
 import type { UseFormReturn } from 'react-hook-form';
-import { CircleCheck, TriangleAlert } from 'lucide-react';
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/shared/components/ui/form';
 import { Input } from '@/shared/components/ui/input';
-import { formatCurrency } from '@/shared/utils/formatters';
-import { checkPrintedTotal, type TotalCheck } from '../../shared/total-check';
+import { checkPrintedTotal } from '../../shared/total-check';
 import type { PurchaseInvoiceFormInput } from '../../shared/validators';
 import { useAmountValues } from './_PurchaseTotals';
-import { _ReviewHint } from './_ReviewHint';
-
-function TotalCheckMessage({ check }: { check: TotalCheck | null }) {
-  if (!check) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        No pudimos leer el total impreso. Si lo cargás, lo comparamos con el calculado.
-      </p>
-    );
-  }
-  if (check.matches) {
-    return (
-      <p className="flex items-start gap-1.5 text-sm text-green-700 dark:text-green-400">
-        <CircleCheck className="mt-0.5 h-4 w-4 shrink-0" />
-        {check.difference === 0
-          ? 'Coincide con el total calculado.'
-          : `Coincide: ajustamos ${formatCurrency(check.difference)} de redondeo.`}
-      </p>
-    );
-  }
-  return (
-    <p className="flex items-start gap-1.5 text-sm text-destructive">
-      <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
-      Hay {formatCurrency(check.difference)} de diferencia con el total calculado. Revisá las
-      líneas y las percepciones.
-    </p>
-  );
-}
+import { _ReviewHint } from '@/modules/commercial/shared/components/document-reading/_ReviewHint';
+import { _TotalCheckMessage } from '@/modules/commercial/shared/components/document-reading/_TotalCheckMessage';
 
 interface PrintedTotalProps {
   form: UseFormReturn<PurchaseInvoiceFormInput>;
@@ -70,7 +42,7 @@ export function _PrintedTotal({ form, isMarked }: PrintedTotalProps) {
         )}
       />
       <_ReviewHint show={isMarked} />
-      <TotalCheckMessage check={check} />
+      <_TotalCheckMessage check={check} reviewHint="Revisá las líneas y las percepciones." />
     </div>
   );
 }

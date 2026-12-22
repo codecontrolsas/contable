@@ -80,7 +80,7 @@ const facturaA: ReadInvoice = {
   currency: 'ARS',
   exchangeRate: null,
   issuer,
-  recipient: { name: 'Empresa de Prueba SRL', taxId: COMPANY },
+  recipient: { name: 'Empresa de Prueba SRL', taxId: COMPANY, taxCondition: null },
   lines: [line()],
   perceptions: [perception()],
   total: 1240,
@@ -237,9 +237,9 @@ describe('purchaseFormFromReading: proveedor y empresa', () => {
     const issuedByUs = map({ ...facturaA, issuer: { ...issuer, taxId: COMPANY } });
     expect(issuedByUs.wrongCompany).toBe('ISSUED_BY_US');
     expect(issuedByUs.newSupplier).toBeNull();
-    const other = { ...facturaA, recipient: { name: null, taxId: '30222222229' } };
+    const other = { ...facturaA, recipient: { name: null, taxId: '30222222229', taxCondition: null } };
     expect(map(other).wrongCompany).toBe('OTHER_RECIPIENT');
-    expect(map({ ...facturaA, recipient: { name: null, taxId: null } }).wrongCompany).toBeNull();
+    expect(map({ ...facturaA, recipient: { name: null, taxId: null, taxCondition: null } }).wrongCompany).toBeNull();
     expect(map(other, { companyTaxId: null }).wrongCompany).toBeNull();
   });
 });

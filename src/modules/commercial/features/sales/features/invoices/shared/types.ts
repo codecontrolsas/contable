@@ -23,3 +23,6 @@ export interface InvoiceTotals {
   otherTaxes: number;
   total: number;
 }
+
+// Cliente tal como lo muestra el selector de la factura
+export type CustomerSelectItem = { id: string; name: string; taxId: string | null; email: string | null };

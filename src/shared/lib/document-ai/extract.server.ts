@@ -28,6 +28,8 @@ interface ExtractArgs<T extends z.ZodType> {
   schema: T;
   instructions: string;
   maxTokens: number;
+  /** Completa lo que falte en la salida de MiniMax antes de validarla (Claude ya cumple el esquema). */
+  fillMissing?: (output: unknown) => unknown;
 }
 
 /** `data` es `null` si la respuesta no cumple el esquema. */
@@ -134,7 +136,8 @@ async function askMiniMax<T extends z.ZodType>(
     (block): block is Anthropic.ToolUseBlock =>
       block.type === 'tool_use' && block.name === TOOL_NAME
   );
-  const parsed = args.schema.safeParse(call?.input);
+  const output = args.fillMissing ? args.fillMissing(call?.input) : call?.input;
+  const parsed = args.schema.safeParse(output);
   return { message, data: parsed.success ? parsed.data : null };
 }
 

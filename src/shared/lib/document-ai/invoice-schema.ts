@@ -3,6 +3,7 @@ import { z } from 'zod';
 /** Datos de la cabecera que se le pueden pedir al usuario que revise. */
 export const REVIEW_FIELDS = [
   'supplier',
+  'customer',
   'voucherType',
   'number',
   'issueDate',
@@ -14,6 +15,15 @@ export const REVIEW_FIELDS = [
 ] as const;
 
 export type ReviewField = (typeof REVIEW_FIELDS)[number];
+
+const taxConditionSchema = z.enum([
+  'RESPONSABLE_INSCRIPTO',
+  'MONOTRIBUTISTA',
+  'EXENTO',
+  'NO_RESPONSABLE',
+  'CONSUMIDOR_FINAL',
+  'UNKNOWN',
+]);
 
 /**
  * Lo que devuelve el modelo: textos tal como están impresos, siempre presentes y con "" cuando no
@@ -30,19 +40,8 @@ export const rawInvoiceSchema = z.object({
   caeExpiryDate: z.string(),
   currency: z.enum(['ARS', 'USD', 'OTHER', 'UNKNOWN']),
   exchangeRate: z.string(),
-  issuer: z.object({
-    name: z.string(),
-    taxId: z.string(),
-    taxCondition: z.enum([
-      'RESPONSABLE_INSCRIPTO',
-      'MONOTRIBUTISTA',
-      'EXENTO',
-      'NO_RESPONSABLE',
-      'CONSUMIDOR_FINAL',
-      'UNKNOWN',
-    ]),
-  }),
-  recipient: z.object({ name: z.string(), taxId: z.string() }),
+  issuer: z.object({ name: z.string(), taxId: z.string(), taxCondition: taxConditionSchema }),
+  recipient: z.object({ name: z.string(), taxId: z.string(), taxCondition: taxConditionSchema }),
   lines: z.array(
     z.object({
       code: z.string(),
@@ -70,3 +69,16 @@ export const rawInvoiceSchema = z.object({
 });
 
 export type RawInvoice = z.infer<typeof rawInvoiceSchema>;
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * Antes de validar la salida de MiniMax (que no garantiza el esquema): si falta la condición fiscal
+ * del receptor, va 'UNKNOWN' en lugar de descartar toda la lectura. El resto se valida igual.
+ */
+export function fillMissingRawInvoiceFields(output: unknown): unknown {
+  if (!isObject(output) || !isObject(output.recipient)) return output;
+  if (output.recipient.taxCondition !== undefined) return output;
+  return { ...output, recipient: { ...output.recipient, taxCondition: 'UNKNOWN' } };
+}

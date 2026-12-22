@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createReadingRequests, sendReading, type ReadingRequest } from './reading-requests';
-import type { OfferedAlternative, ReadPurchaseInvoiceResult } from './reading.types';
+import type { ReadPurchaseInvoiceResult } from '../../features/purchases/features/invoices/create/reading.types';
+import type { OfferedAlternative } from './types';
 
 const file = new File(['x'], 'factura.pdf', { type: 'application/pdf' });
 const alternative: OfferedAlternative = { id: 'anthropic-backup', label: 'Claude Opus 4.8' };

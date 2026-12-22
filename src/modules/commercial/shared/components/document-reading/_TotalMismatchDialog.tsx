@@ -11,12 +11,15 @@ import {
   AlertDialogTitle,
 } from '@/shared/components/ui/alert-dialog';
 import { formatCurrency } from '@/shared/utils/formatters';
-import type { TotalCheck } from '../../shared/total-check';
+import type { TotalCheck } from '@/modules/commercial/shared/document-reading/types';
 
 interface TotalMismatchDialogProps {
   /** null: cerrado. */
   check: TotalCheck | null;
-  isForeign: boolean;
+  /** Moneda de los importes comparados (por defecto, pesos). */
+  currency?: string;
+  /** Los importes se convirtieron a pesos desde otra moneda. */
+  isForeign?: boolean;
   onConfirm: () => void;
   onClose: () => void;
 }
@@ -24,7 +27,8 @@ interface TotalMismatchDialogProps {
 /** Confirmación antes de guardar una factura cuyo total no coincide con el impreso. */
 export function _TotalMismatchDialog({
   check,
-  isForeign,
+  currency = 'ARS',
+  isForeign = false,
   onConfirm,
   onClose,
 }: TotalMismatchDialogProps) {
@@ -35,8 +39,9 @@ export function _TotalMismatchDialog({
           <AlertDialogTitle>El total no coincide con el impreso</AlertDialogTitle>
           {check && (
             <AlertDialogDescription>
-              El total calculado es {formatCurrency(check.calculated)} y el impreso{' '}
-              {formatCurrency(check.printed)}: hay {formatCurrency(check.difference)} de diferencia.
+              El total calculado es {formatCurrency(check.calculated, currency)} y el impreso{' '}
+              {formatCurrency(check.printed, currency)}: hay{' '}
+              {formatCurrency(check.difference, currency)} de diferencia.
               {isForeign &&
                 ' En una factura en moneda extranjera, una diferencia chica puede venir de la conversión a pesos.'}{' '}
               ¿Querés guardarla con el total calculado?
