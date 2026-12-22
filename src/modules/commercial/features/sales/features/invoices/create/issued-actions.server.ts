@@ -53,6 +53,16 @@ export async function createIssuedInvoice(data: unknown): Promise<ActionResult<{
       });
       if (!customer) throw new UserFacingError('El cliente no existe');
 
+      if (input.originalInvoiceId) {
+        const original = await prisma.salesInvoice.findFirst({
+          where: { id: input.originalInvoiceId, companyId, customerId: input.customerId },
+          select: { id: true },
+        });
+        if (!original) {
+          throw new UserFacingError('La factura original no existe o es de otro cliente');
+        }
+      }
+
       const fullNumber = `${posLabel}-${input.number.toString().padStart(8, '0')}`;
       const duplicate = new UserFacingError(
         `Ya existe la ${VOUCHER_TYPE_LABELS[input.voucherType]} ${fullNumber}`

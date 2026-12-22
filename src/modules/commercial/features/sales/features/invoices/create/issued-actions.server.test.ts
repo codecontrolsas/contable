@@ -128,6 +128,33 @@ describe('createIssuedInvoice', () => {
     });
   });
 
+  it('una factura original de otra empresa o de otro cliente no se acepta', async () => {
+    const ORIGINAL = '44444444-4444-4444-8444-444444444444';
+    expect(await createIssuedInvoice(input({ voucherType: 'NOTA_CREDITO_A', originalInvoiceId: ORIGINAL }))).toEqual({
+      ok: false,
+      error: 'La factura original no existe o es de otro cliente',
+    });
+    expect(findInvoice.mock.calls[0][0]).toMatchObject({
+      where: { id: ORIGINAL, companyId: 'company-1', customerId: CUSTOMER },
+    });
+    expect(createRow).not.toHaveBeenCalled();
+  });
+
+  it('una factura original del mismo cliente se guarda como vínculo', async () => {
+    const ORIGINAL = '44444444-4444-4444-8444-444444444444';
+    findInvoice.mockResolvedValueOnce({ id: ORIGINAL }).mockResolvedValueOnce(null);
+    expect(await createIssuedInvoice(input({ voucherType: 'NOTA_CREDITO_A', originalInvoiceId: ORIGINAL }))).toEqual({
+      ok: true,
+      data: { id: 'inv-1' },
+    });
+    expect(createRow.mock.calls[0][0].data.originalInvoiceId).toBe(ORIGINAL);
+  });
+
+  it('sin factura original no la busca', async () => {
+    await createIssuedInvoice(input());
+    expect(findInvoice).toHaveBeenCalledTimes(1); // solo el duplicado
+  });
+
   it('un punto de venta de otra empresa no se acepta', async () => {
     findPos.mockResolvedValue(null);
     expect(await createIssuedInvoice(input())).toEqual({
