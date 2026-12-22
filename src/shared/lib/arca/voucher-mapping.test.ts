@@ -23,6 +23,7 @@ const base = (over: Partial<ArcaVoucherInput> = {}): ArcaVoucherInput => ({
     { vatRate: 21, subtotal: 100, vatAmount: 21, productType: 'PRODUCT' },
     { vatRate: 10.5, subtotal: 200, vatAmount: 21, productType: 'PRODUCT' },
   ],
+  netTaxed: 300,
   netNonTaxed: 0,
   netExempt: 0,
   vatAmount: 42,
@@ -81,6 +82,7 @@ describe('buildWsfeVoucher', () => {
       base({
         voucherType: 'FACTURA_C',
         lines: [{ vatRate: 0, subtotal: 500, vatAmount: 0, productType: 'PRODUCT' }],
+        netTaxed: 500,
         vatAmount: 0,
         total: 500,
         perceptions: [{ type: 'IIBB', rate: 3, base: 100, amount: 3, jurisdiction: null }],
@@ -100,6 +102,7 @@ describe('buildWsfeVoucher', () => {
           { vatRate: 21, subtotal: 100.01, vatAmount: 21, productType: 'PRODUCT' },
           { vatRate: 10.5, subtotal: 50, vatAmount: 5.25, productType: 'PRODUCT' },
         ],
+        netTaxed: 150.01,
         vatAmount: 26.26,
         total: 176.27,
       }),
@@ -142,6 +145,7 @@ describe('buildWsfeVoucher', () => {
     const v = buildWsfeVoucher(
       base({
         lines: [{ vatRate: 21, subtotal: 100, vatAmount: 21, productType: 'SERVICE' }],
+        netTaxed: 100,
         vatAmount: 21,
         total: 121,
         dueDate: new Date(2027, 0, 10),
@@ -161,11 +165,89 @@ describe('buildWsfeVoucher', () => {
           voucherType: 'FACTURA_B',
           customer: { taxId: null, taxCondition: 'CONSUMIDOR_FINAL' },
           lines: [{ vatRate: 21, subtotal: ARCA_CF_IDENTIFICATION_THRESHOLD, vatAmount: 0, productType: 'PRODUCT' }],
+          netTaxed: ARCA_CF_IDENTIFICATION_THRESHOLD,
           vatAmount: 0,
           total: ARCA_CF_IDENTIFICATION_THRESHOLD,
         }),
         today,
       ),
     ).toThrow(/identificar al consumidor final/);
+  });
+
+  it('descuento global: reparte el encabezado entre alícuotas', () => {
+    // líneas antes del descuento: 100 al 21% y 200 al 10,5%; encabezado con 10% off
+    const v = buildWsfeVoucher(
+      base({ netTaxed: 270, vatAmount: 37.8, total: 307.8 }),
+      today,
+    );
+    expect(v.Iva!.reduce((a, i) => a + i.BaseImp, 0)).toBeCloseTo(270, 2);
+    expect(v.Iva!.reduce((a, i) => a + i.Importe, 0)).toBeCloseTo(37.8, 2);
+    expect(v.Iva).toEqual([
+      { Id: 5, BaseImp: 90, Importe: 18.9 },
+      { Id: 4, BaseImp: 180, Importe: 18.9 },
+    ]);
+    expect(v.ImpNeto).toBe(270);
+    expect(v.ImpIVA).toBe(37.8);
+    expect(v.ImpTotal).toBe(307.8);
+  });
+
+  it('muchas líneas: la diferencia de redondeo no bloquea', () => {
+    const lines = Array.from({ length: 7 }, () => ({
+      vatRate: 21,
+      subtotal: 10.01,
+      vatAmount: 2.1,
+      productType: 'PRODUCT' as const,
+    }));
+    const v = buildWsfeVoucher(
+      base({ lines, netTaxed: 70.07, vatAmount: 14.73, total: 84.8 }),
+      today,
+    );
+    expect(v.ImpIVA).toBe(14.73);
+    expect(v.Iva![0].Importe).toBe(14.73);
+    expect(v.ImpNeto).toBe(70.07);
+  });
+
+  it('Factura B con importes separados', () => {
+    const v = buildWsfeVoucher(
+      base({
+        voucherType: 'FACTURA_B',
+        customer: { taxId: null, taxCondition: 'CONSUMIDOR_FINAL' },
+        lines: [{ vatRate: 21, subtotal: 100, vatAmount: 21, productType: 'PRODUCT' }],
+        netTaxed: 100,
+        vatAmount: 21,
+        total: 121,
+      }),
+      today,
+    );
+    expect(v.ImpNeto).toBe(100);
+    expect(v.ImpIVA).toBe(21);
+    expect(v.ImpTotal).toBe(121);
+  });
+
+  it('total del encabezado inconsistente falla', () => {
+    expect(() => buildWsfeVoucher(base({ total: 342.05 }), today)).toThrow(ArcaValidationError);
+  });
+
+  it('gravado sin líneas falla', () => {
+    expect(() => buildWsfeVoucher(base({ lines: [] }), today)).toThrow(ArcaValidationError);
+  });
+
+  it('concepto 2 con vencimiento anterior a la emisión falla', () => {
+    expect(() =>
+      buildWsfeVoucher(
+        base({
+          lines: [{ vatRate: 21, subtotal: 100, vatAmount: 21, productType: 'SERVICE' }],
+          netTaxed: 100,
+          vatAmount: 21,
+          total: 121,
+          dueDate: new Date(2026, 11, 20),
+        }),
+        today,
+      ),
+    ).toThrow(/vencimiento no puede ser anterior/);
+  });
+
+  it('RECIBO no es comprobante electrónico', () => {
+    expect(() => buildWsfeVoucher(base({ voucherType: 'RECIBO' }), today)).toThrow(ArcaValidationError);
   });
 });

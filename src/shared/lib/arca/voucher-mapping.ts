@@ -32,6 +32,7 @@ export type ArcaVoucherInput = {
   dueDate: Date | null;
   customer: { taxId: string | null; taxCondition: CustomerTaxCondition };
   lines: { vatRate: number; subtotal: number; vatAmount: number; productType: ProductType }[];
+  netTaxed: number;
   netNonTaxed: number;
   netExempt: number;
   vatAmount: number;
@@ -207,7 +208,9 @@ export function buildWsfeVoucher(input: ArcaVoucherInput, today: Date): WsfeVouc
     // Clase C: sin discriminar IVA; todo el importe (menos tributos) va en ImpNeto
     neto = toCents(input.total) - trib;
   } else {
-    const byRate = new Map<string, { id: number; base: number; importe: number }>();
+    // Los importes del encabezado son la fuente de verdad (lo que ve el cliente y
+    // lo que se contabilizó). Las líneas solo sirven para repartir por alícuota.
+    const byRate = new Map<string, { id: number; base: number; vat: number }>();
     for (const line of input.lines) {
       if (line.subtotal <= 0 && line.vatAmount <= 0) continue;
       const key = String(line.vatRate);
@@ -215,39 +218,57 @@ export function buildWsfeVoucher(input: ArcaVoucherInput, today: Date): WsfeVouc
       if (id === undefined) {
         throw new ArcaValidationError(`La alícuota de IVA ${key}% no es admitida por ARCA`);
       }
-      const acc = byRate.get(key) ?? { id, base: 0, importe: 0 };
+      const acc = byRate.get(key) ?? { id, base: 0, vat: 0 };
       acc.base += toCents(line.subtotal);
-      acc.importe += toCents(line.vatAmount);
+      acc.vat += toCents(line.vatAmount);
       byRate.set(key, acc);
     }
     const groups = [...byRate.values()];
+    const netTaxedCents = toCents(input.netTaxed);
+    const vatCents = toCents(input.vatAmount);
+    const sumBase = groups.reduce((a, g) => a + g.base, 0);
+    const sumVat = groups.reduce((a, g) => a + g.vat, 0);
 
-    // Ajuste de redondeo: la suma de IVA debe coincidir con vatAmount del comprobante
-    const diff = toCents(input.vatAmount) - groups.reduce((a, g) => a + g.importe, 0);
-    if (diff !== 0) {
-      if (groups.length === 0 || Math.abs(diff) > groups.length) {
-        throw new ArcaValidationError(
-          'El IVA de las líneas no coincide con el IVA total del comprobante',
-        );
-      }
-      const largest = groups.reduce((m, g) => (g.base > m.base ? g : m));
-      largest.importe += diff;
+    if ((netTaxedCents > 0 || vatCents > 0) && sumBase <= 0) {
+      throw new ArcaValidationError(
+        'El comprobante tiene importe gravado pero sus líneas no informan base imponible',
+      );
     }
 
-    iva = groups.map((g) => ({
-      Id: g.id,
-      BaseImp: fromCents(g.base),
-      Importe: fromCents(g.importe),
+    // Reparto proporcional; los centavos sobrantes van a la alícuota de mayor base
+    const largest = groups.length ? groups.reduce((m, g) => (g.base > m.base ? g : m)) : null;
+    const scaled = groups.map((g) => ({
+      group: g,
+      base: sumBase > 0 ? Math.round((netTaxedCents * g.base) / sumBase) : 0,
+      importe:
+        sumVat > 0
+          ? Math.round((vatCents * g.vat) / sumVat)
+          : sumBase > 0
+            ? Math.round((vatCents * g.base) / sumBase)
+            : 0,
     }));
-    neto = groups.reduce((a, g) => a + g.base, 0);
-    ivaCents = groups.reduce((a, g) => a + g.importe, 0);
+    if (largest) {
+      const target = scaled.find((x) => x.group === largest)!;
+      target.base += netTaxedCents - scaled.reduce((a, x) => a + x.base, 0);
+      target.importe += vatCents - scaled.reduce((a, x) => a + x.importe, 0);
+    }
+
+    iva = scaled.map((x) => ({
+      Id: x.group.id,
+      BaseImp: fromCents(x.base),
+      Importe: fromCents(x.importe),
+    }));
+    neto = netTaxedCents;
+    ivaCents = vatCents;
     totConc = toCents(input.netNonTaxed);
     opEx = toCents(input.netExempt);
   }
 
   const totalCents = totConc + neto + opEx + ivaCents + trib;
   if (Math.abs(totalCents - toCents(input.total)) > 1) {
-    throw new ArcaValidationError('Los importes del comprobante no suman el total');
+    throw new ArcaValidationError(
+      'Los importes del comprobante (neto, IVA, no gravado, exento y percepciones) no coinciden con el total almacenado',
+    );
   }
 
   const voucher: WsfeVoucherRequest = {
@@ -272,10 +293,11 @@ export function buildWsfeVoucher(input: ArcaVoucherInput, today: Date): WsfeVouc
   };
 
   if (concept !== 1) {
-    // Período del servicio = fecha de emisión; el vencimiento de pago no puede ser anterior
-    const due = input.dueDate && moment(input.dueDate).isSameOrAfter(input.issueDate, 'day')
-      ? input.dueDate
-      : input.issueDate;
+    // Período del servicio = fecha de emisión; el vencimiento no puede ser anterior
+    if (input.dueDate && moment(input.dueDate).isBefore(input.issueDate, 'day')) {
+      throw new ArcaValidationError('El vencimiento no puede ser anterior a la fecha de emisión');
+    }
+    const due = input.dueDate ?? input.issueDate;
     voucher.FchServDesde = formatDate(input.issueDate);
     voucher.FchServHasta = formatDate(input.issueDate);
     voucher.FchVtoPago = formatDate(due);
