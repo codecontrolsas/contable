@@ -62,57 +62,67 @@ function bestPairs(pairs: Pair[]): Pair[] {
 
 const rank = (pair: Pair) => pair.distance * 2 + (pair.refMatch ? 0 : 1);
 
+/** Candidatos intercambiables: misma fecha, importe, referencia y condición de estar o no en un resumen. */
+const equivalenceKey = (c: MatchCandidate) =>
+  [c.date, cents(c.amount), normalizeRef(c.reference) ?? '', c.statementId ? 'S' : '-'].join('|');
+
+const byPosition = (a: MergedStatementRow, b: MergedStatementRow) =>
+  a.page - b.page || a.line - b.line || a.key.localeCompare(b.key);
+
 export function matchStatementRows(
   rows: MergedStatementRow[],
   candidates: MatchCandidate[],
   ownChecks: OwnCheckCandidate[]
 ): Record<string, RowMatch> {
   const result: Record<string, RowMatch> = {};
-  const pending: MergedStatementRow[] = [];
-
-  for (const row of rows) {
-    if (row.kind === 'CHECK_DEBIT' && row.checkNumber?.trim()) {
-      const number = normalizeCheck(row.checkNumber);
-      const found =
-        row.amount === null
-          ? undefined
-          : ownChecks.find((c) => normalizeCheck(c.checkNumber) === number && cents(c.amount) === cents(Math.abs(row.amount as number)));
-      result[row.key] = found ? { kind: 'OWN_CHECK', checkId: found.id } : { kind: 'OWN_CHECK_NOT_FOUND' };
-    } else {
-      pending.push(row);
-    }
-  }
-
   const used = new Set<string>();
-  let open = pending;
+  let open = [...rows].sort(byPosition);
+
+  // Los renglones se resuelven de a uno, siempre en el mismo orden, así el resultado no depende
+  // del orden de entrada. Primero los de un solo candidato posible; los dudosos, recién cuando no queda otro.
   while (open.length > 0) {
-    const bests = open.map((row) => ({ row, best: bestPairs(pairsFor(row, candidates, used)) }));
-    const withCandidates = bests.filter((b) => b.best.length > 0);
-    if (withCandidates.length === 0) break;
+    const bests = open
+      .map((row) => ({ row, best: bestPairs(pairsFor(row, candidates, used)) }))
+      .filter((b) => b.best.length > 0);
+    if (bests.length === 0) break;
 
-    const topRank = Math.min(...withCandidates.map((b) => rank(b.best[0])));
-    const top = withCandidates.filter((b) => rank(b.best[0]) === topRank);
-    const first = top[0];
+    const topRank = Math.min(...bests.map((b) => rank(b.best[0])));
+    const top = bests.filter((b) => rank(b.best[0]) === topRank);
+    const withGroups = top.map((b) => ({ ...b, groups: new Set(b.best.map((p) => equivalenceKey(p.candidate))).size }));
+    const single = withGroups.find((b) => b.groups === 1);
 
-    if (first.best.length === 1) {
-      const { candidate } = first.best[0];
+    if (single) {
+      const { candidate } = [...single.best].sort((a, b) => a.candidate.id.localeCompare(b.candidate.id))[0];
       used.add(candidate.id);
-      result[first.row.key] = candidate.statementId
+      result[single.row.key] = candidate.statementId
         ? { kind: 'ALREADY_IN_STATEMENT', movementId: candidate.id, label: candidate.label }
         : { kind: 'ALREADY_RECORDED', movementId: candidate.id, label: candidate.label };
-      open = open.filter((r) => r !== first.row);
+      open = open.filter((r) => r !== single.row);
     } else {
-      const consumed = new Set(first.best.map((p) => p.candidate.id));
-      for (const b of top) {
-        if (b.best.some((p) => consumed.has(p.candidate.id))) {
-          result[b.row.key] = { kind: 'AMBIGUOUS', movementIds: b.best.map((p) => p.candidate.id) };
-        }
+      const withheld = new Set<string>();
+      for (const b of withGroups) {
+        const ids = b.best.map((p) => p.candidate.id).sort();
+        result[b.row.key] = { kind: 'AMBIGUOUS', movementIds: ids };
+        ids.forEach((id) => withheld.add(id));
       }
-      consumed.forEach((id) => used.add(id));
+      withheld.forEach((id) => used.add(id));
       open = open.filter((r) => !(r.key in result));
     }
   }
 
-  for (const row of pending) if (!(row.key in result)) result[row.key] = { kind: 'NEW' };
+  // Cheques propios: solo para lo que no cruzó con ningún movimiento, por número e importe y sin ventana de días.
+  const usedChecks = new Set<string>();
+  for (const row of [...rows].sort(byPosition)) {
+    if (row.key in result) continue;
+    result[row.key] = { kind: 'NEW' };
+    if (row.kind !== 'CHECK_DEBIT' || !row.checkNumber?.trim() || row.amount === null) continue;
+    const number = normalizeCheck(row.checkNumber);
+    const amount = cents(Math.abs(row.amount));
+    const found = ownChecks.find(
+      (c) => !usedChecks.has(c.id) && normalizeCheck(c.checkNumber) === number && cents(c.amount) === amount
+    );
+    if (found) usedChecks.add(found.id);
+    result[row.key] = found ? { kind: 'OWN_CHECK', checkId: found.id } : { kind: 'OWN_CHECK_NOT_FOUND' };
+  }
   return result;
 }
