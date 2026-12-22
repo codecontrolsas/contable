@@ -3,6 +3,7 @@ import { Prisma } from '@/generated/prisma/client';
 import { UserFacingError } from '@/shared/utils/action-result';
 
 vi.mock('@/shared/lib/prisma', () => ({ prisma: {} }));
+vi.mock('@/shared/lib/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('@/modules/accounting/features/integrations/commercial', () => ({
   reverseJournalEntryForDocument: vi.fn(),
 }));
@@ -88,6 +89,20 @@ describe('rethrowMovementTaken', () => {
       meta: { target: ['bank_movement_id'] },
     });
     expect(() => rethrowMovementTaken(error)).toThrow('El movimiento ya está tomado por otro documento');
+  });
+
+  it('P2002 sobre otra clave única no se mapea', () => {
+    const error = new Prisma.PrismaClientKnownRequestError('dup', {
+      code: 'P2002',
+      clientVersion: 'x',
+      meta: { target: ['companyId', 'number'] },
+    });
+    expect(() => rethrowMovementTaken(error)).not.toThrow();
+  });
+
+  it('P2002 con meta vacío no se mapea', () => {
+    const error = new Prisma.PrismaClientKnownRequestError('dup', { code: 'P2002', clientVersion: 'x' });
+    expect(() => rethrowMovementTaken(error)).not.toThrow();
   });
 
   it('otros errores no se tocan', () => {

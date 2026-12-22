@@ -1,4 +1,5 @@
 import { Prisma } from '@/generated/prisma/client';
+import { logger } from '@/shared/lib/logger';
 import type { PrismaTransactionClient } from '../../features/bank-movements/lib/journal-entry.server';
 import { UserFacingError } from '@/shared/utils/action-result';
 import { directionOf, movementBlocker } from './rules';
@@ -69,11 +70,15 @@ export function assertChoicesBelongToDocument(choices: MovementChoices, paymentI
   }
 }
 
-/** Si el error es un P2002 sobre bank_movement_id lo convierte en un mensaje para el usuario. */
+/**
+ * Si el error es un P2002 sobre bank_movement_id lo convierte en un mensaje para el usuario.
+ * Cualquier otro error (incluido un P2002 de otra clave única) se deja pasar tal cual.
+ */
 export function rethrowMovementTaken(error: unknown): void {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') return;
   const detail = JSON.stringify(error.meta ?? {});
-  if (detail.includes('bank_movement_id') || detail.includes('bankMovementId') || detail === '{}') {
+  if (detail.includes('bank_movement_id') || detail.includes('bankMovementId')) {
+    logger.error('Movimiento bancario ya tomado por otro documento', { data: { error } });
     throw new UserFacingError(TAKEN_MESSAGE);
   }
 }
