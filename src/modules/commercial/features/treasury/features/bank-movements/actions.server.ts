@@ -17,12 +17,7 @@ import {
 import { bankMovementSchema, bankTransferSchema, type BankMovementFormData, type BankTransferFormData } from '../../shared/validators';
 import { checkPermission } from '@/shared/lib/permissions';
 import moment from 'moment';
-
-// Tipo para el cliente de transacción de Prisma
-type PrismaTransactionClient = Omit<
-  typeof prisma,
-  '$connect' | '$disconnect' | '$on' | '$transaction' | '$use' | '$extends'
->;
+import { createJournalEntryForBankMovement } from './lib/journal-entry.server';
 
 /**
  * Crea un nuevo movimiento bancario y genera asiento contable
@@ -114,7 +109,7 @@ export async function createBankMovement(data: BankMovementFormData) {
 
       // Generar asiento contable si la cuenta bancaria tiene cuenta contable vinculada
       if (bankAccount.accountId) {
-        await createJournalEntryForBankMovement(
+        const entry = await createJournalEntryForBankMovement(
           {
             companyId,
             date: validated.date,
@@ -128,6 +123,12 @@ export async function createBankMovement(data: BankMovementFormData) {
           },
           tx
         );
+        if (entry) {
+          await tx.bankMovement.update({
+            where: { id: newMovement.id },
+            data: { journalEntryId: entry.id },
+          });
+        }
       }
 
       return newMovement;
@@ -153,100 +154,6 @@ export async function createBankMovement(data: BankMovementFormData) {
     }
     throw new Error('Error al crear movimiento bancario');
   }
-}
-
-/**
- * Genera asiento contable para un movimiento bancario manual
- */
-async function createJournalEntryForBankMovement(
-  input: {
-    companyId: string;
-    date: Date;
-    description: string;
-    amount: number;
-    isIncome: boolean;
-    bankAccountId: string;
-    counterpartAccountId: string;
-    bankName: string;
-    accountNumber: string;
-  },
-  tx: PrismaTransactionClient
-) {
-  const { companyId, date, description, amount, isIncome, bankAccountId, counterpartAccountId, bankName, accountNumber } = input;
-
-  // Obtener settings para el siguiente número de asiento
-  const settings = await tx.accountingSettings.findUnique({
-    where: { companyId },
-    select: { lastEntryNumber: true },
-  });
-
-  if (!settings) {
-    logger.warn('No se encontró configuración contable, no se generará asiento', {
-      data: { companyId },
-    });
-    return;
-  }
-
-  const nextNumber = settings.lastEntryNumber + 1;
-  const bankLabel = `${bankName} - ${accountNumber}`;
-
-  // Crear asiento:
-  // Ingreso (DEPOSIT, TRANSFER_IN, INTEREST):
-  //   Debe: Cuenta bancaria (activo aumenta)
-  //   Haber: Cuenta contrapartida
-  // Egreso (WITHDRAWAL, TRANSFER_OUT, CHECK, DEBIT, FEE):
-  //   Debe: Cuenta contrapartida
-  //   Haber: Cuenta bancaria (activo disminuye)
-  const entry = await tx.journalEntry.create({
-    data: {
-      companyId,
-      number: nextNumber,
-      date,
-      description: `Mov. bancario - ${description} (${bankLabel})`,
-      createdBy: 'system',
-      lines: {
-        create: isIncome
-          ? [
-              {
-                accountId: bankAccountId,
-                debit: new Prisma.Decimal(amount),
-                credit: new Prisma.Decimal(0),
-                description: `${bankLabel} - ${description}`,
-              },
-              {
-                accountId: counterpartAccountId,
-                debit: new Prisma.Decimal(0),
-                credit: new Prisma.Decimal(amount),
-                description: description,
-              },
-            ]
-          : [
-              {
-                accountId: counterpartAccountId,
-                debit: new Prisma.Decimal(amount),
-                credit: new Prisma.Decimal(0),
-                description: description,
-              },
-              {
-                accountId: bankAccountId,
-                debit: new Prisma.Decimal(0),
-                credit: new Prisma.Decimal(amount),
-                description: `${bankLabel} - ${description}`,
-              },
-            ],
-      },
-    },
-  });
-
-  // Actualizar el último número de asiento
-  await tx.accountingSettings.update({
-    where: { companyId },
-    data: { lastEntryNumber: nextNumber },
-  });
-
-  logger.info('Asiento contable generado para movimiento bancario', {
-    data: { entryId: entry.id, number: nextNumber },
-  });
 }
 
 /**
