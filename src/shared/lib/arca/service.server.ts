@@ -8,6 +8,7 @@ import { logger } from '@/shared/lib/logger';
 import { prisma } from '@/shared/lib/prisma';
 
 import { createArcaClient } from './client.server';
+import { inferTaxConditionFromPadron } from './padron-mapping';
 import type { WsfeVoucherRequest } from './voucher-mapping';
 
 import type { Afip } from 'afip.ts';
@@ -170,20 +171,6 @@ export async function getArcaSalesPoints(
   }
 }
 
-/** Infiere la condición frente al IVA a partir de la respuesta del padrón. */
-function inferTaxCondition(persona: {
-  datosMonotributo?: unknown;
-  datosRegimenGeneral?: { impuesto?: Array<{ idImpuesto?: number }> };
-}): CustomerTaxCondition {
-  if (persona.datosMonotributo && Object.keys(persona.datosMonotributo as object).length > 0) {
-    return 'MONOTRIBUTISTA';
-  }
-  const impuestos = persona.datosRegimenGeneral?.impuesto ?? [];
-  if (impuestos.some((i) => i.idImpuesto === 30)) return 'RESPONSABLE_INSCRIPTO'; // 30 = IVA
-  if (impuestos.some((i) => i.idImpuesto === 32)) return 'EXENTO'; // 32 = IVA exento
-  return 'CONSUMIDOR_FINAL';
-}
-
 /** Consulta de padrón (constancia de inscripción) por CUIT: razón social, domicilio y condición IVA. */
 export async function lookupTaxpayer(
   companyId: string,
@@ -245,7 +232,7 @@ export async function lookupTaxpayer(
       data: {
         cuit: digits,
         legalName: legalName || 'Sin denominación',
-        taxCondition: inferTaxCondition(persona),
+        taxCondition: inferTaxConditionFromPadron(persona),
         address: dom?.direccion || undefined,
         city: dom?.localidad || undefined,
         province: dom?.descripcionProvincia || undefined,

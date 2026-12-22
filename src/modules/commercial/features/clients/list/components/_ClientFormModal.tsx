@@ -37,6 +37,8 @@ import {
 import { Separator } from '@/shared/components/ui/separator';
 import { ToggleGroup, ToggleGroupItem } from '@/shared/components/ui/toggle-group';
 import { customerTaxConditionLabels } from '@/shared/utils/mappers';
+import { _CuitPadronLookup } from '../../shared/components/_CuitPadronLookup';
+import type { PadronPatch } from '../../shared/padron-fill';
 import {
   createClient,
   getAvailableContacts,
@@ -127,6 +129,12 @@ export function _ClientFormModal({ open, onOpenChange, client, onSuccess }: Prop
       setContactMode(hasContact ? 'existing' : 'none');
     }
   }, [open, client, form]);
+
+  const applyPadronPatch = (patch: PadronPatch) => {
+    (Object.keys(patch) as (keyof PadronPatch)[]).forEach((key) => {
+      form.setValue(key, patch[key] as never, { shouldDirty: true, shouldValidate: true });
+    });
+  };
 
   const handleOpenChange = (isOpen: boolean) => {
     onOpenChange(isOpen);
@@ -219,9 +227,17 @@ export function _ClientFormModal({ open, onOpenChange, client, onSuccess }: Prop
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel>CUIT</FormLabel>
-                      <FormControl>
-                        <Input placeholder="XX-XXXXXXXX-X" {...field} />
-                      </FormControl>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <FormControl>
+                          <Input placeholder="XX-XXXXXXXX-X" className="min-w-0 flex-1" {...field} />
+                        </FormControl>
+                        <_CuitPadronLookup
+                          enabled={open}
+                          cuit={field.value ?? ''}
+                          getCurrent={() => form.getValues()}
+                          onFill={applyPadronPatch}
+                        />
+                      </div>
                       <FormMessage />
                     </FormItem>
                   )}
