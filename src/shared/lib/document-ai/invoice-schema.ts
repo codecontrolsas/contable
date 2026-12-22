@@ -69,3 +69,16 @@ export const rawInvoiceSchema = z.object({
 });
 
 export type RawInvoice = z.infer<typeof rawInvoiceSchema>;
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * Antes de validar la salida de MiniMax (que no garantiza el esquema): si falta la condición fiscal
+ * del receptor, va 'UNKNOWN' en lugar de descartar toda la lectura. El resto se valida igual.
+ */
+export function fillMissingRawInvoiceFields(output: unknown): unknown {
+  if (!isObject(output) || !isObject(output.recipient)) return output;
+  if (output.recipient.taxCondition !== undefined) return output;
+  return { ...output, recipient: { ...output.recipient, taxCondition: 'UNKNOWN' } };
+}
