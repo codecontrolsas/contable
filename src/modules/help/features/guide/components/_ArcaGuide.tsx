@@ -94,6 +94,8 @@ export function _ArcaGuide() {
             Mientras tanto, ese borrador <strong>no se puede editar ni anular</strong> (el sistema avisa que tiene
             una autorización pendiente en ARCA): confirmalo para recuperarla. Si algo cambió desde el envío (por
             ejemplo, el documento del cliente), el sistema lo indica para que restaures el dato antes de confirmar.
+            Si al volver a confirmar resulta que ARCA no la había autorizado, el bloqueo se levanta aunque la
+            confirmación falle (por ejemplo, por la fecha): ya podés corregir o anular el borrador.
           </li>
           <li>
             La fecha de emisión tiene que estar cerca de hoy: hasta 5 días si vendés productos y hasta 10 si
@@ -104,7 +106,8 @@ export function _ArcaGuide() {
             Las notas por <strong>diferencia de cambio</strong> que genera un recibo también se autorizan en ARCA
             al confirmarlo, si la factura es de un punto de venta electrónico y la empresa tiene la conexión con
             ARCA activa (si no, se generan sin CAE, como siempre). Si una de las notas no se puede autorizar, el
-            recibo no se confirma; al volver a confirmarlo, las notas que ARCA ya había autorizado se recuperan.
+            recibo no se confirma; al volver a confirmarlo (aunque sea otro día), las notas que ARCA ya había
+            autorizado se recuperan con su fecha original.
           </li>
         </ul>
 
