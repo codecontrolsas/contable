@@ -24,6 +24,7 @@ import { EditReceiptModal } from './_EditReceiptModal';
 import { CreateReceiptModal } from './_CreateReceiptModal';
 import { CancelReceiptDialog } from './_CancelReceiptDialog';
 import { usePermissions } from '@/shared/hooks/usePermissions';
+import { _ArcaFailureDialog, type ArcaFailureInfo } from '@/modules/commercial/shared/components/_ArcaFailureDialog';
 
 interface Props {
   data: ReceiptListItem[];
@@ -39,6 +40,7 @@ export function _ReceiptsTable({ data, totalRows, searchParams }: Props) {
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [selectedReceiptId, setSelectedReceiptId] = useState<string | null>(null);
   const [isConfirming, setIsConfirming] = useState(false);
+  const [arcaFailure, setArcaFailure] = useState<ArcaFailureInfo | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
   const { hasPermission } = usePermissions();
@@ -48,7 +50,12 @@ export function _ReceiptsTable({ data, totalRows, searchParams }: Props) {
 
     setIsConfirming(true);
     try {
-      await confirmReceipt(selectedReceiptId);
+      const result = await confirmReceipt(selectedReceiptId);
+      if (!result.success) {
+        // Falló la autorización de ND/NC por diferencia de cambio en ARCA: no se confirmó nada
+        setArcaFailure({ error: result.error, arca: result.arca });
+        return;
+      }
       toast.success('Recibo confirmado correctamente');
       router.refresh();
     } catch (error) {
@@ -145,6 +152,7 @@ export function _ReceiptsTable({ data, totalRows, searchParams }: Props) {
 
   return (
     <>
+      <_ArcaFailureDialog failure={arcaFailure} onClose={() => setArcaFailure(null)} />
       <DataTable
         columns={columns}
         data={data}

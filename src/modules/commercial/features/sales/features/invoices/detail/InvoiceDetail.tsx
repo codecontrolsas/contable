@@ -156,7 +156,12 @@ export async function InvoiceDetail({ id }: InvoiceDetailProps) {
               <>
                 <div>
                   <span className="text-sm text-muted-foreground">CAE:</span>
-                  <p className="font-mono">{invoice.cae}</p>
+                  <p className="flex flex-wrap items-center gap-2 font-mono">
+                    {invoice.cae}
+                    <Badge variant="success" className="font-sans" data-testid="invoice-arca-badge">
+                      Autorizada por ARCA
+                    </Badge>
+                  </p>
                 </div>
                 <div>
                   <span className="text-sm text-muted-foreground">Vencimiento CAE:</span>

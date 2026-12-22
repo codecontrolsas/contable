@@ -38,6 +38,7 @@ import {
   resolveInvoiceStatusByPaidAmount,
 } from '@/modules/commercial/shared/sales-invoice-status';
 import { checkPermission } from '@/shared/lib/permissions';
+import { arcaFailure } from '@/modules/commercial/features/sales/features/invoices/shared/arca-authorization.server';
 
 // Campos para calcular el saldo de una factura (cobros + NC) y su moneda de referencia
 const INVOICE_BALANCE_SELECT = {
@@ -583,9 +584,12 @@ export async function confirmReceipt(receiptId: string) {
 
     revalidatePath('/dashboard/commercial/treasury/receipts');
 
-    return { success: true };
+    return { success: true as const };
   } catch (error) {
     logger.error('Error al confirmar recibo', { data: { error, receiptId } });
+    // Los errores de ARCA se devuelven (en producción Next oculta el mensaje de los que se tiran)
+    const failure = arcaFailure(error);
+    if (failure) return { success: false as const, ...failure };
     if (error instanceof Error) {
       throw error;
     }
