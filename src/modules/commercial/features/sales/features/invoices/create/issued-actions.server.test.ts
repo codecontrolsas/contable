@@ -8,6 +8,8 @@ const findPos = vi.fn();
 const findCustomer = vi.fn();
 const findInvoice = vi.fn();
 const createRow = vi.fn();
+const updateRow = vi.fn();
+const deleteLines = vi.fn();
 const logger = { error: vi.fn(), info: vi.fn(), warn: vi.fn() };
 
 vi.mock('@/shared/lib/permissions', () => ({ checkPermission }));
@@ -15,7 +17,10 @@ vi.mock('@/shared/lib/company', () => ({ getActiveCompanyId: vi.fn(async () => '
 vi.mock('@/shared/lib/current-user', () => ({ getCurrentUserId: vi.fn(async () => 'user-1') }));
 vi.mock('@/shared/lib/logger', () => ({ logger }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
-const tx = { salesInvoice: { create: createRow } };
+const tx = {
+  salesInvoice: { create: createRow, update: updateRow },
+  salesInvoiceLine: { deleteMany: deleteLines },
+};
 vi.mock('@/shared/lib/prisma', () => ({
   prisma: {
     salesPointOfSale: { findFirst: findPos },
@@ -25,7 +30,7 @@ vi.mock('@/shared/lib/prisma', () => ({
   },
 }));
 
-const { createIssuedInvoice } = await import('./issued-actions.server');
+const { createIssuedInvoice, updateIssuedInvoice } = await import('./issued-actions.server');
 
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
 const CUSTOMER = '11111111-1111-4111-8111-111111111111';
@@ -52,6 +57,7 @@ beforeEach(() => {
   findCustomer.mockResolvedValue({ id: CUSTOMER });
   findInvoice.mockResolvedValue(null);
   createRow.mockResolvedValue({ id: 'inv-1' });
+  updateRow.mockResolvedValue({ id: 'inv-1' });
 });
 
 describe('createIssuedInvoice', () => {
@@ -162,5 +168,122 @@ describe('createIssuedInvoice', () => {
       error: 'El punto de venta no existe o está inactivo',
     });
     expect(findPos.mock.calls[0][0].where).toMatchObject({ companyId: 'company-1', isActive: true });
+  });
+});
+
+describe('updateIssuedInvoice', () => {
+  const OTHER_POS = '55555555-5555-4555-8555-555555555555';
+  /** Primera búsqueda: la propia factura (borrador con CAE); las demás, sin resultados. */
+  const draft = (overrides: Record<string, unknown> = {}) =>
+    findInvoice.mockImplementation(async ({ where }: { where: Record<string, unknown> }) =>
+      where.id === 'inv-1' ? { id: 'inv-1', cae: '70123456789012', total: 121, ...overrides } : null
+    );
+
+  beforeEach(() => {
+    draft();
+  });
+
+  it('sin permiso no toca prisma', async () => {
+    checkPermission.mockRejectedValueOnce(new Error('NEXT_REDIRECT'));
+    await expect(updateIssuedInvoice('inv-1', input())).rejects.toThrow('NEXT_REDIRECT');
+    expect(checkPermission).toHaveBeenCalledWith('commercial.invoices', 'update', { redirect: true });
+    expect(updateRow).not.toHaveBeenCalled();
+  });
+
+  it('corrige el número, el punto de venta, el tipo y el CAE', async () => {
+    findPos.mockResolvedValue({ id: OTHER_POS, number: 4, afipEnabled: true });
+    const result = await updateIssuedInvoice(
+      'inv-1',
+      input({ pointOfSaleId: OTHER_POS, voucherType: 'FACTURA_B', number: 12977, cae: '70999999999999' })
+    );
+    expect(result).toEqual({ ok: true, data: { id: 'inv-1' } });
+    expect(deleteLines).toHaveBeenCalledWith({ where: { invoiceId: 'inv-1' } });
+    const { where, data } = updateRow.mock.calls[0][0];
+    expect(where).toEqual({ id: 'inv-1' });
+    expect(plain(data)).toMatchObject({
+      pointOfSaleId: OTHER_POS,
+      voucherType: 'FACTURA_B',
+      number: 12977,
+      fullNumber: '0004-00012977',
+      cae: '70999999999999',
+      caeExpiryDate: '2026-12-11T00:00:00.000Z',
+    });
+    expect(data.lines.create[0].quoteLineId).toBeNull();
+    expect(findInvoice.mock.calls[0][0].where).toEqual({ id: 'inv-1', companyId: 'company-1', status: 'DRAFT' });
+  });
+
+  it('el duplicado excluye a la propia factura', async () => {
+    await updateIssuedInvoice('inv-1', input());
+    const duplicateWhere = findInvoice.mock.calls[1][0].where;
+    expect(duplicateWhere).toMatchObject({ pointOfSaleId: POS, voucherType: 'FACTURA_A', number: 12977 });
+    expect(duplicateWhere.id).toEqual({ not: 'inv-1' });
+  });
+
+  it('con otra factura con ese número avisa y no guarda', async () => {
+    findInvoice.mockImplementation(async ({ where }: { where: Record<string, unknown> }) =>
+      where.id === 'inv-1' ? { id: 'inv-1', cae: '70123456789012', total: 121 } : { id: 'otra' }
+    );
+    expect(await updateIssuedInvoice('inv-1', input())).toEqual({
+      ok: false,
+      error: 'Ya existe la Factura A 0003-00012977',
+    });
+    expect(updateRow).not.toHaveBeenCalled();
+  });
+
+  it('un P2002 al guardar da el mismo aviso', async () => {
+    updateRow.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('unique', { code: 'P2002', clientVersion: 'test' })
+    );
+    expect(await updateIssuedInvoice('inv-1', input())).toEqual({
+      ok: false,
+      error: 'Ya existe la Factura A 0003-00012977',
+    });
+  });
+
+  it('una factura no borrador o de otra empresa no se encuentra', async () => {
+    findInvoice.mockResolvedValue(null);
+    expect(await updateIssuedInvoice('inv-1', input())).toEqual({
+      ok: false,
+      error: 'Factura no encontrada o no está en borrador',
+    });
+    expect(findInvoice.mock.calls[0][0].where).toEqual({ id: 'inv-1', companyId: 'company-1', status: 'DRAFT' });
+    expect(updateRow).not.toHaveBeenCalled();
+  });
+
+  it('una factura sin CAE se edita por la edición común', async () => {
+    draft({ cae: null });
+    expect(await updateIssuedInvoice('inv-1', input())).toMatchObject({ ok: false });
+    expect(updateRow).not.toHaveBeenCalled();
+  });
+
+  it('con punto de venta AFIP y sin CAE avisa y no guarda', async () => {
+    findPos.mockResolvedValue({ id: POS, number: 3, afipEnabled: true });
+    expect(await updateIssuedInvoice('inv-1', input({ cae: null, caeExpiryDate: null }))).toEqual({
+      ok: false,
+      error: 'El punto de venta 0003 emite con AFIP: cargá el CAE y su vencimiento',
+    });
+    expect(updateRow).not.toHaveBeenCalled();
+  });
+
+  it('un punto de venta de otra empresa no se acepta', async () => {
+    findPos.mockResolvedValue(null);
+    expect(await updateIssuedInvoice('inv-1', input())).toEqual({
+      ok: false,
+      error: 'El punto de venta no existe o está inactivo',
+    });
+    expect(findPos.mock.calls[0][0].where).toMatchObject({ companyId: 'company-1', isActive: true });
+  });
+
+  it('rechaza un recibo', async () => {
+    expect(await updateIssuedInvoice('inv-1', input({ voucherType: 'RECIBO' }))).toEqual({
+      ok: false,
+      error: 'Los recibos no se cargan como factura',
+    });
+  });
+
+  it('mantiene el total guardado como impreso (absorbe hasta $1)', async () => {
+    draft({ total: 120.5 });
+    await updateIssuedInvoice('inv-1', input());
+    expect(plain(updateRow.mock.calls[0][0].data).total).toBe('120.5');
   });
 });

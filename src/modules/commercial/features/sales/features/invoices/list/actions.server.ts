@@ -968,9 +968,9 @@ export async function updateInvoice(id: string, data: unknown) {
       throw new Error('Factura no encontrada o no está en borrador');
     }
 
-    // Una factura ya emitida (con CAE) conserva su tipo y su total impreso
-    if (invoice.cae && validatedData.voucherType !== invoice.voucherType) {
-      throw new Error('No se puede cambiar el tipo de una factura ya emitida');
+    // Una factura ya emitida (con CAE) se corrige con updateIssuedInvoice (número, CAE y tipo incluidos)
+    if (invoice.cae) {
+      throw new Error('Una factura ya emitida se edita desde la edición de facturas emitidas');
     }
 
     // Calcular totales (Factura B: precios con IVA incluido; USD: se convierten a pesos al TC de emisión)
@@ -981,7 +981,6 @@ export async function updateInvoice(id: string, data: unknown) {
       globalDiscountPercent: validatedData.globalDiscountPercent,
       globalDiscountAmount: validatedData.globalDiscountAmount,
       lines: validatedData.lines,
-      printedTotal: invoice.cae ? Number(invoice.total) : null,
     });
 
     const { header, lines: linesData } = invoiceAmountsRecord(validatedData, amounts);
