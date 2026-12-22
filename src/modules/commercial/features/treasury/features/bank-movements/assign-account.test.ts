@@ -117,6 +117,41 @@ describe('assignBankMovementAccount', () => {
     expect(createEntry).not.toHaveBeenCalled();
   });
 
+  it('comisión sin asiento: asigna cuenta', async () => {
+    loadUsage.mockResolvedValue(usage({ type: 'FEE' }));
+    expect(await assignBankMovementAccount('m1', 'acc')).toEqual({ ok: true, data: { entryNumber: 42 } });
+    expect(createEntry).toHaveBeenCalledWith(expect.objectContaining({ isIncome: false }), db);
+  });
+
+  it('movimiento reservado por un borrador: rechaza', async () => {
+    loadUsage.mockResolvedValue(usage({ reservedBy: { paymentId: 'p1', fullNumber: 'OP-0001-00000007' } }));
+    expect(await assignBankMovementAccount('m1', 'acc')).toEqual({
+      ok: false,
+      error: 'El movimiento está reservado por OP-0001-00000007 (borrador)',
+    });
+    expect(createEntry).not.toHaveBeenCalled();
+  });
+
+  it('movimiento de cheque: rechaza', async () => {
+    loadUsage.mockResolvedValue(usage({ hasCheck: true }));
+    expect(await assignBankMovementAccount('m1', 'acc')).toEqual({
+      ok: false,
+      error: 'El movimiento es de un cheque: se gestiona desde Cheques',
+    });
+  });
+
+  it('período cerrado: mensaje y nada cambia', async () => {
+    const { UserFacingError } = await import('@/shared/utils/action-result');
+    createEntry.mockRejectedValue(
+      new UserFacingError('El período está cerrado hasta el 10/12/2026: no se puede generar el asiento del movimiento')
+    );
+    expect(await assignBankMovementAccount('m1', 'acc')).toEqual({
+      ok: false,
+      error: 'El período está cerrado hasta el 10/12/2026: no se puede generar el asiento del movimiento',
+    });
+    expect(db.bankMovement.updateMany).not.toHaveBeenCalled();
+  });
+
   it('sin configuración contable: mensaje', async () => {
     createEntry.mockResolvedValue(null);
     expect(await assignBankMovementAccount('m1', 'acc')).toEqual({

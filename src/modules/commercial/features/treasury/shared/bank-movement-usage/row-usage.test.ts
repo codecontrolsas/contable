@@ -57,6 +57,18 @@ describe('buildMovementRowUsage', () => {
     expect(u.ownEntryNumber).toBe(42);
   });
 
+  it('comisión libre sin asiento puede asignar cuenta', () => {
+    const u = buildMovementRowUsage({ ...free, type: 'FEE' });
+    expect(u.canGeneratePaymentOrder).toBe(false);
+    expect(u.canGenerateReceipt).toBe(false);
+    expect(u.canAssignAccount).toBe(true);
+  });
+
+  it('movimiento de cheque no puede asignar cuenta', () => {
+    expect(buildMovementRowUsage({ ...free, hasCheck: true }).canAssignAccount).toBe(false);
+    expect(buildMovementRowUsage({ ...free, type: 'CHECK' }).canAssignAccount).toBe(false);
+  });
+
   it('prefill lleva importe, cuenta, fecha y asiento propio', () => {
     const u = buildMovementRowUsage({ ...free, ownEntryNumber: 42, pendingDocument: 'PAYMENT_ORDER' });
     expect(u.prefill).toEqual({

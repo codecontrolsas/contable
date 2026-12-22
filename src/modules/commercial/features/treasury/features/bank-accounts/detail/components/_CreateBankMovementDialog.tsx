@@ -71,7 +71,11 @@ export function _CreateBankMovementDialog({ open, onOpenChange, bankAccountId, o
 
   const onSubmit = async (data: BankMovementFormData) => {
     try {
-      await createBankMovement(data);
+      const result = await createBankMovement(data);
+      if (!result.success) {
+        toast.error(result.error);
+        return;
+      }
       toast.success('Movimiento bancario registrado correctamente');
       form.reset({
         bankAccountId,

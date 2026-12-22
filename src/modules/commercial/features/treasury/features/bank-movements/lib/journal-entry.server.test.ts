@@ -21,7 +21,7 @@ const baseInput: BankMovementEntryInput = {
   accountNumber: '123',
 };
 
-function makeTx(settings: { lastEntryNumber: number } | null) {
+function makeTx(settings: { lastEntryNumber: number; lockedUntilDate?: Date | null } | null) {
   const journalEntryCreate = vi.fn().mockResolvedValue({ id: 'entry-1' });
   const settingsUpdate = vi.fn().mockResolvedValue({});
   const tx = {
@@ -40,6 +40,23 @@ function linesOf(create: ReturnType<typeof vi.fn>): CreatedLine[] {
 }
 
 describe('createJournalEntryForBankMovement', () => {
+  it('período cerrado: no crea asiento', async () => {
+    const { tx, journalEntryCreate, settingsUpdate } = makeTx({
+      lastEntryNumber: 5,
+      lockedUntilDate: new Date('2026-12-10T23:00:00.000Z'),
+    });
+    await expect(createJournalEntryForBankMovement(baseInput, tx)).rejects.toThrow(
+      'El período está cerrado hasta el 10/12/2026: no se puede generar el asiento del movimiento'
+    );
+    expect(journalEntryCreate).not.toHaveBeenCalled();
+    expect(settingsUpdate).not.toHaveBeenCalled();
+  });
+
+  it('período abierto: crea el asiento', async () => {
+    const { tx } = makeTx({ lastEntryNumber: 5, lockedUntilDate: new Date('2026-12-09T00:00:00.000Z') });
+    expect(await createJournalEntryForBankMovement(baseInput, tx)).toEqual({ id: 'entry-1', number: 6 });
+  });
+
   it('devuelve id y número del asiento creado', async () => {
     const { tx, settingsUpdate } = makeTx({ lastEntryNumber: 41 });
     const result = await createJournalEntryForBankMovement(baseInput, tx);

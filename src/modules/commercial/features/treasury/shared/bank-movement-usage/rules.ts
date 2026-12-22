@@ -43,6 +43,19 @@ export function movementBlocker(
   return null;
 }
 
+/**
+ * Motivo por el que no se puede asignar una cuenta contable al movimiento, o null si se puede.
+ * Vale para cualquier tipo de movimiento libre en pesos, sin importar el sentido.
+ */
+export function assignAccountBlocker(facts: MovementUsageFacts, hasOwnEntry: boolean): string | null {
+  if (facts.currency !== 'ARS') return 'Solo se pueden usar movimientos de cuentas en pesos';
+  if (facts.paymentOrderId || facts.receiptId) return 'El movimiento ya está vinculado a un documento';
+  if (facts.hasCheck || facts.type === 'CHECK') return 'El movimiento es de un cheque: se gestiona desde Cheques';
+  if (facts.reservedBy) return `El movimiento está reservado por ${facts.reservedBy.fullNumber} (borrador)`;
+  if (hasOwnEntry) return 'El movimiento ya tiene asiento propio';
+  return null;
+}
+
 interface ReceiptPaymentLike {
   paymentMethod: string;
   bankAccountId: string | null;

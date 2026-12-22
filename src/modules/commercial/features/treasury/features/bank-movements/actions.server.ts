@@ -22,7 +22,7 @@ import { isIncomeBankMovementType } from './lib/movement-direction';
 import { loadMovementUsage } from '../../shared/bank-movement-usage/usage.server';
 import { toActionResult, UserFacingError, type ActionResult } from '@/shared/utils/action-result';
 import { buildMovementRowUsage } from '../../shared/bank-movement-usage/row-usage';
-import { INCOMING_DOCUMENT_TYPES, movementBlocker } from '../../shared/bank-movement-usage/rules';
+import { assignAccountBlocker, INCOMING_DOCUMENT_TYPES } from '../../shared/bank-movement-usage/rules';
 import { suggestPartiesByTaxId } from './lib/suggest-party.server';
 
 /**
@@ -152,9 +152,10 @@ export async function createBankMovement(data: BankMovementFormData) {
 
     revalidatePath('/dashboard/commercial/treasury/bank-accounts');
 
-    return { success: true, id: movement.id };
+    return { success: true as const, id: movement.id };
   } catch (error) {
     logger.error('Error al crear movimiento bancario', { data: { error } });
+    if (error instanceof UserFacingError) return { success: false as const, error: error.message };
     if (error instanceof Error) {
       throw error;
     }
@@ -497,19 +498,8 @@ export async function assignBankMovementAccount(
         if (!usage) throw new UserFacingError('Movimiento no encontrado');
         if (usage.journalEntry) throw new UserFacingError('El movimiento ya tiene asiento propio');
 
-        const rowUsage = buildMovementRowUsage({
-          ...usage,
-          amount: Number(usage.amount),
-          ownEntryNumber: null,
-          pendingDocument: null,
-          suggestedPartyId: null,
-        });
-        if (!rowUsage.canAssignAccount) {
-          const direction = (INCOMING_DOCUMENT_TYPES as readonly string[]).includes(usage.type) ? 'INCOMING' : 'OUTGOING';
-          throw new UserFacingError(
-            movementBlocker(usage, direction) ?? 'Este tipo de movimiento no admite asignar una cuenta contable'
-          );
-        }
+        const blocker = assignAccountBlocker(usage, false);
+        if (blocker) throw new UserFacingError(blocker);
 
         const counterpart = await tx.account.findFirst({
           where: { id: accountId, companyId, isActive: true },

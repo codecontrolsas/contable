@@ -1,4 +1,6 @@
 import { Prisma } from '@/generated/prisma/client';
+import moment from 'moment';
+import { UserFacingError } from '@/shared/utils/action-result';
 import { logger } from '@/shared/lib/logger';
 import type { prisma } from '@/shared/lib/prisma';
 
@@ -32,7 +34,7 @@ export async function createJournalEntryForBankMovement(
   // Obtener settings para el siguiente número de asiento
   const settings = await tx.accountingSettings.findUnique({
     where: { companyId },
-    select: { lastEntryNumber: true },
+    select: { lastEntryNumber: true, lockedUntilDate: true },
   });
 
   if (!settings) {
@@ -40,6 +42,12 @@ export async function createJournalEntryForBankMovement(
       data: { companyId },
     });
     return null;
+  }
+
+  if (settings.lockedUntilDate && moment(date).isSameOrBefore(moment(settings.lockedUntilDate), 'day')) {
+    throw new UserFacingError(
+      `El período está cerrado hasta el ${moment(settings.lockedUntilDate).format('DD/MM/YYYY')}: no se puede generar el asiento del movimiento`
+    );
   }
 
   const nextNumber = settings.lastEntryNumber + 1;

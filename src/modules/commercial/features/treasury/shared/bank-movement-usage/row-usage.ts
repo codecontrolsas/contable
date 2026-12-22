@@ -1,4 +1,4 @@
-import { movementBlocker, type MovementUsageFacts } from './rules';
+import { assignAccountBlocker, movementBlocker, type MovementUsageFacts } from './rules';
 import type { MovementPrefill } from './types';
 
 /** Datos de una fila de la tabla de movimientos (sin Decimal: apto para el cliente). */
@@ -31,8 +31,7 @@ export function buildMovementRowUsage(row: MovementRowFacts): MovementRowUsage {
   return {
     canGeneratePaymentOrder,
     canGenerateReceipt,
-    canAssignAccount:
-      (canGeneratePaymentOrder || canGenerateReceipt) && row.ownEntryNumber === null && reservedBy === null,
+    canAssignAccount: assignAccountBlocker(row, row.ownEntryNumber !== null) === null,
     reservedBy,
     pendingDocument: row.pendingDocument,
     ownEntryNumber: row.ownEntryNumber,
