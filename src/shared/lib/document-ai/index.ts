@@ -10,7 +10,7 @@ export { MAX_DOCUMENT_BYTES, MAX_STATEMENT_PAGES } from './limits';
 export { normalizeStatementPage } from './normalize-statement';
 export { countDocumentPages, prepareStatementPage } from './prepare-statement-page.server';
 export { readStatementPage } from './read-statement-page.server';
-export { buildStatementInstructions } from './statement-prompt';
+export { buildStatementInstructions, buildStatementPageRequest } from './statement-prompt';
 export {
   rawStatementPageSchema,
   type RawStatementPage,

@@ -32,6 +32,8 @@ interface ExtractArgs<T extends z.ZodType> {
   fillMissing?: (output: unknown) => unknown;
   /** Con Claude, marca el documento para la caché de prompts (varias lecturas del mismo archivo). MiniMax lo ignora. */
   cacheDocument?: boolean;
+  /** Pedido que va después del documento, en el mensaje del usuario. */
+  requestText?: string;
 }
 
 /** `data` es `null` si la respuesta no cumple el esquema. */
@@ -40,9 +42,13 @@ interface Reply<T extends z.ZodType> {
   data: z.infer<T> | null;
 }
 
-function userContent(input: DocumentInput, cacheDocument = false): Anthropic.ContentBlockParam[] {
+function userContent(
+  input: DocumentInput,
+  cacheDocument = false,
+  requestText = 'Extraé los datos de este documento.'
+): Anthropic.ContentBlockParam[] {
   const cache = cacheDocument ? { cache_control: { type: 'ephemeral' as const } } : {};
-  const request = { type: 'text' as const, text: 'Extraé los datos de este documento.' };
+  const request = { type: 'text' as const, text: requestText };
   switch (input.kind) {
     case 'pdf':
       return [
@@ -117,7 +123,7 @@ async function askClaude<T extends z.ZodType>(
         },
       },
       system: args.instructions,
-      messages: [{ role: 'user', content: userContent(args.input, args.cacheDocument) }],
+      messages: [{ role: 'user', content: userContent(args.input, args.cacheDocument, args.requestText) }],
     },
     { signal }
   );
@@ -135,7 +141,7 @@ async function askMiniMax<T extends z.ZodType>(
       max_tokens: args.maxTokens,
       // Solo acepta tool_choice 'auto': la herramienta se pide en las instrucciones.
       system: `${args.instructions}\n\nEntregá el resultado llamando una sola vez a la herramienta ${TOOL_NAME}, sin responder con texto.`,
-      messages: [{ role: 'user', content: userContent(args.input) }],
+      messages: [{ role: 'user', content: userContent(args.input, false, args.requestText) }],
       tools: [
         {
           name: TOOL_NAME,

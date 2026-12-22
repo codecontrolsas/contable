@@ -36,14 +36,22 @@ const raw: RawStatementPage = {
 afterEach(() => extract.mockReset());
 
 describe('readStatementPage', () => {
-  it('pide la hoja 2 de 4 en las instrucciones', async () => {
+  it('pide la hoja 2 de 4 después del documento', async () => {
     extract.mockResolvedValue(raw);
     const result = await readStatementPage(twoPages, { index: 1, total: 4 }, config);
     const args = extract.mock.calls[0][0];
-    expect(args.instructions).toContain('hoja 2 de 4');
+    expect(args.requestText).toContain('hoja 2 de 4');
     expect(args.maxTokens).toBe(32_000);
     expect(result).toMatchObject({ page: 2, header: { bankName: 'Banco X' } });
     expect(result.rows[0]).toMatchObject({ page: 2, line: 0, amount: -250, kind: 'FEE' });
+  });
+
+  it('las instrucciones de sistema son iguales en todas las hojas', async () => {
+    extract.mockResolvedValue(raw);
+    await readStatementPage(twoPages, { index: 0, total: 3 }, config);
+    await readStatementPage(twoPages, { index: 2, total: 3 }, config);
+    expect(extract.mock.calls[0][0].instructions).toBe(extract.mock.calls[1][0].instructions);
+    expect(extract.mock.calls[0][0].requestText).not.toBe(extract.mock.calls[1][0].requestText);
   });
 
   it('activa la caché del documento', async () => {

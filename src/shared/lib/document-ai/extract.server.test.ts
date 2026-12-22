@@ -131,6 +131,26 @@ describe('extractStructured con Claude', () => {
     expect(JSON.stringify(firstRequest().body)).not.toContain('cache_control');
   });
 
+  it('el pedido de la hoja va después del documento', async () => {
+    reply(claudeReply(JSON.stringify(validRaw)));
+    await extractStructured({ ...claudeArgs, cacheDocument: true, requestText: 'Hoja 2 de 4' });
+    expect(firstRequest().body.messages[0].content).toEqual([
+      {
+        type: 'document',
+        source: { type: 'base64', media_type: 'application/pdf', data: 'JVBERi0=' },
+        cache_control: { type: 'ephemeral' },
+      },
+      { type: 'text', text: 'Hoja 2 de 4' },
+    ]);
+  });
+
+  it('MiniMax usa el mismo pedido', async () => {
+    reply(toolReply(validRaw));
+    await extractStructured({ ...minimaxArgs, requestText: 'Hoja 2 de 4' });
+    const content = firstRequest().body.messages[0].content;
+    expect(content[content.length - 1]).toEqual({ type: 'text', text: 'Hoja 2 de 4' });
+  });
+
   it('MiniMax ignora cacheDocument', async () => {
     reply(toolReply(validRaw));
     await extractStructured({ ...minimaxArgs, cacheDocument: true });

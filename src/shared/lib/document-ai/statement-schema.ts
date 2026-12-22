@@ -93,20 +93,20 @@ const OPTIONAL_ROW_KEYS = ['reference', 'balance', 'counterpartyTaxId', 'checkNu
 
 /**
  * Antes de validar la salida de MiniMax (que no garantiza el esquema): lo que falte y admite null
- * va en null, un tipo ausente es OTHER y sin renglones queda la lista vacía.
+ * va en null. Sin `rows` o sin `kind` no se inventa nada: la validación falla, porque una respuesta
+ * cortada no es una hoja sin movimientos (esa devuelve `rows: []`).
  */
 export function fillMissingRawStatementFields(output: unknown): unknown {
   if (!isObject(output)) return output;
   const filled: Record<string, unknown> = { ...output };
   for (const key of HEADER_KEYS) filled[key] ??= null;
-  filled.rows = Array.isArray(output.rows)
-    ? output.rows.map((row: unknown) => {
-        if (!isObject(row)) return row;
-        const fixed: Record<string, unknown> = { ...row };
-        for (const key of OPTIONAL_ROW_KEYS) fixed[key] ??= null;
-        fixed.kind ??= 'OTHER';
-        return fixed;
-      })
-    : [];
+  if (Array.isArray(output.rows)) {
+    filled.rows = output.rows.map((row: unknown) => {
+      if (!isObject(row)) return row;
+      const fixed: Record<string, unknown> = { ...row };
+      for (const key of OPTIONAL_ROW_KEYS) fixed[key] ??= null;
+      return fixed;
+    });
+  }
   return filled;
 }

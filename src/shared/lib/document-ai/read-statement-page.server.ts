@@ -3,7 +3,7 @@ import 'server-only';
 import { extractStructured } from './extract.server';
 import { normalizeStatementPage } from './normalize-statement';
 import { prepareStatementPage } from './prepare-statement-page.server';
-import { buildStatementInstructions } from './statement-prompt';
+import { buildStatementInstructions, buildStatementPageRequest } from './statement-prompt';
 import {
   fillMissingRawStatementFields,
   rawStatementPageSchema,
@@ -27,7 +27,8 @@ export async function readStatementPage(
     config,
     input: await prepareStatementPage(file, config.provider, page.index),
     schema: rawStatementPageSchema,
-    instructions: buildStatementInstructions(page.index + 1, page.total),
+    instructions: buildStatementInstructions(),
+    requestText: buildStatementPageRequest(page.index + 1, page.total),
     maxTokens: MAX_TOKENS,
     fillMissing: fillMissingRawStatementFields,
     // Las hojas del mismo archivo se leen una tras otra: el documento se reutiliza de la caché.
