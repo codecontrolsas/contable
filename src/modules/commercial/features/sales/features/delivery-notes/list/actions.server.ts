@@ -16,6 +16,7 @@ import {
 import { checkPermission } from '@/shared/lib/permissions';
 import type { DeliveryNoteFormInput } from '../shared/validators';
 import moment from 'moment';
+import { resolveDraftNumbering } from '../../invoices/shared/draft-numbering';
 
 const BASE_PATH = '/dashboard/commercial/delivery-notes';
 
@@ -664,7 +665,7 @@ export async function invoiceDeliveryNotes(deliveryNoteIds: string[]) {
     // Obtener punto de venta por defecto
     const pointOfSale = await prisma.salesPointOfSale.findFirst({
       where: { companyId, isActive: true },
-      select: { id: true, number: true },
+      select: { id: true, number: true, afipEnabled: true },
       orderBy: { number: 'asc' },
     });
 
@@ -688,11 +689,15 @@ export async function invoiceDeliveryNotes(deliveryNoteIds: string[]) {
       // Obtener siguiente número de factura
       const lastInvoice = await tx.salesInvoice.findFirst({
         where: { companyId, pointOfSaleId: pointOfSale.id, voucherType },
-        orderBy: { number: 'desc' },
+        orderBy: { number: { sort: 'desc', nulls: 'last' } },
         select: { number: true },
       });
 
-      const nextNumber = (lastInvoice?.number ?? 0) + 1;
+      // En puntos de venta electrónicos el número lo asigna ARCA al confirmar
+      const { number: draftNumber, fullNumber } = resolveDraftNumbering(
+        pointOfSale,
+        lastInvoice?.number ?? null
+      );
 
       // Construir líneas de factura desde líneas de remitos
       const invoiceLines = notes.flatMap((note) =>
@@ -733,8 +738,8 @@ export async function invoiceDeliveryNotes(deliveryNoteIds: string[]) {
           customerId,
           pointOfSaleId: pointOfSale.id,
           voucherType,
-          number: nextNumber,
-          fullNumber: `${pointOfSale.number.toString().padStart(4, '0')}-${nextNumber.toString().padStart(8, '0')}`,
+          number: draftNumber,
+          fullNumber,
           issueDate: new Date(),
           subtotal: new Prisma.Decimal(totals.subtotal),
           netTaxed: new Prisma.Decimal(totals.subtotal),

@@ -16,6 +16,7 @@ import {
 } from '@/shared/components/ui/form';
 import { Input } from '@/shared/components/ui/input';
 import { Switch } from '@/shared/components/ui/switch';
+import Link from 'next/link';
 import { createPointOfSale, updatePointOfSale } from '../../list/actions.server';
 import { pointOfSaleFormSchema } from '../../shared/validators';
 import { z } from 'zod';
@@ -30,9 +31,11 @@ interface PointOfSaleFormProps {
     isActive: boolean;
     afipEnabled: boolean;
   };
+  /** La empresa tiene una credencial de ARCA activa con certificado (viene del servidor) */
+  hasArcaCredential: boolean;
 }
 
-export function PointOfSaleForm({ pointOfSale }: PointOfSaleFormProps) {
+export function PointOfSaleForm({ pointOfSale, hasArcaCredential }: PointOfSaleFormProps) {
   const router = useRouter();
   const isEditing = Boolean(pointOfSale);
 
@@ -137,9 +140,24 @@ export function PointOfSaleForm({ pointOfSale }: PointOfSaleFormProps) {
                   <FormDescription>
                     Indica si el punto de venta está habilitado para facturación electrónica AFIP
                   </FormDescription>
+                  {!hasArcaCredential && (
+                    <p className="text-sm text-muted-foreground" data-cy="afip-no-credential">
+                      Para habilitarlo necesitás una credencial de ARCA activa.{' '}
+                      <Link
+                        href="/dashboard/commercial/arca"
+                        className="font-medium underline underline-offset-4"
+                      >
+                        Configurá ARCA
+                      </Link>
+                    </p>
+                  )}
                 </div>
                 <FormControl>
-                  <Switch checked={field.value} onCheckedChange={field.onChange} />
+                  <Switch
+                    checked={field.value}
+                    onCheckedChange={field.onChange}
+                    disabled={!hasArcaCredential && !field.value}
+                  />
                 </FormControl>
               </FormItem>
             )}

@@ -8,6 +8,23 @@ import { checkPermission } from '@/shared/lib/permissions';
 import { createPointOfSaleSchema } from '../shared/validators';
 import { revalidatePath } from 'next/cache';
 
+const NO_CREDENTIAL_ERROR =
+  'Configurá una credencial de ARCA activa antes de habilitar la facturación electrónica';
+
+async function countActiveArcaCredentials(companyId: string) {
+  return prisma.arcaCredential.count({
+    where: { companyId, isActive: true, certificate: { not: null } },
+  });
+}
+
+// ¿La empresa tiene una credencial de ARCA activa y con certificado? (habilita el switch del formulario)
+export async function hasActiveArcaCredential(): Promise<boolean> {
+  await checkPermission('commercial.points-of-sale', 'view', { redirect: true });
+  const companyId = await getActiveCompanyId();
+  if (!companyId) throw new Error('No hay empresa activa');
+  return (await countActiveArcaCredentials(companyId)) > 0;
+}
+
 // Obtener todos los puntos de venta de la empresa
 export async function getPointsOfSale() {
   await checkPermission('commercial.points-of-sale', 'view', { redirect: true });
@@ -123,6 +140,10 @@ export async function createPointOfSale(data: unknown) {
       throw new Error('Ya existe un punto de venta con ese número');
     }
 
+    if (validatedData.afipEnabled && (await countActiveArcaCredentials(companyId)) === 0) {
+      throw new Error(NO_CREDENTIAL_ERROR);
+    }
+
     // Crear punto de venta
     const pointOfSale = await prisma.salesPointOfSale.create({
       data: {
@@ -196,6 +217,26 @@ export async function updatePointOfSale(id: string, data: unknown) {
 
     if (duplicate) {
       throw new Error('Ya existe otro punto de venta con ese número');
+    }
+
+    if (validatedData.afipEnabled !== existing.afipEnabled) {
+      // Cambiar el modo cambia la numeración: los borradores sin CAE quedarían inconsistentes
+      const drafts = await prisma.salesInvoice.count({
+        where: { pointOfSaleId: id, status: 'DRAFT', cae: null },
+      });
+      if (drafts > 0) {
+        throw new Error(
+          'Confirmá o eliminá los borradores de este punto de venta antes de cambiar la facturación electrónica'
+        );
+      }
+    }
+
+    if (
+      validatedData.afipEnabled &&
+      !existing.afipEnabled &&
+      (await countActiveArcaCredentials(companyId)) === 0
+    ) {
+      throw new Error(NO_CREDENTIAL_ERROR);
     }
 
     // Actualizar punto de venta

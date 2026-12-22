@@ -8,6 +8,7 @@ import { checkPermission } from '@/shared/lib/permissions';
 import { createInvoiceSchema } from '../shared/validators';
 import { computeInvoiceAmounts } from '../shared/invoice-calculations';
 import { invoiceAmountsRecord } from '../shared/invoice-record';
+import { resolveDraftNumbering } from '../shared/draft-numbering';
 import { generatedDocumentCancelBlocker } from '@/modules/commercial/shared/exchange-difference';
 import { revalidatePath } from 'next/cache';
 import { Prisma } from '@/generated/prisma/client';
@@ -554,14 +555,22 @@ export async function createInvoice(data: unknown) {
       throw new Error(afipValidation.error);
     }
 
-    // Obtener próximo número
-    const nextNumber = await getNextInvoiceNumber(
-      validatedData.pointOfSaleId,
-      validatedData.voucherType
+    // Numeración: en puntos de venta electrónicos el número lo asigna ARCA al confirmar
+    const lastInvoice = pointOfSale.afipEnabled
+      ? null
+      : await prisma.salesInvoice.findFirst({
+          where: {
+            companyId,
+            pointOfSaleId: validatedData.pointOfSaleId,
+            voucherType: validatedData.voucherType as Prisma.SalesInvoiceWhereInput['voucherType'],
+          },
+          orderBy: { number: { sort: 'desc', nulls: 'last' } },
+          select: { number: true },
+        });
+    const { number: draftNumber, fullNumber } = resolveDraftNumbering(
+      pointOfSale,
+      lastInvoice?.number ?? null
     );
-
-    // Generar número completo (formato: 0001-00000001)
-    const fullNumber = `${pointOfSale.number.toString().padStart(4, '0')}-${nextNumber.toString().padStart(8, '0')}`;
 
     // Calcular totales (Factura B: precios con IVA incluido; USD: se convierten a pesos al TC de emisión)
     const amounts = computeInvoiceAmounts({
@@ -584,8 +593,8 @@ export async function createInvoice(data: unknown) {
           customerId: validatedData.customerId,
           pointOfSaleId: validatedData.pointOfSaleId,
           voucherType: validatedData.voucherType as any,
-          number: nextNumber,
-          fullNumber: fullNumber,
+          number: draftNumber,
+          fullNumber,
           issueDate: validatedData.issueDate,
           dueDate: validatedData.dueDate,
           ...header,
