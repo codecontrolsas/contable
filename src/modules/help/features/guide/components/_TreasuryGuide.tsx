@@ -30,6 +30,8 @@ import {
 } from '@/shared/components/ui/card';
 import { Separator } from '@/shared/components/ui/separator';
 
+import { _TreasuryStatementGuide } from './_TreasuryStatementGuide';
+
 export function _TreasuryGuide() {
   return (
     <div className="space-y-6">
@@ -135,6 +137,9 @@ export function _TreasuryGuide() {
           </ul>
         </CardContent>
       </Card>
+
+      {/* Resumen bancario, pagos/cobros desde movimientos, asignar cuenta */}
+      <_TreasuryStatementGuide />
 
       {/* Exportar Movimientos a Excel */}
       <Card>

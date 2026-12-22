@@ -36,6 +36,11 @@ Lugares: **facturas de venta, facturas de compra y cuentas bancarias**.
 - Deshacer un resumen aplicado con un botón. Se corrige movimiento por movimiento, como hoy.
 - Agregar percepciones, no gravado o exento al formulario de **venta** (ver sección 4).
 
+> **Nota (2026-12-22):** la sección 5 (Resumen bancario) se extiende en
+> [2026-12-22-resumen-bancario-y-pagos-desde-movimientos-design.md](2026-12-22-resumen-bancario-y-pagos-desde-movimientos-design.md),
+> y el no-objetivo "Crear recibos u órdenes de pago a partir de renglones del banco" se revirtió: ahora se
+> generan desde los movimientos de la cuenta. Ante diferencias, rige el spec nuevo.
+
 ## Anti-objetivos (sería un fracaso aunque funcione)
 
 - Que algo se confirme o mueva un saldo sin que una persona lo apruebe.

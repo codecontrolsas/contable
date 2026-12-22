@@ -285,14 +285,15 @@ Resolucion: Owner/Developer → acceso total. Otros → rol base + overrides ind
 | Modelo | Descripcion |
 |--------|-------------|
 | `BankAccount` | Cuenta bancaria (type, status, balance) |
-| `BankMovement` | Movimiento bancario (type: DEBIT/CREDIT, amount) |
+| `BankMovement` | Movimiento bancario (type: DEBIT/CREDIT, amount). Suma `statementId` (resumen de origen), `journalEntryId` (asiento propio, único), `pendingDocument` (`PAYMENT_ORDER`/`RECEIPT`: documento que falta) y `counterpartyTaxId` |
+| `BankStatement` | Resumen bancario cargado: empresa, cuenta, período, saldos inicial/final, `balanceConfirmed`, archivo (`fileKey`, `fileName`), usuario y fecha. 1←N `BankMovement` |
 | `Receipt` | Recibo de cobro (clientId, status, total) |
 | `ReceiptItem` | Facturas aplicadas al recibo; en facturas USD guarda exchangeRate (TC de cobro), foreignAmount y exchangeDifference |
-| `ReceiptPayment` | Medios de pago del recibo |
+| `ReceiptPayment` | Medios de pago del recibo; `bankMovementId` (único) cuando el cobro toma un movimiento bancario existente |
 | `ReceiptWithholding` | Retenciones del recibo |
 | `PaymentOrder` | Orden de pago (supplierId, status, total) |
 | `PaymentOrderItem` | Facturas aplicadas a la OP |
-| `PaymentOrderPayment` | Medios de pago de la OP |
+| `PaymentOrderPayment` | Medios de pago de la OP; `bankMovementId` (único) cuando el pago toma un movimiento bancario existente |
 | `PaymentOrderWithholding` | Retenciones de la OP |
 | `CashRegister` | Caja registradora |
 | `CashRegisterSession` | Sesion de caja (apertura/cierre) |
@@ -301,6 +302,9 @@ Resolucion: Owner/Developer → acceso total. Otros → rol base + overrides ind
 **Enums:**
 - `BankAccountType`: CHECKING, SAVINGS
 - `BankMovementType`: DEBIT, CREDIT
+- `BankMovementPendingDocument`: PAYMENT_ORDER, RECEIPT
+
+La migración `20261222180000_bank_statements_and_movement_usage` vincula los movimientos viejos con sus asientos cuando hay un único candidato.
 - `PaymentMethod`: CASH, TRANSFER, CHECK, CREDIT_CARD, DEBIT_CARD, ECHEQ, OTHER
 - `ReceiptStatus` / `PaymentOrderStatus`: DRAFT, CONFIRMED, CANCELLED
 - `WithholdingTaxType`: IVA, GANANCIAS, IIBB, SUSS
