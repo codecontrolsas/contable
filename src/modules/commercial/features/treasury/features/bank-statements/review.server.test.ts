@@ -7,7 +7,7 @@ vi.mock('@/shared/lib/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), 
 
 const db = vi.hoisted(() => ({
   bankAccount: { findFirst: vi.fn() },
-  bankMovement: { findMany: vi.fn() },
+  bankMovement: { findMany: vi.fn(), findFirst: vi.fn() },
   check: { findMany: vi.fn() },
   supplier: { findMany: vi.fn() },
   contractor: { findMany: vi.fn() },
@@ -48,12 +48,12 @@ const pages = (rows: Row[], headerOverrides: Partial<ReadStatementPage['header']
 ];
 
 let movements: Record<string, unknown>[] = [];
-let lastUsed: Record<string, unknown>[] = [];
+let lastUsed: Record<string, unknown> = {};
 
 beforeEach(() => {
   vi.clearAllMocks();
   movements = [];
-  lastUsed = [];
+  lastUsed = {};
   db.bankAccount.findFirst.mockResolvedValue({
     id: 'b1',
     accountNumber: '4012-345678/9',
@@ -61,8 +61,9 @@ beforeEach(() => {
     currency: 'ARS',
     accountId: 'bank-acc',
   });
-  db.bankMovement.findMany.mockImplementation(async (args: { distinct?: unknown }) =>
-    args.distinct ? lastUsed : movements
+  db.bankMovement.findMany.mockImplementation(async () => movements);
+  db.bankMovement.findFirst.mockImplementation(
+    async ({ where }: { where: { type: string } }) => lastUsed[where.type] ?? null
   );
   db.check.findMany.mockResolvedValue([]);
   db.supplier.findMany.mockResolvedValue([]);
@@ -133,6 +134,8 @@ describe('buildStatementReview', () => {
       pages: pages([row({ dateText: '03/11/2026', amount: 285862.5, kind: 'TRANSFER_IN' })]),
     });
     expect(review.rows[0].match).toEqual({ kind: 'ALREADY_RECORDED', movementId: 'm1', label: 'REC 0001-00000012' });
+    // Lo ya registrado no se crea: no busca cuenta contable sugerida.
+    expect(db.bankMovement.findFirst).not.toHaveBeenCalled();
     const where = db.bankMovement.findMany.mock.calls[0][0].where;
     expect(where).toMatchObject({ companyId: 'c1', bankAccountId: 'b1' });
     expect(db.check.findMany).toHaveBeenCalledWith(
@@ -141,9 +144,8 @@ describe('buildStatementReview', () => {
   });
 
   it('sugiere la última cuenta contable usada para ese tipo', async () => {
-    lastUsed = [
-      {
-        type: 'FEE',
+    lastUsed = {
+      FEE: {
         journalEntry: {
           lines: [
             { accountId: 'bank-acc', account: { isActive: true } },
@@ -151,7 +153,7 @@ describe('buildStatementReview', () => {
           ],
         },
       },
-    ];
+    };
     const review = await buildStatementReview('c1', {
       bankAccountId: 'b1',
       pages: pages([
@@ -161,13 +163,13 @@ describe('buildStatementReview', () => {
     });
     expect(review.rows[0]).toMatchObject({ movementType: 'FEE', destination: 'ACCOUNT', suggestedAccountId: 'gastos-bancarios' });
     expect(review.rows[1]).toMatchObject({ movementType: 'TRANSFER_OUT', suggestedAccountId: null });
-    const lastUsedQuery = db.bankMovement.findMany.mock.calls.find(([args]) => args.distinct)?.[0];
-    expect(lastUsedQuery.where).toMatchObject({
-      companyId: 'c1',
-      bankAccountId: 'b1',
-      journalEntryId: { not: null },
-    });
-    expect(lastUsedQuery.distinct).toEqual(['type']);
+    expect(db.bankMovement.findFirst).toHaveBeenCalledTimes(2);
+    expect(db.bankMovement.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { companyId: 'c1', bankAccountId: 'b1', type: 'FEE', journalEntryId: { not: null } },
+        orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+      })
+    );
   });
 
   it('propone proveedor por CUIT en un egreso', async () => {

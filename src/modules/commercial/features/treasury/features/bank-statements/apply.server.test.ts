@@ -374,7 +374,7 @@ describe('applyStatementForCompany', () => {
           (state.checks = [{ id: 'ch2', type: 'OWN', status: 'CASHED', checkNumber: '1', amount: new Prisma.Decimal(800) }]),
         rows: [row({ amount: -800, action: { kind: 'OWN_CHECK', checkId: 'ch2' } })],
       },
-      // Después de subir el resumen se registró un movimiento que coincide con un renglón nuevo.
+      // Mientras se revisaba se registró un movimiento que coincide con un renglón nuevo.
       {
         setup: () =>
           (state.movements = [movement({ id: 'm9', type: 'FEE', amount: new Prisma.Decimal(100), createdAt: new Date() })]),
@@ -391,14 +391,58 @@ describe('applyStatementForCompany', () => {
     expect(writes()).toBe(0);
   });
 
-  it('un movimiento que ya estaba al revisar no frena un renglón nuevo', async () => {
-    // Dos comisiones iguales: una ya cargada en un resumen anterior (se omite) y la otra nueva.
+  it('dos comisiones iguales, una ya cargada en otro resumen: aplica la otra', async () => {
     state.movements = [movement({ id: 'm1', type: 'FEE', amount: new Prisma.Decimal(100), statementId: 'anterior' })];
-    const result = await applyStatementForCompany(
-      ctx,
-      input([row({ amount: -100, action: { kind: 'NEW', type: 'FEE', destination: 'NONE', accountId: null } })])
+    const rows = [
+      // Llegan desordenadas: el cruce usa la posición del renglón en el resumen.
+      row({ key: 'p1-l1', amount: -100, action: { kind: 'NEW', type: 'FEE', destination: 'NONE', accountId: null } }),
+      row({ key: 'p1-l0', amount: -100, action: { kind: 'SKIP' } }),
+    ];
+    const result = await applyStatementForCompany(ctx, input(rows));
+    expect(result).toMatchObject({ created: 1, reconciled: 0 });
+  });
+
+  it('nuevo que ahora coincide con un movimiento cargado antes de subir: rechaza', async () => {
+    state.movements = [movement({ id: 'm1', type: 'FEE', amount: new Prisma.Decimal(100), createdAt: BEFORE_UPLOAD })];
+    await expect(
+      applyStatementForCompany(
+        ctx,
+        input([row({ amount: -100, action: { kind: 'NEW', type: 'FEE', destination: 'NONE', accountId: null } })])
+      )
+    ).rejects.toThrow(CHANGED);
+    expect(writes()).toBe(0);
+  });
+
+  it('aplicación parcial con saldo que cierra no pide confirmación', async () => {
+    const header = { periodFrom: '2026-11-01', periodTo: '2026-11-30', openingBalance: 1000, closingBalance: 850 };
+    const rows = [
+      row({ key: 'p1-l0', amount: -100, action: { kind: 'SKIP' } }),
+      row({ key: 'p1-l1', amount: -50, action: { kind: 'NEW', type: 'FEE', destination: 'NONE', accountId: null } }),
+    ];
+    const result = await applyStatementForCompany(ctx, input(rows, { header }));
+    expect(result).toMatchObject({ created: 1, systemBalance: 950, statementBalance: 850 });
+    expect(db.bankStatement.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ balanceConfirmed: false }) })
     );
-    expect(result.created).toBe(1);
+  });
+
+  it('renglones omitidos no se escriben', async () => {
+    state.movements = [movement({ id: 'm1' })];
+    const rows = [
+      row({ key: 'p1-l0', date: null, amount: null, description: '', action: { kind: 'SKIP' } }),
+      row({ key: 'p1-l1', amount: 2000, action: { kind: 'SKIP' } }),
+      row({ key: 'p1-l2', date: '2026-11-20', amount: -30, action: { kind: 'NEW', type: 'FEE', destination: 'NONE', accountId: null } }),
+    ];
+    const result = await applyStatementForCompany(ctx, input(rows));
+    expect(db.bankMovement.create).toHaveBeenCalledTimes(1);
+    expect(db.bankMovement.updateMany).not.toHaveBeenCalled();
+    expect(db.check.updateMany).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ reconciled: 0, created: 1, withoutEntry: 1, systemBalance: 970 });
+    expect(state.movements.find((m) => m.id === 'm1')?.statementId).toBeNull();
+
+    await expect(applyStatementForCompany(ctx, input([row({ action: { kind: 'SKIP' } })]))).rejects.toThrow(
+      'No hay renglones para aplicar'
+    );
   });
 
   it('saldo que no cierra sin confirmar: rechaza', async () => {

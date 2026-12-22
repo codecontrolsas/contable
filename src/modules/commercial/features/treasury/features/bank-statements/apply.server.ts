@@ -28,7 +28,7 @@ import { allowedDestinations, allowedMovementTypes } from './lib/destination';
 import { matchStatementRows } from './lib/match';
 import type { MergedStatementRow } from './lib/types';
 import { loadStatementCandidates, type StatementCandidate, type StatementCandidates } from './review.server';
-import { parseStatementKey, statementFolder } from './statement-file.server';
+import { isStatementKey, statementFolder } from './statement-file.server';
 import { applyStatementInputSchema, firstIssueMessage, type ApplyRow, type ApplyStatementInput } from './validators';
 
 export const STATEMENT_CHANGED_MESSAGE =
@@ -62,12 +62,19 @@ interface ApplyContext {
   userId: string;
 }
 
+type AppliedAction = Exclude<ApplyRow['action'], { kind: 'SKIP' }>;
+/** Renglón que se aplica: con fecha e importe (el esquema lo exige para todo lo que no es SKIP). */
+type AppliedRow = Omit<ApplyRow, 'date' | 'amount' | 'action'> & { date: string; amount: number; action: AppliedAction };
+
+const isApplied = (row: ApplyRow): row is AppliedRow =>
+  row.action.kind !== 'SKIP' && row.date !== null && row.amount !== null;
+
 const cents = (value: number) => Math.round(value * 100);
 const changed = () => new UserFacingError(STATEMENT_CHANGED_MESSAGE);
-const rowLabel = (row: ApplyRow) => `${moment(row.date, 'YYYY-MM-DD').format('DD/MM/YYYY')} ${row.description}`;
+const rowLabel = (row: AppliedRow) => `${moment(row.date, 'YYYY-MM-DD').format('DD/MM/YYYY')} ${row.description}`;
 
 /** Tipo y destino de un renglón nuevo, contra el sentido del importe (la pantalla no es la garantía). */
-function checkNewRow(row: ApplyRow): void {
+function checkNewRow(row: AppliedRow): void {
   if (row.action.kind !== 'NEW') return;
   const { type, destination } = row.action;
   const sense = row.amount > 0 ? 'ingreso' : 'egreso';
@@ -87,22 +94,29 @@ function checkNewRow(row: ApplyRow): void {
   }
 }
 
-/** Con los dos saldos leídos, lo que se aplica tiene que cerrar o venir confirmado. */
+/**
+ * Saldo inicial + todos los renglones (también los omitidos) contra el final. Si no cierra, hay que
+ * confirmarlo. Sin alguno de los saldos o con un importe sin leer no hay cómo controlarlo.
+ */
 function checkBalance(input: ApplyStatementInput): void {
-  const { openingBalance, closingBalance } = input.header;
-  if (input.balanceConfirmed || openingBalance === null || closingBalance === null) return;
+  if (input.balanceConfirmed) return;
   const balance = checkStatementBalance({
-    openingBalance,
-    closingBalance,
+    openingBalance: input.header.openingBalance,
+    closingBalance: input.header.closingBalance,
     rows: input.rows.map((row) => ({ amount: row.amount, balance: null })),
   });
-  if (balance.status !== 'OK') throw new UserFacingError(BALANCE_MISMATCH_MESSAGE);
+  if (balance.status === 'MISMATCH') throw new UserFacingError(BALANCE_MISMATCH_MESSAGE);
 }
 
-const asMergedRow = (row: ApplyRow, line: number): MergedStatementRow => ({
+/** Posición del renglón en el resumen, de su clave "p{hoja}-l{línea}": el cruce la usa para el orden. */
+function positionOf(key: string, index: number): { page: number; line: number } {
+  const match = /^p(\d+)-l(\d+)$/.exec(key);
+  return match ? { page: Number(match[1]), line: Number(match[2]) } : { page: 0, line: index };
+}
+
+const asMergedRow = (row: ApplyRow, index: number): MergedStatementRow => ({
   key: row.key,
-  page: 1,
-  line,
+  ...positionOf(row.key, index),
   date: row.date,
   description: row.description,
   reference: row.reference,
@@ -115,23 +129,22 @@ const asMergedRow = (row: ApplyRow, line: number): MergedStatementRow => ({
 });
 
 /**
- * Vuelve a cruzar lo que se va a aplicar contra la base. Cada conciliación tiene que seguir libre, con
- * el mismo importe y dentro de la ventana; cada cheque propio, entregado y del mismo importe. Un
- * renglón nuevo no puede coincidir con un movimiento registrado después de subir el resumen (la
- * revisión no lo vio). Los que ya estaban los vio la revisión: si igual lo dejó como nuevo (p. ej.
- * dos comisiones iguales, una ya cargada en otro resumen), se respeta. Cualquier diferencia: nada.
+ * Vuelve a cruzar el resumen completo contra la base. Cada conciliación tiene que seguir libre, con el
+ * mismo importe y sentido y dentro de la ventana; cada cheque propio, entregado y del mismo importe.
+ * El cruce de todos los renglones (también los omitidos, que se quedan con lo que ya estaba cargado:
+ * dos comisiones iguales, una en un resumen anterior) se repite y ningún renglón nuevo puede cruzar
+ * ahora con un movimiento. Cualquier diferencia: no se aplica nada.
  */
 function verifyDecisions(
   rows: ApplyRow[],
-  { candidates, ownChecks }: StatementCandidates,
-  uploadedAt: Date
+  { candidates, ownChecks }: StatementCandidates
 ): Map<string, StatementCandidate> {
   const byId = new Map(candidates.map((c) => [c.id, c]));
   const checksById = new Map(ownChecks.map((c) => [c.id, c]));
   const linked = new Set<string>();
   const usedChecks = new Set<string>();
 
-  for (const row of rows) {
+  for (const row of rows.filter(isApplied)) {
     const { action } = row;
     if (action.kind === 'LINK') {
       const candidate = byId.get(action.movementId);
@@ -157,10 +170,13 @@ function verifyDecisions(
     }
   }
 
-  const newRows = rows.filter((row) => row.action.kind === 'NEW').map(asMergedRow);
-  const unseen = candidates.filter((c) => !linked.has(c.id) && c.createdAt.getTime() >= uploadedAt.getTime());
-  const rematch = matchStatementRows(newRows, unseen, []);
-  if (newRows.some((row) => rematch[row.key]?.kind !== 'NEW')) throw changed();
+  // Sin cheques propios: lo que no cruza con un movimiento queda NEW, que es lo que se espera de un
+  // renglón nuevo o de un débito de cheque propio.
+  const rematch = matchStatementRows(rows.map(asMergedRow), candidates, []);
+  const stillNew = (key: string) => ['NEW', 'OWN_CHECK_NOT_FOUND'].includes(rematch[key]?.kind ?? '');
+  if (rows.some((row) => (row.action.kind === 'NEW' || row.action.kind === 'OWN_CHECK') && !stillNew(row.key))) {
+    throw changed();
+  }
 
   return byId;
 }
@@ -188,7 +204,7 @@ async function checkEntryAccounts(
   tx: PrismaTransactionClient,
   companyId: string,
   bankLedgerAccountId: string | null,
-  rows: ApplyRow[]
+  rows: AppliedRow[]
 ): Promise<string | null> {
   const counterparts = new Set<string>();
   for (const row of rows) {
@@ -231,22 +247,25 @@ export async function applyStatementForCompany(
   const parsed = applyStatementInputSchema.safeParse(rawInput);
   if (!parsed.success) throw new UserFacingError(firstIssueMessage(parsed.error));
   const input = parsed.data;
-  input.rows.forEach(checkNewRow);
+  const applied = input.rows.filter(isApplied);
+  if (applied.length === 0) throw new UserFacingError('No hay renglones para aplicar');
+  applied.forEach(checkNewRow);
   checkBalance(input);
 
   const { companyId, userId } = ctx;
   const outcome = await prisma.$transaction(async (tx) => {
     const account = await lockAccount(tx, companyId, input.bankAccountId);
-    const file = parseStatementKey(input.uploadKey, statementFolder(account.company.name, account.accountNumber));
-    if (!file) throw new UserFacingError('El archivo del resumen no es de esta cuenta. Volvé a subirlo.');
+    if (!isStatementKey(input.uploadKey, statementFolder(account.company.name, account.accountNumber))) {
+      throw new UserFacingError('El archivo del resumen no es de esta cuenta. Volvé a subirlo.');
+    }
 
-    const documentRow = input.rows.find(
+    const documentRow = applied.find(
       (row) => row.action.kind === 'NEW' && (row.action.destination === 'PAYMENT_ORDER' || row.action.destination === 'RECEIPT')
     );
     if (documentRow && account.currency !== 'ARS') {
       throw new UserFacingError('Solo se pueden usar movimientos de cuentas en pesos');
     }
-    const bankLedgerAccountId = await checkEntryAccounts(tx, companyId, account.accountId, input.rows);
+    const bankLedgerAccountId = await checkEntryAccounts(tx, companyId, account.accountId, applied);
 
     const alreadyApplied = await tx.bankStatement.findFirst({
       where: { companyId, fileKey: input.uploadKey },
@@ -259,7 +278,7 @@ export async function applyStatementForCompany(
       bankAccountId: account.id,
       dates: [input.header.periodFrom, input.header.periodTo, ...input.rows.map((row) => row.date)],
     });
-    const candidates = verifyDecisions(input.rows, loaded, file.uploadedAt);
+    const candidates = verifyDecisions(input.rows, loaded);
 
     const statement = await tx.bankStatement.create({
       data: {
@@ -285,7 +304,7 @@ export async function applyStatementForCompany(
     let withoutEntry = 0;
     const pending: PendingDraft[] = [];
 
-    for (const row of input.rows) {
+    for (const row of applied) {
       const { action } = row;
       const date = parseImportedDate(row.date) as Date; // validada por el esquema
       const amount = new Prisma.Decimal(Math.abs(row.amount).toFixed(2));

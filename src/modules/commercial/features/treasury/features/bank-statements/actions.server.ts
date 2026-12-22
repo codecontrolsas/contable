@@ -29,7 +29,7 @@ import { describeError } from '@/shared/utils/describe-error';
 
 import { applyStatementForCompany, type AppliedStatement } from './apply.server';
 import { buildStatementReview, type StatementReview } from './review.server';
-import { parseStatementKey, statementFolder } from './statement-file.server';
+import { isStatementKey, statementFolder } from './statement-file.server';
 import {
   firstIssueMessage,
   readStatementPageInputSchema,
@@ -139,7 +139,7 @@ export async function readStatementPageAction(
 
     const account = await findStatementAccount(companyId, bankAccountId);
     if (!account) return fail('Cuenta bancaria no encontrada o inactiva');
-    if (!parseStatementKey(uploadKey, statementFolder(account.company.name, account.accountNumber))) {
+    if (!isStatementKey(uploadKey, statementFolder(account.company.name, account.accountNumber))) {
       logger.warn('Pedido de lectura con un archivo ajeno a la cuenta', { data: { userId, companyId, bankAccountId } });
       return fail('El archivo del resumen no es de esta cuenta. Volvé a subirlo.');
     }

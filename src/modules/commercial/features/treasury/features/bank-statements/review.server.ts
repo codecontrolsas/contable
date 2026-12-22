@@ -39,7 +39,6 @@ export interface StatementReview {
 
 /** Movimiento de la cuenta contra el que puede cruzar un renglón. */
 export interface StatementCandidate extends MatchCandidate {
-  createdAt: Date;
   /** Cheque de terceros depositado de este movimiento: se acredita al conciliarlo. */
   thirdPartyCheckId: string | null;
 }
@@ -92,7 +91,6 @@ export async function loadStatementCandidates(
       description: true,
       reference: true,
       statementId: true,
-      createdAt: true,
       receipt: { select: { fullNumber: true } },
       paymentOrder: { select: { fullNumber: true } },
       check: { select: { id: true, type: true, status: true } },
@@ -110,7 +108,6 @@ export async function loadStatementCandidates(
       statementId: m.statementId,
       label:
         m.receipt?.fullNumber ?? m.paymentOrder?.fullNumber ?? `${moment(date, ISO).format('DD/MM/YYYY')} ${m.description}`,
-      createdAt: m.createdAt,
       thirdPartyCheckId: m.check?.type === 'THIRD_PARTY' && m.check.status === 'DEPOSITED' ? m.check.id : null,
     };
   });
@@ -142,23 +139,25 @@ async function lastUsedAccounts(
   account: { id: string; accountId: string | null },
   types: BankMovementType[]
 ): Promise<Map<BankMovementType, string>> {
+  // Un findFirst por tipo: sin nativeDistinct, `distinct` traería todos los movimientos con asiento.
+  const latest = await Promise.all(
+    types.map((type) =>
+      prisma.bankMovement.findFirst({
+        where: { companyId, bankAccountId: account.id, type, journalEntryId: { not: null } },
+        orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+        select: {
+          journalEntry: { select: { lines: { select: { accountId: true, account: { select: { isActive: true } } } } } },
+        },
+      })
+    )
+  );
   const result = new Map<BankMovementType, string>();
-  if (types.length === 0) return result;
-  const used = await prisma.bankMovement.findMany({
-    where: { companyId, bankAccountId: account.id, type: { in: types }, journalEntryId: { not: null } },
-    orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
-    distinct: ['type'],
-    select: {
-      type: true,
-      journalEntry: { select: { lines: { select: { accountId: true, account: { select: { isActive: true } } } } } },
-    },
-  });
-  for (const movement of used) {
-    const counterpart = movement.journalEntry?.lines.find(
+  types.forEach((type, index) => {
+    const counterpart = latest[index]?.journalEntry?.lines.find(
       (line) => line.accountId !== account.accountId && line.account.isActive
     );
-    if (counterpart) result.set(movement.type, counterpart.accountId);
-  }
+    if (counterpart) result.set(type, counterpart.accountId);
+  });
   return result;
 }
 
@@ -199,8 +198,12 @@ export async function buildStatementReview(companyId: string, input: StatementRe
     return { row, destination: documentInOtherCurrency ? 'NONE' : destination, movementType: suggestMovementType(row) };
   });
 
+  // Solo hace falta para lo que se va a crear: renglones nuevos o débitos de cheque no encontrados.
+  const newTypes = proposals
+    .filter(({ row }) => ['NEW', 'OWN_CHECK_NOT_FOUND'].includes(matches[row.key].kind))
+    .map((p) => p.movementType);
   const [accounts, parties] = await Promise.all([
-    lastUsedAccounts(companyId, account, [...new Set(proposals.map((p) => p.movementType))]),
+    lastUsedAccounts(companyId, account, [...new Set(newTypes)]),
     suggestPartiesByTaxId(
       companyId,
       rows.map((row) => ({

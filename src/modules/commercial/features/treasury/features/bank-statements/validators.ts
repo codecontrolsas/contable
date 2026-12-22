@@ -66,15 +66,20 @@ export const readStatementPageInputSchema = z
 
 export type ReadStatementPageInput = z.infer<typeof readStatementPageInputSchema>;
 
+const DATE_MESSAGE = 'Hay un renglón sin fecha válida: corregila antes de aplicar';
+const AMOUNT_MESSAGE = 'Hay un renglón sin importe: corregilo antes de aplicar';
+
 const isoDate = z
   .string()
   .refine((value) => /^\d{4}-\d{2}-\d{2}$/.test(value) && moment(value, 'YYYY-MM-DD', true).isValid(), {
-    message: 'Hay un renglón sin fecha válida: corregila antes de aplicar',
+    message: DATE_MESSAGE,
   });
 
 const rowDestinationSchema = z.enum(['ACCOUNT', 'PAYMENT_ORDER', 'RECEIPT', 'NONE']);
 
 const applyRowActionSchema = z.discriminatedUnion('kind', [
+  /** Renglón que no se aplica (sin tildar o ya cargado en otro resumen): solo cuenta para el saldo y el cruce. */
+  z.object({ kind: z.literal('SKIP') }),
   z.object({ kind: z.literal('LINK'), movementId: z.string().min(1) }),
   z.object({ kind: z.literal('OWN_CHECK'), checkId: z.string().min(1) }),
   z.object({
@@ -85,19 +90,33 @@ const applyRowActionSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 
-const applyRowSchema = z.object({
-  key: z.string().min(1).max(50),
-  date: isoDate,
-  description: z.string().trim().min(1, 'Hay un renglón sin descripción').max(500),
-  reference: z.string().max(100).nullable(),
-  amount: amountSchema.refine((value) => Math.round(value * 100) !== 0, {
-    message: 'Hay un renglón sin importe: corregilo antes de aplicar',
-  }),
-  counterpartyTaxId: z.string().max(50).nullable(),
-  action: applyRowActionSchema,
-});
+/**
+ * Un renglón del resumen. Los omitidos (SKIP) pueden venir sin fecha o importe leídos; los que se
+ * aplican, no: hay que corregirlos antes.
+ */
+const applyRowSchema = z
+  .object({
+    key: z.string().min(1).max(50),
+    date: isoDate.nullable(),
+    description: z.string().trim().max(1000),
+    reference: z.string().max(500).nullable(),
+    amount: amountSchema.nullable(),
+    counterpartyTaxId: z.string().max(50).nullable(),
+    action: applyRowActionSchema,
+  })
+  .superRefine((row, ctx) => {
+    if (row.action.kind === 'SKIP') return;
+    if (row.date === null) ctx.addIssue({ code: 'custom', path: ['date'], message: DATE_MESSAGE });
+    if (row.amount === null || Math.round(row.amount * 100) === 0) {
+      ctx.addIssue({ code: 'custom', path: ['amount'], message: AMOUNT_MESSAGE });
+    }
+    if (!row.description) ctx.addIssue({ code: 'custom', path: ['description'], message: 'Hay un renglón sin descripción' });
+  });
 
-/** Lo que se aplica del resumen revisado. Los renglones "ya cargado en otro resumen" no se mandan. */
+/**
+ * El resumen revisado: van TODOS los renglones unidos, los que no se aplican como SKIP (sin tildar o
+ * ya cargados en otro resumen), así el servidor controla el saldo y repite el cruce completos.
+ */
 export const applyStatementInputSchema = z.object({
   bankAccountId: z.string().min(1, 'Falta la cuenta bancaria'),
   uploadKey: z.string().min(1).max(500),
