@@ -30,6 +30,9 @@ import moment from 'moment';
 import { formatCurrency, formatDate } from '@/shared/utils/formatters';
 import { _DocumentSearchSelect } from './_DocumentSearchSelect';
 import { DateInput } from '@/shared/components/common/_DateInput';
+import { _MovementPaymentBanner } from '../../../../shared/components/_MovementPaymentBanner';
+import { movementFormDefaults, isMovementPayment } from '../../../../shared/hooks/useMovementPrefill';
+import type { MovementPrefill } from '../../../../shared/bank-movement-usage/types';
 
 type ActiveCard = Awaited<ReturnType<typeof getActiveCardsForPayment>>[number];
 
@@ -75,6 +78,8 @@ interface CreatePaymentOrderModalProps {
   initialPayments?: CreatePaymentOrderFormData['payments'];
   /** Retenciones iniciales (modo edición) */
   initialWithholdings?: CreatePaymentOrderFormData['withholdings'];
+  /** Movimiento bancario que toma la OP: arranca con su pago de transferencia bloqueado */
+  fromMovement?: MovementPrefill;
 }
 
 export function CreatePaymentOrderModal({
@@ -89,7 +94,9 @@ export function CreatePaymentOrderModal({
   initialNotes,
   initialPayments,
   initialWithholdings,
+  fromMovement,
 }: CreatePaymentOrderModalProps) {
+  const mv = movementFormDefaults(fromMovement);
   const [internalOpen, setInternalOpen] = useState(false);
   const isControlled = controlledOpen !== undefined;
   const open = isControlled ? controlledOpen : internalOpen;
@@ -101,7 +108,7 @@ export function CreatePaymentOrderModal({
     }
   };
   const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(
-    prefilledSupplierId ?? null
+    prefilledSupplierId ?? mv.partyId ?? null
   );
   const queryClient = useQueryClient();
   const isPrefilled = Boolean(
@@ -113,8 +120,8 @@ export function CreatePaymentOrderModal({
   const form = useForm<CreatePaymentOrderFormData>({
     resolver: zodResolver(createPaymentOrderSchema),
     defaultValues: {
-      supplierId: prefilledSupplierId ?? null,
-      date: initialDate ?? new Date(),
+      supplierId: prefilledSupplierId ?? mv.partyId ?? null,
+      date: initialDate ?? mv.date ?? new Date(),
       notes: initialNotes ?? null,
       items: [
         ...(prefilledInvoices?.map((inv) => ({
@@ -128,7 +135,7 @@ export function CreatePaymentOrderModal({
           amount: exp.amount.toFixed(2),
         })) ?? []),
       ],
-      payments: initialPayments ?? [],
+      payments: initialPayments ?? mv.payments ?? [],
       withholdings: initialWithholdings ?? [],
     },
   });
@@ -200,8 +207,8 @@ export function CreatePaymentOrderModal({
   useEffect(() => {
     if (open && !wasOpen.current) {
       form.reset({
-        supplierId: prefilledSupplierId ?? null,
-        date: initialDate ?? new Date(),
+        supplierId: prefilledSupplierId ?? mv.partyId ?? null,
+        date: initialDate ?? mv.date ?? new Date(),
         notes: initialNotes ?? null,
         items: [
           ...(prefilledInvoices?.map((inv) => ({
@@ -215,10 +222,11 @@ export function CreatePaymentOrderModal({
             amount: exp.amount.toFixed(2),
           })) ?? []),
         ],
-        payments: initialPayments ?? [],
+        payments: initialPayments ?? mv.payments ?? [],
         withholdings: initialWithholdings ?? [],
       });
-      if (prefilledSupplierId) setSelectedSupplierId(prefilledSupplierId);
+      const supplierId = prefilledSupplierId ?? mv.partyId;
+      if (supplierId) setSelectedSupplierId(supplierId);
     }
     wasOpen.current = open;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -318,8 +326,8 @@ export function CreatePaymentOrderModal({
       await queryClient.invalidateQueries({ queryKey: ['pendingExpenses'] });
       setOpen(false);
       form.reset({
-        supplierId: prefilledSupplierId ?? null,
-        date: initialDate ?? new Date(),
+        supplierId: prefilledSupplierId ?? mv.partyId ?? null,
+        date: initialDate ?? mv.date ?? new Date(),
         notes: initialNotes ?? null,
         items: [
           ...(prefilledInvoices?.map((inv) => ({
@@ -333,7 +341,7 @@ export function CreatePaymentOrderModal({
             amount: exp.amount.toFixed(2),
           })) ?? []),
         ],
-        payments: initialPayments ?? [],
+        payments: initialPayments ?? mv.payments ?? [],
         withholdings: initialWithholdings ?? [],
       });
       if (!isPrefilled) setSelectedSupplierId(null);
@@ -609,6 +617,10 @@ export function CreatePaymentOrderModal({
                 const isCheckMethod = paymentMethod === 'CHECK' || paymentMethod === 'ECHEQ';
                 const isEcheq = paymentMethod === 'ECHEQ';
                 const carteraChecks = portfolioChecks.filter((c) => c.isElectronic === isEcheq);
+
+                if (fromMovement && isMovementPayment(fromMovement, field)) {
+                  return <_MovementPaymentBanner key={field.id} movement={fromMovement} paymentNumber={index + 1} />;
+                }
 
                 return (
                   <div key={field.id} className="rounded-md border p-3 space-y-3">

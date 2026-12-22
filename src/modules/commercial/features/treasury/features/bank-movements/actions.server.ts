@@ -18,6 +18,9 @@ import { bankMovementSchema, bankTransferSchema, type BankMovementFormData, type
 import { checkPermission } from '@/shared/lib/permissions';
 import moment from 'moment';
 import { createJournalEntryForBankMovement } from './lib/journal-entry.server';
+import { buildMovementRowUsage } from '../../shared/bank-movement-usage/row-usage';
+import { INCOMING_DOCUMENT_TYPES } from '../../shared/bank-movement-usage/rules';
+import { suggestPartiesByTaxId } from './lib/suggest-party.server';
 
 /**
  * Crea un nuevo movimiento bancario y genera asiento contable
@@ -259,6 +262,20 @@ export async function getBankMovementsPaginated(
           reconciledAt: true,
           createdBy: true,
           createdAt: true,
+          bankAccountId: true,
+          paymentOrderId: true,
+          receiptId: true,
+          pendingDocument: true,
+          counterpartyTaxId: true,
+          bankAccount: { select: { currency: true } },
+          check: { select: { id: true } },
+          journalEntry: { select: { number: true } },
+          paymentOrderPayment: {
+            select: { id: true, paymentOrder: { select: { status: true, fullNumber: true } } },
+          },
+          receiptPayment: {
+            select: { id: true, receipt: { select: { status: true, fullNumber: true } } },
+          },
           receipt: {
             select: {
               id: true,
@@ -294,10 +311,40 @@ export async function getBankMovementsPaginated(
       prisma.bankMovement.count({ where }),
     ]);
 
+    const parties = await suggestPartiesByTaxId(
+      companyId,
+      data.map((m) => ({
+        id: m.id,
+        taxId: m.counterpartyTaxId,
+        kind: (INCOMING_DOCUMENT_TYPES as readonly string[]).includes(m.type) ? 'CUSTOMER' : 'SUPPLIER',
+      }))
+    );
+
     return {
-      data: data.map((m) => ({
+      data: data.map(({ paymentOrderPayment, receiptPayment, bankAccount, check, journalEntry, ...m }) => ({
         ...m,
         amount: Number(m.amount),
+        usage: buildMovementRowUsage({
+          id: m.id,
+          bankAccountId: m.bankAccountId,
+          amount: Number(m.amount),
+          date: m.date,
+          description: m.description,
+          type: m.type,
+          currency: bankAccount.currency,
+          paymentOrderId: m.paymentOrderId,
+          receiptId: m.receiptId,
+          hasCheck: check !== null,
+          reservedBy:
+            paymentOrderPayment?.paymentOrder.status === 'DRAFT'
+              ? { paymentId: paymentOrderPayment.id, fullNumber: paymentOrderPayment.paymentOrder.fullNumber }
+              : receiptPayment?.receipt.status === 'DRAFT'
+                ? { paymentId: receiptPayment.id, fullNumber: receiptPayment.receipt.fullNumber }
+                : null,
+          ownEntryNumber: journalEntry?.number ?? null,
+          pendingDocument: m.pendingDocument,
+          suggestedPartyId: parties.get(m.id) ?? null,
+        }),
         receipt: m.receipt
           ? {
               id: m.receipt.id,
