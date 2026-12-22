@@ -30,7 +30,7 @@ export async function EditInvoice({ id }: EditInvoiceProps) {
   const rate = invoice.currency !== 'ARS' && invoice.exchangeRate ? invoice.exchangeRate : null;
   const toFormAmount = (value: number) => (rate ? roundMoney(value / rate) : value).toString();
 
-  // Factura ya emitida (con CAE): número, CAE y tipo quedan fijos
+  // Factura ya emitida (con CAE): mientras sea borrador se corrigen número, punto de venta, tipo y CAE
   const issued = invoice.cae
     ? {
         values: {
@@ -38,7 +38,6 @@ export async function EditInvoice({ id }: EditInvoiceProps) {
           cae: invoice.cae,
           caeExpiryDate: invoice.caeExpiryDate ?? undefined,
         },
-        readOnly: true,
       }
     : undefined;
 

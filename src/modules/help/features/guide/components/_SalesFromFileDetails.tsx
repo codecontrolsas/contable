@@ -94,8 +94,9 @@ export function _SalesFromFileDetails() {
 
       <p>
         <strong>Editar el borrador:</strong> mientras la factura está en borrador la podés editar. Si
-        tiene CAE, el <strong>número, el punto de venta y el CAE quedan fijos</strong> y no se puede
-        cambiar el tipo de comprobante; el resto (líneas, fechas, notas) sí se puede corregir.
+        tiene CAE, también podés corregir el <strong>número, el punto de venta, el tipo de comprobante,
+        el CAE y su vencimiento</strong> (por ejemplo, si se leyó mal un dígito). Se aplican los mismos
+        controles que al cargarla. <strong>Al confirmarla quedan fijos</strong>.
       </p>
 
       <p>

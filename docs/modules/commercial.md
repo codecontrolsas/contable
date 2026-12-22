@@ -588,6 +588,7 @@ Archivo → readSalesInvoiceFile(formData)       [sales/invoices/create/reading-
    → saleFormFromReading() [sales/invoices/shared/sale-from-reading.ts]  valores del formulario + bloqueos + avisos + marcas
    → _InvoiceForm en modo "ya emitida" (archivo a la vista, _SalesReadingNotices, "Revisá este dato")
    → createIssuedInvoice (DRAFT con número y CAE del archivo) [create/issued-actions.server.ts]
+      (en borrador se corrige con updateIssuedInvoice)
    → attachSalesInvoiceFile (adjunta el original, carpeta facturas-venta)
 ```
 
@@ -597,17 +598,18 @@ Archivo → readSalesInvoiceFile(formData)       [sales/invoices/create/reading-
 |--------|---------|---------|
 | `readSalesInvoiceFile` (leer) | `create/reading-actions.server.ts` | `commercial.invoices` `create` |
 | `createIssuedInvoice` (guardar borrador emitido) | `create/issued-actions.server.ts` | `commercial.invoices` `create` |
+| `updateIssuedInvoice` (corregir borrador emitido) | `create/issued-actions.server.ts` | `commercial.invoices` `update` |
 | `attachSalesInvoiceFile` (adjuntar) | `create/reading-actions.server.ts` | `commercial.invoices` `create` |
 | `createCustomerFromReading` (crear cliente) | `create/customer-actions.server.ts` | `commercial.clients` `create` |
 
 Las acciones devuelven `ActionResult` con `UserFacingError` para los mensajes al usuario; la empresa sale de `getActiveCompanyId()`. El punto de venta no se crea desde la carga: el aviso enlaza a `/dashboard/commercial/points-of-sale`.
 
 **Decisiones:**
-1. **Ya emitida = tiene número del archivo.** Número, punto de venta, tipo y CAE se cargan del archivo y se pueden corregir antes de guardar. Una vez guardada, al editar el borrador con CAE quedan fijos (solo lectura) y el tipo de comprobante no se puede cambiar.
+1. **Ya emitida = tiene número del archivo.** Número, punto de venta, tipo y CAE se cargan del archivo y se pueden corregir antes de guardar. Mientras siga en borrador, al editarla se pueden corregir número, punto de venta, tipo, CAE y vencimiento (`updateIssuedInvoice`, que repite los controles de la carga; el duplicado excluye a la propia factura y un P2002 da el mismo aviso). Al confirmarla quedan fijos. `updateInvoice` rechaza las facturas con CAE. (cambiada el 2026-12-22 a pedido del usuario)
 2. **La letra no se valida contra la condición fiscal actual del cliente** al guardar una emitida (AFIP ya la aceptó). En la carga manual se sigue validando.
 3. **Punto de venta con `afipEnabled`:** CAE y vencimiento obligatorios. Sin AFIP son opcionales; si hay CAE debe tener 14 dígitos y va con su vencimiento.
 4. **Total impreso** (`issued-invoice.ts`): en pesos, una diferencia de hasta $1 se absorbe en el neto de la línea de mayor importe para guardar el total impreso; más de $1 exige confirmar (como compras). En dólares no se ajusta, solo se compara.
-5. **Editar un borrador emitido** recalcula con la misma regla, usando el total guardado como impreso.
+5. **Editar un borrador emitido** recalcula con la misma regla, usando el total guardado como impreso (`printedTotal: Number(invoice.total)`; ARS ≤ $1 se absorbe). (cambiada el 2026-12-22 a pedido del usuario)
 6. **Factura B:** el precio impreso ya incluye IVA; la alícuota sale del producto elegido o, si no hay, 21, y la línea queda marcada.
 7. **Bloquean el guardado desde archivo** (con el motivo a la vista): percepciones, importes no gravados o exentos, recibos, letras M y E (`ReadInvoice.letter`; no tienen `VoucherType`) y monedas que no sean ARS/USD. El aviso ofrece "Cargar a mano con el archivo" (por si el bloqueo salió de un dato mal leído): misma carga a mano que tras un error, con el archivo adjunto y sin marcas ni avisos de la lectura.
 8. **Cliente:** se busca por CUIT comparando solo dígitos; si no existe, "Crear cliente" (nombre, CUIT y condición fiscal editables; si ya existe devuelve el existente). Consumidor final sin CUIT: se elige o crea uno a mano, no se inventa un cliente genérico.

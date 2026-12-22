@@ -28,11 +28,11 @@
 
 ## Decisiones (tomadas al planificar)
 
-1. **Factura ya emitida = tiene número del archivo.** Número, punto de venta, tipo y CAE se cargan del archivo y se pueden corregir antes de guardar. Después de guardada, en la edición quedan fijos (solo lectura).
+1. **Factura ya emitida = tiene número del archivo.** Número, punto de venta, tipo y CAE se cargan del archivo y se pueden corregir antes de guardar. Mientras la factura emitida siga en borrador, al editarla también se pueden corregir número, punto de venta, tipo, CAE y vencimiento (`updateIssuedInvoice`, con los mismos controles que al crear; el duplicado excluye a la propia factura). Al confirmarla quedan fijos. (cambiada el 2026-12-22 a pedido del usuario)
 2. **La letra no se valida contra la condición fiscal actual del cliente** al guardar una factura emitida: AFIP ya la aceptó al emitirla. En la carga manual se sigue validando.
 3. **Si el punto de venta tiene `afipEnabled`, CAE y vencimiento del CAE son obligatorios.** Sin AFIP, son opcionales; si hay CAE, debe tener 14 dígitos y va con su vencimiento.
 4. **Total impreso:** en pesos, una diferencia de hasta $1 se absorbe en el neto de la línea de mayor importe para guardar el total impreso. Más de $1 exige confirmar (como compras). En dólares no se ajusta: solo se compara.
-5. **Editar un borrador emitido** recalcula con la misma regla, usando como "impreso" el total guardado. No se puede cambiar el tipo de comprobante.
+5. **Editar un borrador emitido** recalcula con la misma regla, usando como "impreso" el total guardado (`printedTotal: Number(invoice.total)`; ARS ≤ $1 se absorbe). El tipo de comprobante ahora se puede corregir en borrador. (cambiada el 2026-12-22 a pedido del usuario)
 6. **Factura B:** el precio impreso ya incluye IVA, como el formulario. La alícuota sale del producto elegido o, si no hay, 21, y la línea queda marcada.
 7. **Percepciones, importes no gravados o exentos, recibos y monedas que no sean ARS o USD** bloquean el guardado desde archivo, con el motivo a la vista (spec 4).
 8. **Cliente:** se busca por CUIT comparando solo dígitos. Si no existe, "Crear cliente" con nombre, CUIT y condición fiscal leídos y editables. Consumidor final sin CUIT: se elige o se crea un cliente a mano; no se inventa un cliente genérico.

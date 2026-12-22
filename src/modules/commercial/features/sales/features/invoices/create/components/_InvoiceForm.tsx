@@ -51,6 +51,7 @@ import type { IssuedFields, SaleReadingResult } from '../../shared/sale-from-rea
 import { lineKey } from '../../shared/sale-reading-review';
 import { useSalesReadingReview } from '../hooks/useSalesReadingReview';
 import { useSaveIssuedInvoice } from '../hooks/useSaveIssuedInvoice';
+import { useUpdateIssuedInvoice } from '../hooks/useUpdateIssuedInvoice';
 import { _ApplyProductToLines } from './_ApplyProductToLines';
 import { _IssuedVoucherFields } from './_IssuedVoucherFields';
 import { _SalesPrintedTotal } from './_SalesPrintedTotal';
@@ -483,8 +484,8 @@ interface InvoiceFormProps {
   invoiceId?: string;
   initialData?: FormInput;
   fromQuoteId?: string;
-  /** Factura ya emitida: número, CAE y vencimiento cargados (fijos al editarla) */
-  issued?: { values: IssuedFields; readOnly: boolean };
+  /** Factura ya emitida: número, CAE y vencimiento cargados (se corrigen mientras sea borrador) */
+  issued?: { values: IssuedFields };
   /** Carga desde archivo: lo leído y el original, que se adjunta al guardar */
   reading?: {
     result: SaleReadingResult;
@@ -502,8 +503,10 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
   const queryClient = useQueryClient();
   const isEdit = mode === 'edit';
   const isIssuedCreate = !!issued && !isEdit;
+  const isIssuedEdit = !!issued && isEdit;
   const isBlocked = (reading?.result.blockers.length ?? 0) > 0;
   const issuedSave = useSaveIssuedInvoice({ file: reading?.file ?? file });
+  const issuedUpdate = useUpdateIssuedInvoice(invoiceId ?? '');
   const [totals, setTotals] = useState({
     subtotalBeforeDiscount: 0,
     lineDiscounts: 0,
@@ -537,7 +540,7 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
   };
   const form = useForm<FormInput>({
     resolver: zodResolver(invoiceFormSchema),
-    defaultValues: isIssuedCreate
+    defaultValues: issued
       ? issuedFormValues(manualDefaultValues, issued.values, reading?.result)
       : manualDefaultValues,
   });
@@ -885,7 +888,9 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
         />
       )}
       <form
-        onSubmit={form.handleSubmit(isIssuedCreate ? issuedSave.submit : onSubmit)}
+        onSubmit={form.handleSubmit(
+          isIssuedCreate ? issuedSave.submit : isIssuedEdit ? issuedUpdate.save : onSubmit
+        )}
         onBlur={reading ? review.handleBlur : undefined}
         className="space-y-6"
       >
@@ -924,7 +929,6 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
               <_IssuedVoucherFields
                 form={form}
                 pointsOfSale={pointsOfSale}
-                issued={issued}
                 isMarked={review.isMarked}
               />
             ) : (
@@ -963,7 +967,7 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
                   <Select
                     onValueChange={field.onChange}
                     value={field.value}
-                    disabled={issued ? issued.readOnly : loadingVoucherTypes || !form.watch('customerId')}
+                    disabled={!issued && (loadingVoucherTypes || !form.watch('customerId'))}
                   >
                     <FormControl>
                       <SelectTrigger>
@@ -1390,8 +1394,8 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
               {form.formState.isSubmitting || issuedSave.isSaving ? 'Guardando...' : 'Guardar Factura'}
             </Button>
           ) : (
-            <Button type="submit" disabled={form.formState.isSubmitting}>
-              {form.formState.isSubmitting
+            <Button type="submit" disabled={form.formState.isSubmitting || issuedUpdate.isSaving}>
+              {form.formState.isSubmitting || issuedUpdate.isSaving
                 ? (isEdit ? 'Guardando...' : 'Creando...')
                 : (isEdit ? 'Guardar Cambios' : 'Crear Factura')}
             </Button>

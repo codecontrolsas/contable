@@ -1,6 +1,5 @@
 'use client';
 
-import moment from 'moment';
 import type { UseFormReturn } from 'react-hook-form';
 import { DateInput } from '@/shared/components/common/_DateInput';
 import {
@@ -19,7 +18,6 @@ import {
   SelectValue,
 } from '@/shared/components/ui/select';
 import { _ReviewHint } from '@/modules/commercial/shared/components/document-reading/_ReviewHint';
-import type { IssuedFields } from '../../shared/sale-from-reading';
 import type { SaleReviewKey } from '../../shared/sale-reading-review';
 import type { InvoiceFormInput } from '../../shared/validators';
 
@@ -32,39 +30,13 @@ interface PointOfSaleOption {
 interface IssuedVoucherFieldsProps {
   form: UseFormReturn<InvoiceFormInput>;
   pointsOfSale: PointOfSaleOption[];
-  issued: { values: IssuedFields; readOnly: boolean };
   isMarked: (key: SaleReviewKey) => boolean;
 }
 
 const posLabel = (pos: PointOfSaleOption) => `${pos.number.toString().padStart(4, '0')} - ${pos.name}`;
 
-function ReadOnlyValue({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="space-y-2">
-      <p className="text-sm font-medium">{label}</p>
-      <p className="font-mono text-sm text-muted-foreground">{value || '—'}</p>
-    </div>
-  );
-}
-
-/** Punto de venta, número, CAE y vencimiento de una factura ya emitida (fijos una vez guardada). */
-export function _IssuedVoucherFields({ form, pointsOfSale, issued, isMarked }: IssuedVoucherFieldsProps) {
-  if (issued.readOnly) {
-    const pos = pointsOfSale.find((item) => item.id === form.getValues('pointOfSaleId'));
-    const { number, cae, caeExpiryDate } = issued.values;
-    return (
-      <>
-        <ReadOnlyValue label="Punto de Venta" value={pos ? posLabel(pos) : ''} />
-        <ReadOnlyValue label="Número" value={number ? number.padStart(8, '0') : ''} />
-        <ReadOnlyValue label="CAE" value={cae} />
-        <ReadOnlyValue
-          label="Vencimiento del CAE"
-          value={caeExpiryDate ? moment(caeExpiryDate).format('DD/MM/YYYY') : ''}
-        />
-      </>
-    );
-  }
-
+/** Punto de venta, número, CAE y vencimiento de una factura ya emitida. */
+export function _IssuedVoucherFields({ form, pointsOfSale, isMarked }: IssuedVoucherFieldsProps) {
   return (
     <>
       <FormField

@@ -52,7 +52,7 @@ export function _SalesInvoiceFromFile({
       renderForm={({ file, reading }, { loadManually }) => (
         <InvoiceForm
           {...formProps}
-          issued={{ values: reading?.result.issued ?? EMPTY_ISSUED, readOnly: false }}
+          issued={{ values: reading?.result.issued ?? EMPTY_ISSUED }}
           reading={reading ? { ...reading, loadManually } : undefined}
           file={file ?? undefined}
         />
