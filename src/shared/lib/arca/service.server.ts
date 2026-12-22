@@ -22,6 +22,26 @@ function extractMessages(container: unknown, key: 'Err' | 'Obs'): string[] {
   return items.map((i) => `[${i.Code ?? '?'}] ${i.Msg ?? ''}`.trim());
 }
 
+type ArcaErrorItem = { Code?: number; Msg?: string };
+
+/** Lista de errores de una respuesta WSFE (objeto `{ Err }` con uno o varios ítems). */
+function extractErrorItems(container: unknown): ArcaErrorItem[] {
+  if (!container || typeof container !== 'object') return [];
+  const raw = (container as { Err?: unknown }).Err;
+  return Array.isArray(raw) ? raw : raw ? [raw as ArcaErrorItem] : [];
+}
+
+/** Código 602 de WSFE: "Sin resultados" (el comprobante o los datos consultados no existen). */
+const ARCA_NO_RESULTS_CODE = 602;
+
+/** Tira si hay errores que no sean 602; devuelve true si el único resultado es "sin resultados". */
+function assertOnlyNoResults(container: unknown, context: string): boolean {
+  const items = extractErrorItems(container);
+  if (items.length === 0) return false;
+  if (items.every((i) => i.Code === ARCA_NO_RESULTS_CODE)) return true;
+  throw new Error(`ARCA devolvió un error en ${context}: ${extractMessages(container, 'Err').join('; ')}`);
+}
+
 /** Último número autorizado para un punto de venta y tipo de comprobante (FECompUltimoAutorizado). */
 export async function getLastAuthorized(
   afip: Afip,
@@ -79,7 +99,11 @@ export async function getVoucherInfo(
   cbteTipo: number,
 ): Promise<{ cae: string; caeExpiry: Date; impTotal: number; docNro: number } | null> {
   const result = await afip.electronicBillingService.getVoucherInfo(number, ptoVta, cbteTipo);
-  const data = result?.ResultGet;
+  // afip.ts solo mapea a null el 602 lanzado; un 600/601/... llega como Errors con ResultGet vacío
+  // y NO debe confundirse con "el comprobante no existe".
+  if (!result) return null;
+  if (assertOnlyNoResults(result.Errors, 'FECompConsultar')) return null;
+  const data = result.ResultGet;
   if (!data || !data.CodAutorizacion) return null;
   return {
     cae: String(data.CodAutorizacion),
@@ -116,6 +140,7 @@ export async function getArcaSalesPoints(
   const afip = await createArcaClient(companyId, 'wsfe');
   try {
     const result = await afip.electronicBillingService.getSalesPoints();
+    if (assertOnlyNoResults(result?.FEParamGetPtosVentaResult?.Errors, 'FEParamGetPtosVenta')) return [];
     const raw = result?.FEParamGetPtosVentaResult?.ResultGet?.PtoVenta ?? [];
     return raw.map((p) => {
       const blocked = String(p.Bloqueado).toUpperCase() === 'S';

@@ -9,6 +9,8 @@ WORKDIR /app
 
 COPY package.json package-lock.json ./
 COPY prisma ./prisma/
+# patches/ debe estar antes de npm ci: el postinstall corre patch-package (WSDL de afip.ts)
+COPY patches ./patches/
 RUN npm ci
 
 # --- Stage 2: Build ---

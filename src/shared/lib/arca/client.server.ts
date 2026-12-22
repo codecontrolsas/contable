@@ -118,50 +118,125 @@ async function requestTicket(config: ArcaConfig, service: ArcaServiceKind) {
   return svc.login();
 }
 
-// Evita que dos requests simultáneos pidan dos TA para el mismo servicio (WSAA rechaza
-// un login nuevo mientras hay uno vigente: "El CEE ya posee un TA válido").
-const inFlightWsfeLogins = new Map<string, Promise<AfipCredentials>>();
+type TicketKind = 'wsfe' | 'padron';
 
-async function getWsfeCredentials(config: ArcaConfig): Promise<AfipCredentials> {
-  const cached = await prisma.arcaCredential.findUnique({
-    where: { id: config.credentialId },
-    select: { token: true, sign: true, tokenExpiry: true },
+interface StoredTicket {
+  token: string | null;
+  sign: string | null;
+  expiry: Date | null;
+}
+
+/** Lee el TA guardado en la credencial (WSFE: token/sign/tokenExpiry; padrón: padron*). */
+async function readStoredTicket(credentialId: string, kind: TicketKind): Promise<StoredTicket> {
+  const row = await prisma.arcaCredential.findUnique({
+    where: { id: credentialId },
+    select: {
+      token: true,
+      sign: true,
+      tokenExpiry: true,
+      padronToken: true,
+      padronSign: true,
+      padronTokenExpiry: true,
+    },
   });
-  if (cached?.token && cached.sign && isTicketUsable(cached.tokenExpiry, new Date())) {
-    return buildCredentials(cached.token, cached.sign, cached.tokenExpiry as Date);
-  }
+  if (!row) return { token: null, sign: null, expiry: null };
+  return kind === 'wsfe'
+    ? { token: row.token, sign: row.sign, expiry: row.tokenExpiry }
+    : { token: row.padronToken, sign: row.padronSign, expiry: row.padronTokenExpiry };
+}
 
-  const pending = inFlightWsfeLogins.get(config.credentialId);
+async function storeTicket(
+  credentialId: string,
+  kind: TicketKind,
+  ticket: { token: string; sign: string; expiry: Date },
+): Promise<void> {
+  await prisma.arcaCredential.update({
+    where: { id: credentialId },
+    data:
+      kind === 'wsfe'
+        ? { token: ticket.token, sign: ticket.sign, tokenExpiry: ticket.expiry }
+        : { padronToken: ticket.token, padronSign: ticket.sign, padronTokenExpiry: ticket.expiry },
+  });
+}
+
+function toUsableCredentials(stored: StoredTicket): AfipCredentials | null {
+  if (stored.token && stored.sign && isTicketUsable(stored.expiry, new Date())) {
+    return buildCredentials(stored.token, stored.sign, stored.expiry as Date);
+  }
+  return null;
+}
+
+/** WSAA rechaza un login nuevo mientras exista un TA vigente para el mismo servicio. */
+function isAlreadyAuthenticated(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /ya posee un TA v[aá]lido|alreadyAuthenticated/i.test(message);
+}
+
+// Evita que dos requests simultáneos del mismo proceso pidan dos TA para el mismo servicio.
+const inFlightLogins = new Map<string, Promise<AfipCredentials>>();
+
+/**
+ * Devuelve el TA guardado si sigue vigente (margen 10 min); si no, pide uno nuevo a WSAA y
+ * lo persiste. Como WSAA no emite un segundo TA mientras hay uno vigente, el TA se guarda
+ * tanto para WSFE como para el padrón.
+ */
+async function getTicketCredentials(
+  config: ArcaConfig,
+  service: ArcaServiceKind,
+): Promise<AfipCredentials> {
+  const kind: TicketKind = service === 'wsfe' ? 'wsfe' : 'padron';
+
+  const cached = toUsableCredentials(await readStoredTicket(config.credentialId, kind));
+  if (cached) return cached;
+
+  const flightKey = `${config.credentialId}:${kind}`;
+  const pending = inFlightLogins.get(flightKey);
   if (pending) return pending;
 
   const login = (async () => {
-    const ticket = await requestTicket(config, 'wsfe');
-    const expiration = ticket.getExpiration();
-    await prisma.arcaCredential.update({
-      where: { id: config.credentialId },
-      data: { token: ticket.getToken(), sign: ticket.getSign(), tokenExpiry: expiration },
-    });
-    logger.info('TA de ARCA (WSFE) renovado', {
-      data: {
-        credentialId: config.credentialId,
-        expiresAt: expiration.toISOString(),
-        production: config.production,
-      },
-    });
-    return buildCredentials(ticket.getToken(), ticket.getSign(), expiration);
+    // Otro proceso pudo haber renovado el TA mientras esperábamos: se vuelve a leer antes de ir a WSAA.
+    const fresh = toUsableCredentials(await readStoredTicket(config.credentialId, kind));
+    if (fresh) return fresh;
+
+    try {
+      const ticket = await requestTicket(config, service);
+      const expiry = ticket.getExpiration();
+      await storeTicket(config.credentialId, kind, {
+        token: ticket.getToken(),
+        sign: ticket.getSign(),
+        expiry,
+      });
+      logger.info(`TA de ARCA (${service}) renovado`, {
+        data: {
+          credentialId: config.credentialId,
+          expiresAt: expiry.toISOString(),
+          production: config.production,
+        },
+      });
+      return buildCredentials(ticket.getToken(), ticket.getSign(), expiry);
+    } catch (error) {
+      if (isAlreadyAuthenticated(error)) {
+        const stored = toUsableCredentials(await readStoredTicket(config.credentialId, kind));
+        if (stored) return stored;
+        throw new Error(
+          'ARCA indica que ya existe un ticket de acceso vigente para este servicio, pero no está guardado en el sistema. Reintentá cuando venza (hasta 12 horas) o generá un certificado nuevo.',
+        );
+      }
+      throw error;
+    }
   })();
 
-  inFlightWsfeLogins.set(config.credentialId, login);
+  inFlightLogins.set(flightKey, login);
   try {
     return await login;
   } finally {
-    inFlightWsfeLogins.delete(config.credentialId);
+    inFlightLogins.delete(flightKey);
   }
 }
 
 /**
- * Crea un cliente `Afip` autenticado para la empresa. El TA de WSFE se reutiliza desde
- * la credencial activa (tokenExpiry con margen de 10 min); el del padrón se pide cada vez, sin caché.
+ * Crea un cliente `Afip` autenticado para la empresa. El TA (WSFE o padrón) se reutiliza desde
+ * la credencial activa mientras siga vigente (margen de 10 min).
  */
 export async function createArcaClient(
   companyId: string,
@@ -169,16 +244,7 @@ export async function createArcaClient(
 ): Promise<Afip> {
   const config = await getActiveArcaConfig(companyId);
 
-  let credentials: AfipCredentials;
-  if (service === 'ws_sr_constancia_inscripcion') {
-    const ticket = await requestTicket(config, service);
-    credentials = {
-      header: ticket.getHeaders(),
-      credentials: ticket.getCredentials(),
-    };
-  } else {
-    credentials = await getWsfeCredentials(config);
-  }
+  const credentials = await getTicketCredentials(config, service);
 
   return new Afip({
     cuit: config.cuit,

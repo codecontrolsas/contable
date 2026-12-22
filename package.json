@@ -28,7 +28,7 @@
     "db:seed": "prisma db seed",
     "db:seed:demo": "tsx prisma/seed-demo.ts",
     "setup:instance": "npx tsx scripts/setup-instance.ts",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate && patch-package"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",
@@ -118,6 +118,7 @@
     "dotenv": "^17.2.3",
     "eslint": "^9",
     "eslint-config-next": "16.1.3",
+    "patch-package": "^8.0.1",
     "playwright": "^1.58.1",
     "prettier": "^3.8.0",
     "prettier-plugin-organize-imports": "^4.3.0",

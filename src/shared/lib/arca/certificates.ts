@@ -1,6 +1,7 @@
 import { X509Certificate, createPrivateKey } from 'node:crypto';
 
 import forge from 'node-forge';
+import moment from 'moment';
 
 /**
  * Lee un certificado X.509 en PEM emitido por ARCA y extrae el CUIT (campo
@@ -21,7 +22,8 @@ export function parseCertificate(pem: string): { cuit: string; validTo: Date; su
 
   return {
     cuit: match[1],
-    validTo: new Date(cert.validTo),
+    // validTo viene en inglés y en GMT ("Jun 15 12:00:00 2030 GMT"): se parsea en UTC y con locale 'en'.
+    validTo: moment.utc(cert.validTo, 'MMM D HH:mm:ss YYYY', 'en').toDate(),
     subject: cert.subject.replace(/\n/g, ', '),
   };
 }

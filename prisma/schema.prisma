@@ -4391,6 +4391,11 @@ model ArcaCredential {
   sign        String?   @db.Text
   tokenExpiry DateTime? @map("token_expiry")
 
+  // TA del padrón (ws_sr_constancia_inscripcion): WSAA no permite pedir otro mientras hay uno vigente
+  padronToken       String?   @map("padron_token") @db.Text
+  padronSign        String?   @map("padron_sign") @db.Text
+  padronTokenExpiry DateTime? @map("padron_token_expiry")
+
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now()) @map("created_at")
