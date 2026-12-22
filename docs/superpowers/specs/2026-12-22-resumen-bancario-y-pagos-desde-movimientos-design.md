@@ -1,6 +1,6 @@
 # Resumen bancario con IA y órdenes de pago / recibos desde movimientos — diseño
 
-Fecha: 2026-12-22 · Estado: borrador para aprobar · Extiende la sección 5 de
+Fecha: 2026-12-22 · Estado: para aprobar · Extiende la sección 5 de
 `docs/superpowers/specs/2026-12-21-carga-de-comprobantes-con-ia-design.md` y revierte su no-objetivo
 "Crear recibos u órdenes de pago a partir de renglones del banco".
 
@@ -23,11 +23,15 @@ genera las OP y los recibos **sin que el saldo del banco cambie dos veces ni se 
   incluidos los importados por Excel.
 - **Al confirmar una OP o recibo de la forma habitual, ofrecer usar un movimiento existente** (B2).
 - Cobros incluidos, con las mismas reglas que los pagos.
+- **Movimiento con asiento propio:** al generar la OP/recibo se revierte el asiento del movimiento (1a).
+- **Anticipos fuera de alcance** (2a): una transferencia que no cierra con facturas o gastos se pasa a una
+  cuenta contable desde el movimiento.
 - Nunca se cambia de modelo o proveedor sin autorización en pantalla. La configuración de IA es la de la
   empresa (`getCompanyDocumentAiConfig`).
 
 ## No-objetivos
 
+- Anticipos y saldos a favor de proveedores o clientes (OP/recibo sin facturas, pago mayor a lo pendiente).
 - Que la IA elija qué facturas cancela cada movimiento (sugerir proveedor o cliente sí; elegir facturas no).
 - Una OP o recibo cubriendo varios movimientos desde el botón (sí puede pasar en B2 si la OP tiene varias
   formas de pago, cada una con su movimiento).
@@ -105,8 +109,9 @@ otro resumen", débito de cheque propio, transacción única que re-verifica, ap
 "Generar orden de pago" en egresos (`WITHDRAWAL`, `TRANSFER_OUT`, `DEBIT`); "Generar recibo" en ingresos
 (`DEPOSIT`, `TRANSFER_IN`).
 
-**Cuándo se puede:** el movimiento es de la empresa, no está vinculado a OP ni recibo, no es de un cheque, y
-no lo tomó otra OP/recibo en borrador. Movimientos con asiento propio: ver "Asiento propio" abajo.
+**Cuándo se puede ("movimiento libre"):** el movimiento es de la empresa, de una cuenta **en pesos**, no
+está vinculado a OP ni recibo, no es de un cheque, y no lo tomó otra OP/recibo en borrador. Si tiene asiento
+propio, se puede, con el aviso de la sección 5.
 
 **Qué abre:** el formulario de OP (o recibo) de siempre, con:
 - Fecha = fecha del movimiento.
@@ -125,7 +130,16 @@ de ese dinero). Si el movimiento cambió: no se confirma y se pide recargar.
 
 **Anular un recibo** que usó un movimiento existente: el movimiento **se libera** (vuelve a "falta recibo")
 en vez de crear un contramovimiento, porque el dinero sí entró al banco. El asiento se revierte como hoy.
+Lo mismo para depósitos vinculados a mano con "Vincular documento" (hoy se crea un contramovimiento: es un
+error que se corrige). Solo se crea contramovimiento por los depósitos que creó el propio recibo.
 (Las OP no tienen anulación hoy.)
+
+**Transferencias que no cierran con facturas** (anticipos, pagos de más): fuera de alcance. Para no dejarlas
+colgadas, un movimiento libre sin asiento propio tiene la acción **"Asignar cuenta contable"**: se elige la
+cuenta (p. ej. "Anticipos a proveedores") y se genera su asiento, como en el movimiento manual. Desde ese
+momento tiene asiento propio.
+
+**"Vincular documento"** (OP/recibo confirmado sin formas de pago + movimiento existente) queda como está.
 
 ### 4. Ofrecer un movimiento existente al confirmar (B2)
 
@@ -143,14 +157,25 @@ Ya hay un movimiento que coincide con la transferencia de $ 285.862,50:
 
 Sin coincidencias, se confirma como hoy, sin diálogo. La elección se re-verifica en el servidor.
 
-### 5. Asiento propio de un movimiento
+### 5. Asiento propio de un movimiento (decidido: se revierte)
 
 Hoy el movimiento manual con cuenta contable genera un asiento pero **no guarda la relación**. Se agrega
-`BankMovement.journalEntryId` y se completa desde ahora (manual y resumen). Al generar una OP/recibo desde
-un movimiento con asiento propio, el asiento del movimiento se **revierte** (asiento de reversión con los
-campos de reversión existentes) dentro de la misma transacción de confirmación, y la pantalla lo avisa
-antes: "Se va a revertir el asiento N° 123 del movimiento". *(Pendiente de confirmar con el usuario, ver
-Preguntas.)* Movimientos anteriores a este cambio: no se puede saber si tienen asiento.
+`BankMovement.journalEntryId` y se completa desde ahora (manual, resumen y "Asignar cuenta contable").
+
+- **Movimientos anteriores:** la migración enlaza cada movimiento con su asiento buscando el texto que arma
+  `createJournalEntryForBankMovement` (`Mov. bancario - {descripción} ({banco} - {número})`) más empresa,
+  fecha e importe. Solo se enlaza cuando hay **un único** asiento candidato sin usar; los ambiguos quedan sin
+  enlazar y se informan en el log de la migración. *(Mi decisión.)*
+- **Al confirmar** una OP/recibo que usa un movimiento con asiento propio, dentro de la misma transacción:
+  - asiento **contabilizado**: se crea el asiento de reversión **con la fecha del movimiento** (no la de
+    hoy), usando los campos de reversión existentes (`originalEntryId`, `reversalEntryId`, `reversedBy`,
+    `reversedAt`), y se quita el enlace del movimiento;
+  - asiento en **borrador**: se elimina, igual que hace hoy la reversión de documentos comerciales;
+  - si el período de esa fecha está **cerrado**, no se confirma: "El asiento N° 123 del movimiento es de un
+    período cerrado; no se puede revertir".
+- **Antes de confirmar** (al generar desde el movimiento y en el diálogo de B2), la pantalla avisa: "Se va a
+  revertir el asiento N° 123 del movimiento".
+- El asiento de la OP/recibo se genera como hoy; termina siendo el único asiento de ese dinero.
 
 ### 6. Modelo de datos
 
@@ -162,16 +187,24 @@ Preguntas.)* Movimientos anteriores a este cambio: no se puede saber si tienen a
 
 - Leer y aplicar resumen: `commercial.treasury.bank-accounts` `create` (y `update` para conciliar).
 - Generar OP: permiso de crear OP; generar recibo: permiso de crear recibo; confirmar, el de siempre.
+- Asignar cuenta contable: `commercial.treasury.bank-accounts` `update`.
 - La importación de movimientos por Excel hoy no verifica permisos: se agrega `checkPermission` de crear.
   *(Mi decisión: lo tocamos de paso.)*
+
+### 7b. Moneda
+
+Generar OP/recibo desde un movimiento, B2 y "Asignar cuenta contable" solo en cuentas en pesos (las OP no
+tienen moneda). La lectura y aplicación del resumen funciona en cualquier moneda, en la de la cuenta.
+*(Mi decisión.)*
 - La empresa sale siempre de la sesión.
 
 ### 8. Pruebas y documentación
 
 - Vitest: unión de hojas y control de saldos (con y sin saldo parcial); destino sugerido; reglas de
   "movimiento libre"; confirmar OP/recibo con movimiento vinculado (sin movimiento nuevo, sin cambio de
-  saldo, re-verificación); B2 (candidatos, elección, re-verificación); anular recibo que usó movimiento;
-  reversión del asiento propio.
+  saldo, re-verificación); B2 (candidatos, elección, re-verificación); anular recibo que usó movimiento o
+  depósito vinculado a mano; reversión del asiento propio (contabilizado, borrador, período cerrado);
+  enlace de asientos viejos (único, ambiguo, sin candidato); asignar cuenta contable.
 - Navegador con el servidor de IA simulado: resumen de 4 hojas, reintento de una hoja, aplicar, generar OP
   y recibo desde movimientos, B2.
 - Guía de usuario (tesorería), `docs/modules/`, `data-model.md`.
@@ -182,6 +215,10 @@ Preguntas.)* Movimientos anteriores a este cambio: no se puede saber si tienen a
 - Componentes y cómo se pasa el movimiento al formulario de OP/recibo.
 - Textos de la interfaz.
 
-## Preguntas abiertas
+## Respondido al revisar el diseño
 
-(Se completan después de la revisión del diseño.)
+- Movimiento con asiento propio → se revierte (usuario).
+- Anticipos → fuera de alcance; "Asignar cuenta contable" para no dejarlos colgados (usuario + mi decisión).
+- Asientos de movimientos viejos → enlace por texto, fecha e importe en la migración (mi decisión).
+- "Vincular documento" se mantiene; anular recibo libera depósitos vinculados a mano (mi decisión).
+- Solo pesos para OP/recibo desde movimientos (mi decisión).
