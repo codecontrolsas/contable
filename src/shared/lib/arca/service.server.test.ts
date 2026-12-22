@@ -60,11 +60,26 @@ describe('getVoucherInfo', () => {
   it('comprobante encontrado', async () => {
     const afip = fakeAfip({
       getVoucherInfo: async () => ({
-        ResultGet: { CodAutorizacion: '75123456789012', FchVto: '20270101', ImpTotal: 121, DocNro: 30500123457 },
+        ResultGet: {
+          CodAutorizacion: '75123456789012',
+          FchVto: '20270101',
+          ImpTotal: 121,
+          DocNro: 30500123457,
+          DocTipo: 80,
+          CbteFch: '20261222',
+          CbteTipo: 6,
+        },
       }),
     });
     const r = await getVoucherInfo(afip, 5, 1, 1);
-    expect(r).toMatchObject({ cae: '75123456789012', impTotal: 121, docNro: 30500123457 });
+    expect(r).toMatchObject({
+      cae: '75123456789012',
+      impTotal: 121,
+      docNro: 30500123457,
+      docTipo: 80,
+      cbteFch: '20261222',
+      cbteTipo: 6,
+    });
   });
 
   it('602 (sin resultados) → null', async () => {

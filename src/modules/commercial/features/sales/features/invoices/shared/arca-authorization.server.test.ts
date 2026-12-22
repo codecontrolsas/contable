@@ -27,7 +27,9 @@ const {
   ArcaRejectedError,
   arcaFailure,
   authorizeReservedInvoice,
+  hasRecoverableArcaAttempt,
   reserveArcaNumber,
+  validateArcaInvoice,
 } = await import('./arca-authorization.server');
 
 type Tx = Parameters<typeof reserveArcaNumber>[0];
@@ -117,18 +119,29 @@ describe('reserveArcaNumber', () => {
     expect(tx.salesInvoice.update).not.toHaveBeenCalled();
   });
 
+  // Último FECAESolicitar de esta factura, como lo deja logArcaRequest
+  const sentRequest = { CbteTipo: 1, PtoVta: 2, CbteDesde: 5, CbteHasta: 5, DocTipo: 80, DocNro: 30712345678, ImpTotal: 121, CbteFch: '20261222' };
+  const approvedLog = { result: 'A', cae: '75123456789012', request: sentRequest, response: { approved: true } };
+  const noResponseLog = { result: 'R', cae: null, request: sentRequest, response: { error: 'Error de comunicación con ARCA: socket hang up', noResponse: true } };
+  const rejectedLog = { result: 'R', cae: null, request: sentRequest, response: { approved: false, errors: ['[10016] Fecha'], observations: [] } };
+  const arcaVoucher = (overrides: Record<string, unknown> = {}) => ({
+    cae: '75123456789012', caeExpiry: new Date('2027-01-01T00:00:00.000Z'), impTotal: 121, docNro: 30712345678,
+    docTipo: 80, cbteTipo: 1, cbteFch: '20261222', ...overrides,
+  });
+
   it('recupera un CAE aprobado sin pedir otro', async () => {
     const caeExpiry = new Date('2027-01-01T00:00:00.000Z');
-    tx.arcaRequest.findFirst.mockResolvedValue({ cae: '75123456789012' });
-    arca.getVoucherInfo.mockResolvedValue({ cae: '75123456789012', caeExpiry, impTotal: 121, docNro: 30712345678 });
+    arca.getLastAuthorized.mockResolvedValue(5);
+    tx.arcaRequest.findFirst.mockResolvedValue(approvedLog);
+    arca.getVoucherInfo.mockResolvedValue(arcaVoucher({ caeExpiry }));
 
     const reserved = await reserveArcaNumber(fakeTx, INVOICE);
 
-    expect(reserved.number).toBe(7);
+    expect(reserved.number).toBe(5);
     expect(reserved.recovered).toEqual({ cae: '75123456789012', caeExpiry });
-    expect(arca.getVoucherInfo).toHaveBeenCalledWith(afip, 7, 2, 1);
+    expect(arca.getVoucherInfo).toHaveBeenCalledWith(afip, 5, 2, 1);
     expect(tx.arcaRequest.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { invoiceId: 'inv-1', result: 'A', cae: { not: null } } }),
+      expect.objectContaining({ where: { invoiceId: 'inv-1', method: 'FECAESolicitar' } }),
     );
 
     const result = await authorizeReservedInvoice(fakeTx, 'inv-1', reserved);
@@ -137,13 +150,89 @@ describe('reserveArcaNumber', () => {
     expect(arca.authorizeVoucher).not.toHaveBeenCalled();
     expect(tx.salesInvoice.update).toHaveBeenLastCalledWith({
       where: { id: 'inv-1' },
-      data: { number: 7, cae: '75123456789012', caeExpiryDate: caeExpiry },
+      data: { number: 5, cae: '75123456789012', caeExpiryDate: caeExpiry },
     });
   });
 
-  it('el CAE aprobado no coincide con el último de ARCA → reserva uno nuevo', async () => {
-    tx.arcaRequest.findFirst.mockResolvedValue({ cae: '75123456789012' });
-    arca.getVoucherInfo.mockResolvedValue({ cae: '99999999999999', caeExpiry: new Date(), impTotal: 1, docNro: 1 });
+  it('recupera por el número enviado aunque last haya avanzado', async () => {
+    arca.getLastAuthorized.mockResolvedValue(9); // otra factura se autorizó después
+    tx.arcaRequest.findFirst.mockResolvedValue(approvedLog);
+    arca.getVoucherInfo.mockResolvedValue(arcaVoucher());
+
+    const reserved = await reserveArcaNumber(fakeTx, INVOICE);
+
+    expect(arca.getVoucherInfo).toHaveBeenCalledWith(afip, 5, 2, 1);
+    expect(reserved.number).toBe(5);
+    expect(reserved.recovered?.cae).toBe('75123456789012');
+    expect(tx.salesInvoice.update).toHaveBeenCalledWith({ where: { id: 'inv-1' }, data: { fullNumber: '0002-00000005' } });
+  });
+
+  it('respuesta perdida: recupera si ARCA tiene N con los mismos datos', async () => {
+    arca.getLastAuthorized.mockResolvedValue(6);
+    tx.arcaRequest.findFirst.mockResolvedValue(noResponseLog);
+    arca.getVoucherInfo.mockResolvedValue(arcaVoucher({ cae: '75999999999999' }));
+
+    const reserved = await reserveArcaNumber(fakeTx, INVOICE);
+
+    expect(arca.getVoucherInfo).toHaveBeenCalledWith(afip, 5, 2, 1);
+    expect(reserved.number).toBe(5);
+    expect(reserved.recovered?.cae).toBe('75999999999999');
+  });
+
+  it('respuesta perdida: datos distintos en N → pide last+1', async () => {
+    arca.getLastAuthorized.mockResolvedValue(6);
+    tx.arcaRequest.findFirst.mockResolvedValue(noResponseLog);
+    arca.getVoucherInfo.mockResolvedValue(arcaVoucher({ impTotal: 500 }));
+
+    const reserved = await reserveArcaNumber(fakeTx, INVOICE);
+
+    expect(arca.getVoucherInfo).toHaveBeenCalledWith(afip, 5, 2, 1);
+    expect(reserved.number).toBe(7);
+    expect(reserved.recovered).toBeUndefined();
+  });
+
+  it('respuesta perdida: ARCA no tiene N (602) → pide last+1', async () => {
+    arca.getLastAuthorized.mockResolvedValue(4);
+    tx.arcaRequest.findFirst.mockResolvedValue(noResponseLog);
+    arca.getVoucherInfo.mockResolvedValue(null);
+
+    const reserved = await reserveArcaNumber(fakeTx, INVOICE);
+
+    expect(reserved.number).toBe(5);
+    expect(reserved.recovered).toBeUndefined();
+  });
+
+  it('rechazo de ARCA previo no recupera', async () => {
+    tx.arcaRequest.findFirst.mockResolvedValue(rejectedLog);
+
+    const reserved = await reserveArcaNumber(fakeTx, INVOICE);
+
+    // Mira el último intento de esta factura, cualquiera sea su resultado
+    expect(tx.arcaRequest.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { invoiceId: 'inv-1', method: 'FECAESolicitar' } }),
+    );
+    expect(arca.getVoucherInfo).not.toHaveBeenCalled();
+    expect(reserved.number).toBe(8);
+    expect(reserved.recovered).toBeUndefined();
+  });
+
+  it('N ya lo tiene otra factura local → no recupera, pide last+1', async () => {
+    arca.getLastAuthorized.mockResolvedValue(6);
+    tx.arcaRequest.findFirst.mockResolvedValue(approvedLog);
+    arca.getVoucherInfo.mockResolvedValue(arcaVoucher());
+    tx.salesInvoice.findFirst.mockImplementation(async ({ where }: { where: { number: number } }) =>
+      where.number === 5 ? { id: 'otra' } : null,
+    );
+
+    const reserved = await reserveArcaNumber(fakeTx, INVOICE);
+
+    expect(reserved.number).toBe(7);
+    expect(reserved.recovered).toBeUndefined();
+  });
+
+  it('el CAE aprobado no coincide con el de ARCA en N → reserva uno nuevo', async () => {
+    tx.arcaRequest.findFirst.mockResolvedValue(approvedLog);
+    arca.getVoucherInfo.mockResolvedValue(arcaVoucher({ cae: '99999999999999' }));
 
     const reserved = await reserveArcaNumber(fakeTx, INVOICE);
 
@@ -152,7 +241,7 @@ describe('reserveArcaNumber', () => {
   });
 
   it('un error de ARCA al consultar el comprobante corta la reserva', async () => {
-    tx.arcaRequest.findFirst.mockResolvedValue({ cae: '75123456789012' });
+    tx.arcaRequest.findFirst.mockResolvedValue({ result: 'A', cae: '75123456789012', request: { CbteDesde: 5 }, response: {} });
     arca.getVoucherInfo.mockRejectedValue(new Error('ARCA devolvió un error en FECompConsultar: [600] No autorizado'));
 
     await expect(reserveArcaNumber(fakeTx, INVOICE)).rejects.toThrow('ARCA devolvió un error en FECompConsultar');
@@ -287,8 +376,56 @@ describe('authorizeReservedInvoice', () => {
     const error = await authorizeReservedInvoice(fakeTx, 'inv-1', reserved()).catch((e: unknown) => e);
 
     expect((error as Error).message).toBe('Error de comunicación con ARCA: connect ECONNREFUSED');
-    expect(arca.logArcaRequest).toHaveBeenCalledWith(expect.objectContaining({ result: 'R' }));
+    expect(arca.logArcaRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ result: 'R', response: expect.objectContaining({ noResponse: true }) }),
+    );
     expect(arcaFailure(error)).toEqual({ error: 'Error de comunicación con ARCA: connect ECONNREFUSED' });
+  });
+});
+
+describe('timeout de la transacción durante la llamada a ARCA', () => {
+  it('"Transaction already closed" → error en castellano que pide reintentar', async () => {
+    arca.authorizeVoucher.mockResolvedValue({ approved: true, cae: '75123456789012', caeExpiry: new Date(), observations: [], errors: [] });
+    tx.salesInvoice.update.mockRejectedValue(
+      Object.assign(new Error('Transaction API error: Transaction already closed: A query cannot be executed on an expired transaction.'), { code: 'P2028' }),
+    );
+
+    const error = await authorizeReservedInvoice(fakeTx, 'inv-1', { afip, number: 8 }).catch((e: unknown) => e);
+
+    expect((error as Error).message).toMatch(/^La confirmación tardó demasiado esperando a ARCA/);
+    expect(arcaFailure(error)).toEqual({ error: (error as Error).message });
+  });
+});
+
+describe('validateArcaInvoice', () => {
+  it('valida sin llamar a ARCA (cliente sin CUIT → ArcaValidationError)', async () => {
+    tx.salesInvoice.findUniqueOrThrow.mockResolvedValue(
+      storedInvoice({ customer: { taxId: null, taxCondition: 'RESPONSABLE_INSCRIPTO' } }),
+    );
+
+    const error = await validateArcaInvoice(fakeTx, 'inv-1').catch((e: unknown) => e);
+
+    expect(arcaFailure(error)).toEqual({ error: 'El cliente requiere CUIT o documento para emitir este comprobante' });
+    expect(arca.authorizeVoucher).not.toHaveBeenCalled();
+    expect(arca.createArcaClient).not.toHaveBeenCalled();
+  });
+
+  it('comprobante válido → no tira', async () => {
+    await expect(validateArcaInvoice(fakeTx, 'inv-1')).resolves.toBeUndefined();
+  });
+});
+
+describe('hasRecoverableArcaAttempt', () => {
+  it('aprobado con CAE o sin respuesta → true; rechazo de ARCA o sin intentos → false', async () => {
+    const client = { arcaRequest: { findFirst: vi.fn() } };
+    client.arcaRequest.findFirst.mockResolvedValueOnce({ result: 'A', cae: '75123456789012', response: {} });
+    expect(await hasRecoverableArcaAttempt(client, 'inv-1')).toBe(true);
+    client.arcaRequest.findFirst.mockResolvedValueOnce({ result: 'R', cae: null, response: { noResponse: true, error: 'x' } });
+    expect(await hasRecoverableArcaAttempt(client, 'inv-1')).toBe(true);
+    client.arcaRequest.findFirst.mockResolvedValueOnce({ result: 'R', cae: null, response: { approved: false } });
+    expect(await hasRecoverableArcaAttempt(client, 'inv-1')).toBe(false);
+    client.arcaRequest.findFirst.mockResolvedValueOnce(null);
+    expect(await hasRecoverableArcaAttempt(client, 'inv-1')).toBe(false);
   });
 });
 

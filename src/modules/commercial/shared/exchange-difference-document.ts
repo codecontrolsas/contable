@@ -8,6 +8,7 @@ import { createJournalEntryForSalesInvoice } from '@/modules/accounting/features
 import {
   authorizeReservedInvoice,
   reserveArcaNumber,
+  validateArcaInvoice,
 } from '@/modules/commercial/features/sales/features/invoices/shared/arca-authorization.server';
 import {
   differenceVoucherType,
@@ -162,9 +163,34 @@ export async function createExchangeDifferenceDocument(tx: TransactionClient, p:
  * autorizado en ARCA que no existe en el sistema. Si ARCA rechaza, tira y el recibo se revierte.
  * El log de arca_requests no se vincula a la nota: todavía no existe fuera de esta transacción.
  */
+export type PendingExchangeDifferenceAuthorization = {
+  companyId: string;
+  documentId: string;
+  pointOfSaleId: string;
+  pointOfSaleNumber: number;
+  voucherType: VoucherType;
+};
+
+/**
+ * Autoriza en ARCA todas las ND/NC pendientes de un recibo. Primero valida TODAS (receptor,
+ * importes, factura original con CAE…) sin llamar a ARCA: si una es inválida no se autoriza
+ * ninguna, así un error de validación no deja notas ya autorizadas en ARCA y revertidas acá.
+ */
+export async function authorizeExchangeDifferenceDocuments(
+  tx: TransactionClient,
+  pending: PendingExchangeDifferenceAuthorization[],
+) {
+  for (const p of pending) await validateArcaInvoice(tx, p.documentId);
+  const results: Array<{ documentId: string; fullNumber: string; cae: string }> = [];
+  for (const p of pending) {
+    results.push({ documentId: p.documentId, ...(await authorizeExchangeDifferenceDocument(tx, p)) });
+  }
+  return results;
+}
+
 export async function authorizeExchangeDifferenceDocument(
   tx: TransactionClient,
-  p: { companyId: string; documentId: string; pointOfSaleId: string; pointOfSaleNumber: number; voucherType: VoucherType },
+  p: PendingExchangeDifferenceAuthorization,
 ) {
   const reserved = await reserveArcaNumber(tx, {
     id: p.documentId,

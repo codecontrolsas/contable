@@ -12,6 +12,7 @@ import { resolveDraftNumbering } from '../shared/draft-numbering';
 import {
   arcaFailure,
   authorizeReservedInvoice,
+  hasRecoverableArcaAttempt,
   reserveArcaNumber,
   type ArcaFailure,
   type ReservedArcaNumber,
@@ -709,8 +710,11 @@ export async function confirmInvoice(
     );
 
     // PV electrónico: ARCA asigna número y CAE. Un borrador "ya emitido" (con CAE) se confirma sin ARCA.
+    // La ventana de fechas se valida antes de la transacción, salvo que un intento anterior pueda
+    // haber quedado autorizado en ARCA: ahí hay que poder recuperarlo aunque la fecha ya no entre
+    // (si termina pidiendo un CAE nuevo, buildWsfeVoucher vuelve a validar la fecha).
     const needsArca = invoice.pointOfSale.afipEnabled && !invoice.cae;
-    if (needsArca) {
+    if (needsArca && !(await hasRecoverableArcaAttempt(prisma, id))) {
       assertIssueDateInWindow(
         invoice.issueDate,
         resolveConcept(invoice.lines.map((line) => ({ productType: line.product.type }))),

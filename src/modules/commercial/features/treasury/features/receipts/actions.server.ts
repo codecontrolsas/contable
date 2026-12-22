@@ -19,8 +19,9 @@ import { createReceiptSchema, FUNDS_MOVING_PAYMENT_METHODS, PAYMENT_METHOD_LABEL
 import { receiptTotal, resolveReceiptItem, type ReceiptInvoiceBalance } from '../../shared/receipt-totals';
 import { pendingForeign, planExchangeDocuments, roundMoney } from '@/modules/commercial/shared/exchange-difference';
 import {
-  authorizeExchangeDifferenceDocument,
+  authorizeExchangeDifferenceDocuments,
   createExchangeDifferenceDocument,
+  type PendingExchangeDifferenceAuthorization,
 } from '@/modules/commercial/shared/exchange-difference-document';
 import { computeInvoiceBalance, type InvoiceBalanceInput } from '@/shared/utils/invoice-balance';
 import type { PendingInvoice, ReceiptListItem, ReceiptWithDetails } from '../../shared/types';
@@ -331,7 +332,7 @@ export async function confirmReceipt(receiptId: string) {
       // 1b. Diferencia de cambio (facturas en USD): ND si el dólar subió, NC si bajó.
       // La ND se cobra en este mismo recibo; la NC se imputa a la factura. Va antes del paso 2
       // para que el estado de la factura ya cuente la NC aplicada.
-      const pendingArcaDocuments: Parameters<typeof authorizeExchangeDifferenceDocument>[1][] = [];
+      const pendingArcaDocuments: PendingExchangeDifferenceAuthorization[] = [];
       const exchangePlan = planExchangeDocuments(
         receipt.items.map((item) => ({
           invoiceId: item.invoiceId,
@@ -566,12 +567,10 @@ export async function confirmReceipt(receiptId: string) {
 
       // 4. Último paso: ND/NC de puntos de venta electrónicos → número y CAE de ARCA. Va al final
       // para que ningún paso posterior pueda revertir un comprobante ya autorizado. Si ARCA
-      // rechaza, se revierte todo el recibo y el error llega al usuario.
-      for (const pending of pendingArcaDocuments) {
-        const authorized = await authorizeExchangeDifferenceDocument(tx, pending);
-        logger.info('Nota por diferencia de cambio autorizada en ARCA', {
-          data: { receiptId, documentId: pending.documentId, fullNumber: authorized.fullNumber, cae: authorized.cae },
-        });
+      // rechaza (o una nota no valida), se revierte todo el recibo y el error llega al usuario.
+      const authorizedDocuments = await authorizeExchangeDifferenceDocuments(tx, pendingArcaDocuments);
+      for (const authorized of authorizedDocuments) {
+        logger.info('Nota por diferencia de cambio autorizada en ARCA', { data: { receiptId, ...authorized } });
       }
     }, { timeout: 60_000, maxWait: 10_000 });
 

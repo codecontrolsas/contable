@@ -106,7 +106,7 @@ export function _ForeignItemFields({ form, index, invoice }: Props) {
       )}
       {difference !== 0 && invoice.afipEnabled && !invoice.hasCae && (
         <p className="text-xs text-amber-600">
-          La factura todavía no tiene CAE: la nota por diferencia de cambio también se generará sin CAE.
+          La factura es de un punto de venta electrónico y todavía no tiene CAE: el recibo no se podrá confirmar, porque la nota por diferencia de cambio necesita informar a ARCA una factura autorizada.
         </p>
       )}
     </div>

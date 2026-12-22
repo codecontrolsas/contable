@@ -7,6 +7,7 @@ vi.mock('server-only', () => ({}));
 const calls = vi.hoisted(() => [] as string[]);
 const mocks = vi.hoisted(() => ({
   findFirstInvoice: vi.fn(),
+  findFirstArcaRequest: vi.fn(),
   transaction: vi.fn(),
   reserveArcaNumber: vi.fn(),
   authorizeReservedInvoice: vi.fn(),
@@ -48,6 +49,7 @@ const tx = {
 vi.mock('@/shared/lib/prisma', () => ({
   prisma: {
     salesInvoice: { findFirst: mocks.findFirstInvoice },
+    arcaRequest: { findFirst: mocks.findFirstArcaRequest },
     $transaction: mocks.transaction,
   },
 }));
@@ -90,6 +92,7 @@ beforeEach(() => {
   calls.length = 0;
   mocks.transaction.mockImplementation((cb: (t: typeof tx) => unknown) => cb(tx));
   mocks.findFirstInvoice.mockResolvedValue(draft());
+  mocks.findFirstArcaRequest.mockResolvedValue(null);
   tx.salesInvoice.updateMany.mockImplementation(async () => {
     calls.push('claim');
     return { count: 1 };
@@ -179,6 +182,16 @@ describe('confirmInvoice en punto de venta electrónico', () => {
 
     expect(result).toMatchObject({ success: false, error: expect.stringContaining('La fecha de emisión') });
     expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it('fuera de la ventana pero con un intento recuperable (CAE aprobado) → intenta recuperar', async () => {
+    mocks.findFirstInvoice.mockResolvedValue(draft({ issueDate: new Date('2020-01-01T00:00:00.000Z') }));
+    mocks.findFirstArcaRequest.mockResolvedValue({ result: 'A', cae: '75123456789012', response: { approved: true } });
+
+    const result = await confirmInvoice('inv-1');
+
+    expect(mocks.transaction).toHaveBeenCalled();
+    expect(result).toMatchObject({ success: true, cae: '75123456789012' });
   });
 
   it('borrador ya emitido (con CAE) → se confirma sin contactar a ARCA', async () => {

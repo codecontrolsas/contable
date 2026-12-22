@@ -91,13 +91,25 @@ export async function authorizeVoucher(
   };
 }
 
-/** Consulta un comprobante ya emitido (FECompConsultar). Devuelve null si no existe o no tiene CAE. */
+/**
+ * Consulta un comprobante ya emitido (FECompConsultar). Devuelve null si no existe o no tiene CAE.
+ * Incluye los datos que permiten reconocer un comprobante propio cuando se perdió la respuesta
+ * de FECAESolicitar (tipo, documento del receptor, total y fecha).
+ */
 export async function getVoucherInfo(
   afip: Afip,
   number: number,
   ptoVta: number,
   cbteTipo: number,
-): Promise<{ cae: string; caeExpiry: Date; impTotal: number; docNro: number } | null> {
+): Promise<{
+  cae: string;
+  caeExpiry: Date;
+  impTotal: number;
+  docNro: number;
+  docTipo: number;
+  cbteTipo: number;
+  cbteFch: string;
+} | null> {
   const result = await afip.electronicBillingService.getVoucherInfo(number, ptoVta, cbteTipo);
   // afip.ts solo mapea a null el 602 lanzado; un 600/601/... llega como Errors con ResultGet vacío
   // y NO debe confundirse con "el comprobante no existe".
@@ -105,11 +117,16 @@ export async function getVoucherInfo(
   if (assertOnlyNoResults(result.Errors, 'FECompConsultar')) return null;
   const data = result.ResultGet;
   if (!data || !data.CodAutorizacion) return null;
+  // CbteTipo viene en la respuesta de WSFE aunque afip.ts no lo declare; si falta, es el consultado
+  const reportedType = (data as { CbteTipo?: number | string }).CbteTipo;
   return {
     cae: String(data.CodAutorizacion),
     caeExpiry: moment(String(data.FchVto), 'YYYYMMDD').toDate(),
     impTotal: Number(data.ImpTotal),
     docNro: Number(data.DocNro),
+    docTipo: Number(data.DocTipo),
+    cbteTipo: reportedType !== undefined && reportedType !== null ? Number(reportedType) : cbteTipo,
+    cbteFch: String(data.CbteFch),
   };
 }
 

@@ -56,6 +56,16 @@ export class ArcaCommunicationError extends Error {
   }
 }
 
+/** La transacción venció mientras se esperaba a ARCA: no se sabe si autorizó; el reintento lo recupera. */
+export class ArcaTransactionTimeoutError extends ArcaCommunicationError {
+  constructor() {
+    super(new Error('timeout'));
+    this.message =
+      'La confirmación tardó demasiado esperando a ARCA y se canceló. Volvé a intentar: si ARCA llegó a autorizar el comprobante, se recupera el CAE sin emitir otro.';
+    this.name = 'ArcaTransactionTimeoutError';
+  }
+}
+
 export type ArcaFailure = { error: string; arca?: { observations: string[]; errors: string[] } };
 
 /**
@@ -87,6 +97,27 @@ async function callArca<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
+/** La transacción interactiva venció (P2028 / "Transaction already closed"). */
+function isTransactionClosed(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  if ((error as { code?: unknown }).code === 'P2028') return true;
+  const message = error instanceof Error ? error.message : '';
+  return /Transaction already closed|Transaction not found|expired transaction/i.test(message);
+}
+
+/**
+ * Operación de base de datos posterior a una llamada a ARCA: si la transacción venció mientras
+ * se esperaba a ARCA, se informa en castellano (el reintento recupera el CAE si ARCA autorizó).
+ */
+async function afterArca<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (error) {
+    if (isTransactionClosed(error)) throw new ArcaTransactionTimeoutError();
+    throw error;
+  }
+}
+
 function arcaVoucherCode(voucherType: VoucherType): number {
   const code = VOUCHER_TYPE_TO_ARCA_CODE[voucherType];
   if (code === null || code === undefined) {
@@ -104,12 +135,73 @@ export type ReservedArcaNumber = {
   recovered?: { cae: string; caeExpiry: Date };
 };
 
+const AUTHORIZE_METHOD = 'FECAESolicitar';
+
+type ArcaAttempt = { result: string | null; cae: string | null; request: unknown; response: unknown };
+
+/**
+ * Cómo terminó un FECAESolicitar registrado:
+ * - 'approved': ARCA aprobó y devolvió CAE.
+ * - 'no-response': no hubo respuesta de ARCA (red, timeout): pudo haber autorizado o no.
+ * - null: ARCA respondió con un rechazo (o no hay intento): no hay nada que recuperar.
+ */
+function classifyAttempt(attempt: ArcaAttempt | null): 'approved' | 'no-response' | null {
+  if (!attempt) return null;
+  if (attempt.result === 'A' && attempt.cae) return 'approved';
+  const response = attempt.response && typeof attempt.response === 'object' ? (attempt.response as Record<string, unknown>) : {};
+  if (response.noResponse === true) return 'no-response';
+  return null;
+}
+
+/** Último FECAESolicitar de la factura (cualquier resultado). */
+async function findLastAttempt(
+  client: { arcaRequest: Pick<Tx['arcaRequest'], 'findFirst'> },
+  invoiceId: string,
+): Promise<ArcaAttempt | null> {
+  return client.arcaRequest.findFirst({
+    where: { invoiceId, method: AUTHORIZE_METHOD },
+    orderBy: { createdAt: 'desc' },
+    select: { result: true, cae: true, request: true, response: true },
+  });
+}
+
+/**
+ * Hay un intento anterior que puede haber quedado autorizado en ARCA (aprobado con CAE o sin
+ * respuesta). En ese caso la confirmación debe intentar recuperarlo aunque la fecha de emisión
+ * ya esté fuera de la ventana de ARCA.
+ */
+export async function hasRecoverableArcaAttempt(
+  client: { arcaRequest: Pick<Tx['arcaRequest'], 'findFirst'> },
+  invoiceId: string,
+): Promise<boolean> {
+  return classifyAttempt(await findLastAttempt(client, invoiceId)) !== null;
+}
+
+const sameCents = (a: number, b: number) => Math.round(a * 100) === Math.round(b * 100);
+
+/** El comprobante N de ARCA es el que envió esta factura (tipo, receptor, total y fecha). */
+function matchesSentVoucher(
+  sent: Record<string, unknown>,
+  info: { cbteTipo: number; docTipo: number; docNro: number; impTotal: number; cbteFch: string },
+): boolean {
+  return (
+    Number(sent.CbteTipo) === info.cbteTipo &&
+    Number(sent.DocTipo) === info.docTipo &&
+    Number(sent.DocNro) === info.docNro &&
+    sameCents(Number(sent.ImpTotal), info.impTotal) &&
+    String(sent.CbteFch) === info.cbteFch
+  );
+}
+
 /**
  * Reserva el número que asignará ARCA, dentro de la transacción de confirmación:
  * 1. Toma un advisory lock por empresa + punto de venta + tipo (serializa las confirmaciones).
  * 2. Consulta el último autorizado.
- * 3. Si un intento anterior ya obtuvo CAE (quedó en arca_requests) y es el último de ARCA,
- *    lo recupera en vez de pedir otro.
+ * 3. Recuperación: si el último FECAESolicitar de esta factura fue aprobado, o quedó sin
+ *    respuesta, consulta en ARCA el número N que se envió (no el último: otra factura pudo
+ *    autorizarse después). Aprobado → coincide por CAE; sin respuesta → por tipo, receptor,
+ *    total y fecha. Si coincide y ningún comprobante local tiene N, lo recupera sin pedir otro CAE.
+ *    Un rechazo de ARCA no se recupera.
  * 4. Si no, el número es last + 1 (no puede existir localmente).
  * 5. Guarda el fullNumber. El `number` se guarda en authorizeReservedInvoice, después del log:
  *    modificar una columna de un índice único toma un lock FOR UPDATE sobre la fila, y el
@@ -126,34 +218,41 @@ export async function reserveArcaNumber(
   const afip = await callArca(() => createArcaClient(inv.companyId, 'wsfe'));
   const last = await callArca(() => getLastAuthorized(afip, inv.pointOfSaleNumber, cbteTipo));
 
-  let number = last + 1;
-  let recovered: ReservedArcaNumber['recovered'];
+  const isTakenLocally = async (number: number) =>
+    Boolean(
+      await afterArca(() =>
+        tx.salesInvoice.findFirst({
+          where: { pointOfSaleId: inv.pointOfSaleId, voucherType: inv.voucherType, number, id: { not: inv.id } },
+          select: { id: true },
+        }),
+      ),
+    );
 
-  if (last > 0) {
-    const approved = await tx.arcaRequest.findFirst({
-      where: { invoiceId: inv.id, result: 'A', cae: { not: null } },
-      orderBy: { createdAt: 'desc' },
-      select: { cae: true },
-    });
-    if (approved?.cae) {
-      const info = await callArca(() => getVoucherInfo(afip, last, inv.pointOfSaleNumber, cbteTipo));
-      if (info && info.cae === approved.cae) {
-        number = last;
-        recovered = { cae: info.cae, caeExpiry: info.caeExpiry };
-      }
+  let recovered: ReservedArcaNumber['recovered'];
+  let number = last + 1;
+
+  const attempt = await afterArca(() => findLastAttempt(tx, inv.id));
+  const kind = classifyAttempt(attempt);
+  const sent =
+    attempt && attempt.request && typeof attempt.request === 'object' ? (attempt.request as Record<string, unknown>) : null;
+  const sentNumber = Number(sent?.CbteDesde);
+  if (kind && sent && Number.isInteger(sentNumber) && sentNumber > 0) {
+    const info = await callArca(() => getVoucherInfo(afip, sentNumber, inv.pointOfSaleNumber, cbteTipo));
+    const matches = info && (kind === 'approved' ? info.cae === attempt?.cae : matchesSentVoucher(sent, info));
+    if (info && matches && !(await isTakenLocally(sentNumber))) {
+      number = sentNumber;
+      recovered = { cae: info.cae, caeExpiry: info.caeExpiry };
     }
   }
 
-  const taken = await tx.salesInvoice.findFirst({
-    where: { pointOfSaleId: inv.pointOfSaleId, voucherType: inv.voucherType, number, id: { not: inv.id } },
-    select: { id: true },
-  });
-  if (taken) throw new ArcaNumberConflictError(number);
+  if (!recovered && (await isTakenLocally(number))) throw new ArcaNumberConflictError(number);
 
-  await tx.salesInvoice.update({
-    where: { id: inv.id },
-    data: { fullNumber: formatFullNumber(inv.pointOfSaleNumber, number) },
-  });
+  await afterArca(() =>
+    tx.salesInvoice.update({
+      where: { id: inv.id },
+      data: { fullNumber: formatFullNumber(inv.pointOfSaleNumber, number) },
+    }),
+  );
 
   return recovered ? { afip, number, recovered } : { afip, number };
 }
@@ -254,11 +353,27 @@ async function toVoucherInput(tx: Tx, invoice: InvoiceForArca, number: number): 
   };
 }
 
+async function buildRequestForInvoice(tx: Tx, invoiceId: string, number: number) {
+  const invoice = await tx.salesInvoice.findUniqueOrThrow({ where: { id: invoiceId }, select: INVOICE_FOR_ARCA_SELECT });
+  const request: WsfeVoucherRequest = buildWsfeVoucher(await toVoucherInput(tx, invoice, number), new Date());
+  return { invoice, request };
+}
+
+/**
+ * Valida un comprobante como si se fuera a enviar a ARCA (receptor, importes, alícuotas,
+ * fecha, comprobante asociado) sin reservar número ni llamar a ARCA. Tira ArcaValidationError.
+ * Sirve para validar varios comprobantes antes de autorizar el primero.
+ */
+export async function validateArcaInvoice(tx: Tx, invoiceId: string): Promise<void> {
+  await buildRequestForInvoice(tx, invoiceId, 1);
+}
+
 /**
  * Pide el CAE del número reservado (o guarda el recuperado) y lo deja en la factura junto con
  * el número. Cada llamada a FECAESolicitar queda en arca_requests (prisma global: sobrevive al
- * rollback). `linkLogToInvoice: false` cuando la factura se creó en esta misma transacción
- * (todavía no existe para otra conexión y la FK fallaría).
+ * rollback); si no hubo respuesta de ARCA, el log lo marca con `noResponse` para poder
+ * recuperarlo en el reintento. `linkLogToInvoice: false` cuando la factura se creó en esta
+ * misma transacción (todavía no existe para otra conexión y la FK fallaría).
  */
 export async function authorizeReservedInvoice(
   tx: Tx,
@@ -267,19 +382,21 @@ export async function authorizeReservedInvoice(
   options: { linkLogToInvoice?: boolean } = {},
 ): Promise<{ cae: string; caeExpiry: Date }> {
   if (reserved.recovered) {
-    await tx.salesInvoice.update({
-      where: { id: invoiceId },
-      data: { number: reserved.number, cae: reserved.recovered.cae, caeExpiryDate: reserved.recovered.caeExpiry },
-    });
-    return reserved.recovered;
+    const recovered = reserved.recovered;
+    await afterArca(() =>
+      tx.salesInvoice.update({
+        where: { id: invoiceId },
+        data: { number: reserved.number, cae: recovered.cae, caeExpiryDate: recovered.caeExpiry },
+      }),
+    );
+    return recovered;
   }
 
-  const invoice = await tx.salesInvoice.findUniqueOrThrow({ where: { id: invoiceId }, select: INVOICE_FOR_ARCA_SELECT });
-  const request: WsfeVoucherRequest = buildWsfeVoucher(await toVoucherInput(tx, invoice, reserved.number), new Date());
+  const { invoice, request } = await buildRequestForInvoice(tx, invoiceId, reserved.number);
   const logBase = {
     companyId: invoice.companyId,
     invoiceId: options.linkLogToInvoice === false ? undefined : invoice.id,
-    method: 'FECAESolicitar',
+    method: AUTHORIZE_METHOD,
     request,
   };
 
@@ -288,7 +405,12 @@ export async function authorizeReservedInvoice(
     result = await authorizeVoucher(reserved.afip, request);
   } catch (error) {
     const failure = new ArcaCommunicationError(error);
-    await logArcaRequest({ ...logBase, response: { error: failure.message }, result: 'R', observations: failure.message });
+    await logArcaRequest({
+      ...logBase,
+      response: { error: failure.message, noResponse: true },
+      result: 'R',
+      observations: failure.message,
+    });
     throw failure;
   }
 
@@ -312,9 +434,13 @@ export async function authorizeReservedInvoice(
     throw new ArcaRejectedError(result.observations, result.errors);
   }
 
-  await tx.salesInvoice.update({
-    where: { id: invoiceId },
-    data: { number: reserved.number, cae: result.cae, caeExpiryDate: result.caeExpiry },
-  });
-  return { cae: result.cae, caeExpiry: result.caeExpiry };
+  const cae = result.cae;
+  const caeExpiry = result.caeExpiry;
+  await afterArca(() =>
+    tx.salesInvoice.update({
+      where: { id: invoiceId },
+      data: { number: reserved.number, cae, caeExpiryDate: caeExpiry },
+    }),
+  );
+  return { cae, caeExpiry };
 }
