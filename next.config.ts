@@ -4,6 +4,11 @@ import { instanceConfig } from "./instance.config";
 const nextConfig: NextConfig = {
   // La imagen de Docker usa el output standalone; el deploy con nixpacks sigue con `next start`.
   output: process.env.NEXT_OUTPUT_STANDALONE === '1' ? 'standalone' : undefined,
+  // afip.ts arma la ruta de sus WSDL con path.resolve(__dirname, "wsdl/") y soap los lee
+  // del disco en runtime. Si Turbopack los empaqueta, __dirname queda como
+  // "/ROOT/node_modules/afip.ts/..." y todo llamado a ARCA falla con ENOENT: se dejan
+  // externos para que se carguen desde node_modules (el standalone los copia con sus WSDL).
+  serverExternalPackages: ['afip.ts', 'soap'],
   // Ignorar errores de TS en build (hay errores preexistentes en opening-balances)
   typescript: {
     ignoreBuildErrors: true,

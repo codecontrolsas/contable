@@ -7,7 +7,7 @@ import React from 'react';
 import { Document, Image, Page, Text, View } from '@react-pdf/renderer';
 import { styles } from './styles';
 import type { InvoicePDFData } from './types';
-import moment from 'moment';
+import { formatFiscalDate } from '@/shared/utils/fiscal-date';
 import { LinkedDocumentsSection } from '@/modules/commercial/shared/pdf/LinkedDocumentsSection';
 
 interface InvoiceTemplateProps {
@@ -106,14 +106,14 @@ export function InvoiceTemplate({ data }: InvoiceTemplateProps) {
             <View style={styles.infoRow}>
               <Text style={styles.infoLabel}>Fecha de Emisión:</Text>
               <Text style={styles.infoValue}>
-                {moment(invoice.issueDate).format('DD/MM/YYYY')}
+                {formatFiscalDate(invoice.issueDate, 'DD/MM/YYYY')}
               </Text>
             </View>
             {invoice.dueDate && (
               <View style={styles.infoRow}>
                 <Text style={styles.infoLabel}>Fecha de Vto.:</Text>
                 <Text style={styles.infoValue}>
-                  {moment(invoice.dueDate).format('DD/MM/YYYY')}
+                  {formatFiscalDate(invoice.dueDate, 'DD/MM/YYYY')}
                 </Text>
               </View>
             )}
@@ -293,21 +293,28 @@ export function InvoiceTemplate({ data }: InvoiceTemplateProps) {
 
         {/* CAE (si existe) */}
         {showCae && invoice.cae && (
-          <View style={styles.caeSection}>
-            <Text style={[styles.bold, { marginBottom: 5 }]}>
-              Comprobante Autorizado por AFIP
-            </Text>
-            <View style={styles.caeRow}>
-              <Text style={styles.caeLabel}>CAE:</Text>
-              <Text style={styles.caeValue}>{invoice.cae}</Text>
-            </View>
-            <View style={styles.caeRow}>
-              <Text style={styles.caeLabel}>Fecha de Vencimiento CAE:</Text>
-              <Text style={styles.caeValue}>
-                {invoice.caeExpiryDate
-                  ? moment(invoice.caeExpiryDate).format('DD/MM/YYYY')
-                  : '-'}
+          <View style={[styles.caeSection, { flexDirection: 'row', alignItems: 'center' }]}>
+            {invoice.qrDataUrl && (
+              <Image src={invoice.qrDataUrl} style={{ width: 80, height: 80, marginRight: 12 }} />
+            )}
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.bold, { marginBottom: 5 }]}>
+                {invoice.arcaHomologation
+                  ? 'HOMOLOGACIÓN — sin validez fiscal'
+                  : 'Comprobante autorizado por ARCA'}
               </Text>
+              <View style={styles.caeRow}>
+                <Text style={styles.caeLabel}>CAE:</Text>
+                <Text style={styles.caeValue}>{invoice.cae}</Text>
+              </View>
+              <View style={styles.caeRow}>
+                <Text style={styles.caeLabel}>Fecha de Vencimiento CAE:</Text>
+                <Text style={styles.caeValue}>
+                  {invoice.caeExpiryDate
+                    ? formatFiscalDate(invoice.caeExpiryDate, 'DD/MM/YYYY')
+                    : '-'}
+                </Text>
+              </View>
             </View>
           </View>
         )}

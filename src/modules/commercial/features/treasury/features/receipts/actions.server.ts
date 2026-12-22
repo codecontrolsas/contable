@@ -18,8 +18,14 @@ import type { CreateReceiptFormData } from '../../shared/validators';
 import { createReceiptSchema, FUNDS_MOVING_PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from '../../shared/validators';
 import { receiptTotal, resolveReceiptItem, type ReceiptInvoiceBalance } from '../../shared/receipt-totals';
 import { pendingForeign, planExchangeDocuments, roundMoney } from '@/modules/commercial/shared/exchange-difference';
-import { createExchangeDifferenceDocument } from '@/modules/commercial/shared/exchange-difference-document';
-import { computeInvoiceBalance, type InvoiceBalanceInput } from './shared/invoice-balance';
+import {
+  authorizeExchangeDifferenceDocuments,
+  createExchangeDifferenceDocument,
+  receiptTransactionTimeout,
+  type PendingExchangeDifferenceAuthorization,
+} from '@/modules/commercial/shared/exchange-difference-document';
+import { hasActiveArcaCredential } from '@/shared/lib/arca/active-credential.server';
+import { computeInvoiceBalance, type InvoiceBalanceInput } from '@/shared/utils/invoice-balance';
 import type { PendingInvoice, ReceiptListItem, ReceiptWithDetails } from '../../shared/types';
 import {
   createJournalEntryForReceipt,
@@ -34,6 +40,7 @@ import {
   resolveInvoiceStatusByPaidAmount,
 } from '@/modules/commercial/shared/sales-invoice-status';
 import { checkPermission } from '@/shared/lib/permissions';
+import { arcaFailure } from '@/modules/commercial/features/sales/features/invoices/shared/arca-authorization.server';
 
 // Campos para calcular el saldo de una factura (cobros + NC) y su moneda de referencia
 const INVOICE_BALANCE_SELECT = {
@@ -103,6 +110,10 @@ export async function getPendingInvoices(customerId: string): Promise<PendingInv
       },
       orderBy: { issueDate: 'asc' },
     });
+    // Sin credencial ARCA activa, la ND/NC por diferencia de cambio se genera sin CAE (aviso en el form)
+    const arcaReady = invoices.some((invoice) => invoice.pointOfSale.afipEnabled)
+      ? await hasActiveArcaCredential(companyId)
+      : false;
 
     return invoices.map((invoice) => {
       const balance = toReceiptInvoiceBalance(invoice);
@@ -128,6 +139,7 @@ export async function getPendingInvoices(customerId: string): Promise<PendingInv
             : null,
         hasCae: !!invoice.cae,
         afipEnabled: invoice.pointOfSale.afipEnabled,
+        arcaReady,
       };
     });
   } catch (error) {
@@ -298,7 +310,7 @@ export async function confirmReceipt(receiptId: string) {
             invoice: {
               include: {
                 lines: { select: { subtotal: true, vatRate: true } },
-                pointOfSale: { select: { number: true } },
+                pointOfSale: { select: { number: true, afipEnabled: true } },
               },
             },
           },
@@ -312,7 +324,23 @@ export async function confirmReceipt(receiptId: string) {
       throw new Error('Recibo no encontrado o ya confirmado');
     }
 
-    // Confirmar recibo y procesar en transacción
+    // Diferencia de cambio (facturas en USD): ND si el dólar subió, NC si bajó.
+    const exchangePlan = planExchangeDocuments(
+      receipt.items.map((item) => ({
+        invoiceId: item.invoiceId,
+        exchangeDifference: item.exchangeDifference != null ? Number(item.exchangeDifference) : null,
+      })),
+    );
+    // La ND/NC de una factura de PV electrónico se autoriza en ARCA solo si la empresa tiene la
+    // credencial activa; si no, se genera como antes: numeración local y sin CAE.
+    const plannedInvoices = exchangePlan.map((planned) => receipt.items.find((i) => i.invoiceId === planned.invoiceId)!.invoice);
+    const arcaReady = plannedInvoices.some((invoice) => invoice.pointOfSale.afipEnabled)
+      ? await hasActiveArcaCredential(companyId)
+      : false;
+    const electronicNotes = arcaReady ? plannedInvoices.filter((invoice) => invoice.pointOfSale.afipEnabled).length : 0;
+
+    // Confirmar recibo y procesar en transacción. Si genera ND/NC electrónicas, se autorizan en
+    // ARCA dentro de la transacción: el timeout crece con la cantidad de notas.
     await prisma.$transaction(async (tx) => {
       // 1. Confirmar recibo
       await tx.receipt.update({
@@ -324,15 +352,9 @@ export async function confirmReceipt(receiptId: string) {
         },
       });
 
-      // 1b. Diferencia de cambio (facturas en USD): ND si el dólar subió, NC si bajó.
-      // La ND se cobra en este mismo recibo; la NC se imputa a la factura. Va antes del paso 2
-      // para que el estado de la factura ya cuente la NC aplicada.
-      const exchangePlan = planExchangeDocuments(
-        receipt.items.map((item) => ({
-          invoiceId: item.invoiceId,
-          exchangeDifference: item.exchangeDifference != null ? Number(item.exchangeDifference) : null,
-        })),
-      );
+      // 1b. Diferencia de cambio: la ND se cobra en este mismo recibo; la NC se imputa a la
+      // factura. Va antes del paso 2 para que el estado de la factura ya cuente la NC aplicada.
+      const pendingArcaDocuments: PendingExchangeDifferenceAuthorization[] = [];
       for (const planned of exchangePlan) {
         const item = receipt.items.find((i) => i.invoiceId === planned.invoiceId)!;
         const invoice = item.invoice;
@@ -349,6 +371,7 @@ export async function confirmReceipt(receiptId: string) {
             voucherType: invoice.voucherType,
             pointOfSaleId: invoice.pointOfSaleId,
             pointOfSaleNumber: invoice.pointOfSale.number,
+            authorizeInArca: arcaReady && invoice.pointOfSale.afipEnabled,
             customerId: invoice.customerId,
             fullNumber: invoice.fullNumber,
             currency: invoice.currency,
@@ -362,6 +385,17 @@ export async function confirmReceipt(receiptId: string) {
           },
         });
         if (!document) continue;
+        if (document.pendingArcaAuthorization) {
+          pendingArcaDocuments.push({
+            companyId,
+            receiptId,
+            originalInvoiceId: invoice.id,
+            documentId: document.id,
+            pointOfSaleId: invoice.pointOfSaleId,
+            pointOfSaleNumber: invoice.pointOfSale.number,
+            voucherType: document.voucherType,
+          });
+        }
 
         if (planned.kind === 'ND') {
           await tx.receiptItem.create({
@@ -548,7 +582,16 @@ export async function confirmReceipt(receiptId: string) {
           data: { receiptId, error },
         });
       }
-    });
+
+      // 4. Último paso: ND/NC de puntos de venta electrónicos → número y CAE de ARCA. Va al final
+      // para que ningún paso posterior pueda revertir un comprobante ya autorizado. Si ARCA
+      // rechaza (o una nota no valida), se revierte todo el recibo y el error llega al usuario. Si
+      // una nota ya había quedado autorizada, el reintento la recupera (clave recibo + factura + tipo).
+      const authorizedDocuments = await authorizeExchangeDifferenceDocuments(tx, pendingArcaDocuments);
+      for (const authorized of authorizedDocuments) {
+        logger.info('Nota por diferencia de cambio autorizada en ARCA', { data: { receiptId, ...authorized } });
+      }
+    }, { timeout: receiptTransactionTimeout(electronicNotes), maxWait: 10_000 });
 
     logger.info('Recibo de cobro confirmado', {
       data: {
@@ -559,9 +602,12 @@ export async function confirmReceipt(receiptId: string) {
 
     revalidatePath('/dashboard/commercial/treasury/receipts');
 
-    return { success: true };
+    return { success: true as const };
   } catch (error) {
     logger.error('Error al confirmar recibo', { data: { error, receiptId } });
+    // Los errores de ARCA se devuelven (en producción Next oculta el mensaje de los que se tiran)
+    const failure = arcaFailure(error);
+    if (failure) return { success: false as const, ...failure };
     if (error instanceof Error) {
       throw error;
     }

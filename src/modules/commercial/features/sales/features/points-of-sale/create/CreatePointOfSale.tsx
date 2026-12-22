@@ -1,7 +1,10 @@
 import { PermissionGuard } from '@/shared/components/common/PermissionGuard';
 import { PointOfSaleForm } from './components/_PointOfSaleForm';
+import { hasActiveArcaCredential } from '../list/actions.server';
 
-export function CreatePointOfSale() {
+export async function CreatePointOfSale() {
+  const hasArcaCredential = await hasActiveArcaCredential();
+
   return (
     <PermissionGuard module="commercial.points-of-sale" action="create" redirect>
       <div className="space-y-6">
@@ -12,7 +15,7 @@ export function CreatePointOfSale() {
           </p>
         </div>
 
-        <PointOfSaleForm />
+        <PointOfSaleForm hasArcaCredential={hasArcaCredential} />
       </div>
     </PermissionGuard>
   );

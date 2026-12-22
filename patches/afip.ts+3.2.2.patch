@@ -1,0 +1,24 @@
+diff --git a/node_modules/afip.ts/lib/soap/wsdl/wsfe-production.wsdl b/node_modules/afip.ts/lib/soap/wsdl/wsfe-production.wsdl
+index 1fc3873..9ed5f98 100644
+--- a/node_modules/afip.ts/lib/soap/wsdl/wsfe-production.wsdl
++++ b/node_modules/afip.ts/lib/soap/wsdl/wsfe-production.wsdl
+@@ -65,6 +65,7 @@
+           <s:element minOccurs="0" maxOccurs="1" name="FchVtoPago" type="s:string"/>
+           <s:element minOccurs="0" maxOccurs="1" name="MonId" type="s:string"/>
+           <s:element minOccurs="1" maxOccurs="1" name="MonCotiz" type="s:double"/>
++          <s:element minOccurs="0" maxOccurs="1" name="CondicionIVAReceptorId" type="s:int"/>
+           <s:element minOccurs="0" maxOccurs="1" name="CbtesAsoc" type="tns:ArrayOfCbteAsoc"/>
+           <s:element minOccurs="0" maxOccurs="1" name="Tributos" type="tns:ArrayOfTributo"/>
+           <s:element minOccurs="0" maxOccurs="1" name="Iva" type="tns:ArrayOfAlicIva"/>
+diff --git a/node_modules/afip.ts/lib/soap/wsdl/wsfe.wsdl b/node_modules/afip.ts/lib/soap/wsdl/wsfe.wsdl
+index e15e772..26590d8 100644
+--- a/node_modules/afip.ts/lib/soap/wsdl/wsfe.wsdl
++++ b/node_modules/afip.ts/lib/soap/wsdl/wsfe.wsdl
+@@ -65,6 +65,7 @@
+           <s:element minOccurs="0" maxOccurs="1" name="FchVtoPago" type="s:string"/>
+           <s:element minOccurs="0" maxOccurs="1" name="MonId" type="s:string"/>
+           <s:element minOccurs="1" maxOccurs="1" name="MonCotiz" type="s:double"/>
++          <s:element minOccurs="0" maxOccurs="1" name="CondicionIVAReceptorId" type="s:int"/>
+           <s:element minOccurs="0" maxOccurs="1" name="CbtesAsoc" type="tns:ArrayOfCbteAsoc"/>
+           <s:element minOccurs="0" maxOccurs="1" name="Tributos" type="tns:ArrayOfTributo"/>
+           <s:element minOccurs="0" maxOccurs="1" name="Iva" type="tns:ArrayOfAlicIva"/>

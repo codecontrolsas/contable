@@ -34,7 +34,7 @@ export async function EditInvoice({ id }: EditInvoiceProps) {
   const issued = invoice.cae
     ? {
         values: {
-          number: invoice.number.toString(),
+          number: invoice.number?.toString() ?? '',
           cae: invoice.cae,
           caeExpiryDate: invoice.caeExpiryDate ?? undefined,
         },
