@@ -141,6 +141,35 @@ modules/{modulo}/
 └── index.ts                       # Barrel export
 ```
 
+#### Piezas compartidas de `commercial`: lectura de comprobantes con IA
+
+La carga desde archivo de **facturas de compra y de venta** comparte estas piezas dentro de `commercial` (no se importa entre features de compras y ventas):
+
+```
+modules/commercial/shared/document-reading/            # Lógica y actions (servidor y puro)
+├── document-actions.server.ts     # Esqueleto de lectura (readDocumentFile) y de adjunto del archivo original
+├── reading-input.server.ts        # Valida el FormData: archivo y modelo alternativo autorizado
+├── reading-requests.ts            # Pedidos de lectura de a uno, con cancelación
+├── reading-helpers.ts             # roundTo, readAmount y otros helpers de líneas leídas
+├── review-marks.ts                # Marcas "Revisá este dato" a partir de los campos dudosos
+├── single-save.ts                 # Deja guardar una sola vez (evita duplicados por doble clic)
+├── useSingleSaveInvoice.ts        # Hook: guarda, adjunta el archivo y va al detalle
+├── types.ts                       # Tipos comunes (alternativa ofrecida, resultado de lectura, TotalCheck)
+└── *.test.ts                      # Tests de lo anterior
+
+modules/commercial/shared/components/document-reading/ # Componentes cliente
+├── _DocumentFromFile.tsx          # Pantalla completa: elegir → leyendo → revisar, o error con salidas
+├── _FilePreview.tsx               # Vista del archivo junto al formulario
+├── _ReadingError.tsx              # "No pudimos leer": reintentar, cargar a mano, otro archivo
+├── _ReviewHint.tsx                # Pista "Revisá este dato"
+├── _OptionSelect.tsx              # Selector de opciones fijas
+├── _QuickCreateDialog.tsx         # Alta rápida (proveedor o cliente) con datos leídos
+├── _TotalCheckMessage.tsx         # Resultado de comparar total calculado vs impreso
+└── _TotalMismatchDialog.tsx       # Confirmación si el total difiere en más de $1
+```
+
+Lo propio de cada tipo (formulario, `from-reading`, acciones con su permiso) queda en `features/purchases/.../invoices` y `features/sales/.../invoices`. Ver `docs/modules/commercial.md`.
+
 ### Convenciones de Nombres
 
 | Patron | Tipo | Ejemplo |

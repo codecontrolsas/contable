@@ -31,6 +31,7 @@ import {
 } from '@/shared/components/ui/card';
 import { Separator } from '@/shared/components/ui/separator';
 import { _PurchaseInvoiceFromFileGuide } from './_PurchaseInvoiceFromFileGuide';
+import { _SalesInvoiceFromFileGuide } from './_SalesInvoiceFromFileGuide';
 import { _QuotesGuideSection } from './_QuotesGuideSection';
 
 export function _CommercialGuide() {
@@ -362,6 +363,8 @@ export function _CommercialGuide() {
           </p>
         </CardContent>
       </Card>
+
+      <_SalesInvoiceFromFileGuide />
 
       {/* Facturas de Compra */}
       <Card>
