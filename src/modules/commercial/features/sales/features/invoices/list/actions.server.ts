@@ -7,6 +7,7 @@ import { getActiveCompanyId } from '@/shared/lib/company';
 import { checkPermission } from '@/shared/lib/permissions';
 import { createInvoiceSchema } from '../shared/validators';
 import { computeInvoiceAmounts } from '../shared/invoice-calculations';
+import { invoiceAmountsRecord } from '../shared/invoice-record';
 import { generatedDocumentCancelBlocker } from '@/modules/commercial/shared/exchange-difference';
 import { revalidatePath } from 'next/cache';
 import { Prisma } from '@/generated/prisma/client';
@@ -572,33 +573,7 @@ export async function createInvoice(data: unknown) {
       lines: validatedData.lines,
     });
 
-    const linesData = validatedData.lines.map((line, i) => {
-      const lineAmounts = amounts.lines[i];
-      return {
-        productId: line.productId,
-        description: line.description,
-        quantity: new Prisma.Decimal(line.quantity),
-        unitPrice: new Prisma.Decimal(lineAmounts.unitPrice),
-        vatRate: new Prisma.Decimal(line.vatRate),
-        vatAmount: new Prisma.Decimal(lineAmounts.vatAmount),
-        subtotal: new Prisma.Decimal(lineAmounts.subtotal),
-        total: new Prisma.Decimal(lineAmounts.total),
-        discountPercent: line.discountPercent != null ? new Prisma.Decimal(line.discountPercent) : null,
-        discountAmount: lineAmounts.discountAmount != null ? new Prisma.Decimal(lineAmounts.discountAmount) : null,
-        quoteLineId: line.quoteLineId,
-      };
-    });
-
-    const invoiceSubtotal = amounts.subtotal;
-    const invoiceVatAmount = amounts.vatAmount;
-    const invoiceTotal = amounts.total;
-    const totalBeforeDiscount = amounts.totalBeforeDiscount;
-    const discountTotal = amounts.discountTotal;
-    const currencyData = {
-      currency: amounts.currency,
-      exchangeRate: amounts.exchangeRate != null ? new Prisma.Decimal(amounts.exchangeRate) : null,
-      foreignTotal: amounts.foreignTotal != null ? new Prisma.Decimal(amounts.foreignTotal) : null,
-    };
+    const { header, lines: linesData } = invoiceAmountsRecord(validatedData, amounts);
 
     // Crear factura en transacción
     const invoice = await prisma.$transaction(async (tx) => {
@@ -613,18 +588,8 @@ export async function createInvoice(data: unknown) {
           fullNumber: fullNumber,
           issueDate: validatedData.issueDate,
           dueDate: validatedData.dueDate,
-          subtotal: new Prisma.Decimal(invoiceSubtotal),
-          netTaxed: new Prisma.Decimal(invoiceSubtotal),
-          netNonTaxed: new Prisma.Decimal(0),
-          netExempt: new Prisma.Decimal(0),
-          vatAmount: new Prisma.Decimal(invoiceVatAmount),
+          ...header,
           otherTaxes: new Prisma.Decimal(0),
-          total: new Prisma.Decimal(invoiceTotal),
-          globalDiscountPercent: validatedData.globalDiscountPercent != null ? new Prisma.Decimal(validatedData.globalDiscountPercent) : null,
-          globalDiscountAmount: amounts.globalDiscountAmount != null ? new Prisma.Decimal(amounts.globalDiscountAmount) : null,
-          ...currencyData,
-          totalBeforeDiscount: new Prisma.Decimal(totalBeforeDiscount),
-          discountTotal: new Prisma.Decimal(discountTotal),
           notes: validatedData.notes,
           internalNotes: validatedData.internalNotes,
           originalInvoiceId: validatedData.originalInvoiceId || null,
@@ -1003,6 +968,11 @@ export async function updateInvoice(id: string, data: unknown) {
       throw new Error('Factura no encontrada o no está en borrador');
     }
 
+    // Una factura ya emitida (con CAE) conserva su tipo y su total impreso
+    if (invoice.cae && validatedData.voucherType !== invoice.voucherType) {
+      throw new Error('No se puede cambiar el tipo de una factura ya emitida');
+    }
+
     // Calcular totales (Factura B: precios con IVA incluido; USD: se convierten a pesos al TC de emisión)
     const amounts = computeInvoiceAmounts({
       voucherType: validatedData.voucherType,
@@ -1011,35 +981,10 @@ export async function updateInvoice(id: string, data: unknown) {
       globalDiscountPercent: validatedData.globalDiscountPercent,
       globalDiscountAmount: validatedData.globalDiscountAmount,
       lines: validatedData.lines,
+      printedTotal: invoice.cae ? Number(invoice.total) : null,
     });
 
-    const linesData = validatedData.lines.map((line, i) => {
-      const lineAmounts = amounts.lines[i];
-      return {
-        productId: line.productId,
-        description: line.description,
-        quantity: new Prisma.Decimal(line.quantity),
-        unitPrice: new Prisma.Decimal(lineAmounts.unitPrice),
-        vatRate: new Prisma.Decimal(line.vatRate),
-        vatAmount: new Prisma.Decimal(lineAmounts.vatAmount),
-        subtotal: new Prisma.Decimal(lineAmounts.subtotal),
-        total: new Prisma.Decimal(lineAmounts.total),
-        discountPercent: line.discountPercent != null ? new Prisma.Decimal(line.discountPercent) : null,
-        discountAmount: lineAmounts.discountAmount != null ? new Prisma.Decimal(lineAmounts.discountAmount) : null,
-        quoteLineId: line.quoteLineId,
-      };
-    });
-
-    const invoiceSubtotal = amounts.subtotal;
-    const invoiceVatAmount = amounts.vatAmount;
-    const invoiceTotal = amounts.total;
-    const totalBeforeDiscount = amounts.totalBeforeDiscount;
-    const discountTotal = amounts.discountTotal;
-    const currencyData = {
-      currency: amounts.currency,
-      exchangeRate: amounts.exchangeRate != null ? new Prisma.Decimal(amounts.exchangeRate) : null,
-      foreignTotal: amounts.foreignTotal != null ? new Prisma.Decimal(amounts.foreignTotal) : null,
-    };
+    const { header, lines: linesData } = invoiceAmountsRecord(validatedData, amounts);
 
     const result = await prisma.$transaction(async (tx) => {
       await tx.salesInvoiceLine.deleteMany({ where: { invoiceId: id } });
@@ -1051,17 +996,7 @@ export async function updateInvoice(id: string, data: unknown) {
           voucherType: validatedData.voucherType as any,
           issueDate: validatedData.issueDate,
           dueDate: validatedData.dueDate,
-          subtotal: new Prisma.Decimal(invoiceSubtotal),
-          netTaxed: new Prisma.Decimal(invoiceSubtotal),
-          netNonTaxed: new Prisma.Decimal(0),
-          netExempt: new Prisma.Decimal(0),
-          vatAmount: new Prisma.Decimal(invoiceVatAmount),
-          total: new Prisma.Decimal(invoiceTotal),
-          globalDiscountPercent: validatedData.globalDiscountPercent != null ? new Prisma.Decimal(validatedData.globalDiscountPercent) : null,
-          globalDiscountAmount: amounts.globalDiscountAmount != null ? new Prisma.Decimal(amounts.globalDiscountAmount) : null,
-          ...currencyData,
-          totalBeforeDiscount: new Prisma.Decimal(totalBeforeDiscount),
-          discountTotal: new Prisma.Decimal(discountTotal),
+          ...header,
           notes: validatedData.notes,
           internalNotes: validatedData.internalNotes,
           lines: { create: linesData },

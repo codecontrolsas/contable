@@ -137,4 +137,22 @@ describe('updateInvoice', () => {
       lines: { create: expectedLines },
     });
   });
+
+  it('con CAE rechaza un tipo de comprobante distinto', async () => {
+    findFirstInvoice.mockResolvedValueOnce({ id: 'inv-1', fullNumber: '0001-00000004', status: 'DRAFT', voucherType: 'FACTURA_A', cae: '12345678901234', total: 297.25 });
+
+    await expect(updateInvoice('inv-1', input({ voucherType: 'FACTURA_B' }))).rejects.toThrow(
+      'No se puede cambiar el tipo de una factura ya emitida',
+    );
+    expect(updateInvoiceRow).not.toHaveBeenCalled();
+  });
+
+  it('con CAE conserva el total guardado', async () => {
+    findFirstInvoice.mockResolvedValueOnce({ id: 'inv-1', fullNumber: '0001-00000004', status: 'DRAFT', voucherType: 'FACTURA_A', cae: '12345678901234', total: 297.5 });
+
+    await updateInvoice('inv-1', input());
+
+    const { data } = updateInvoiceRow.mock.calls[0][0];
+    expect(plain(data).total).toBe('297.5');
+  });
 });
