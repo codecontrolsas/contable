@@ -30,12 +30,14 @@ export interface InvoicePDFData {
     type: 'A' | 'B' | 'C';
     voucherType: string;
     fullNumber: string;
-    number: number;
+    number: number | null;
     pointOfSale: number;
     issueDate: Date;
     dueDate?: Date;
     cae?: string;
     caeExpiryDate?: Date;
+    /** Data URL del QR de ARCA (RG 4892); solo si hay CAE y número */
+    qrDataUrl?: string;
   };
 
   // Datos del cliente

@@ -293,21 +293,26 @@ export function InvoiceTemplate({ data }: InvoiceTemplateProps) {
 
         {/* CAE (si existe) */}
         {showCae && invoice.cae && (
-          <View style={styles.caeSection}>
-            <Text style={[styles.bold, { marginBottom: 5 }]}>
-              Comprobante Autorizado por AFIP
-            </Text>
-            <View style={styles.caeRow}>
-              <Text style={styles.caeLabel}>CAE:</Text>
-              <Text style={styles.caeValue}>{invoice.cae}</Text>
-            </View>
-            <View style={styles.caeRow}>
-              <Text style={styles.caeLabel}>Fecha de Vencimiento CAE:</Text>
-              <Text style={styles.caeValue}>
-                {invoice.caeExpiryDate
-                  ? moment(invoice.caeExpiryDate).format('DD/MM/YYYY')
-                  : '-'}
+          <View style={[styles.caeSection, { flexDirection: 'row', alignItems: 'center' }]}>
+            {invoice.qrDataUrl && (
+              <Image src={invoice.qrDataUrl} style={{ width: 80, height: 80, marginRight: 12 }} />
+            )}
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.bold, { marginBottom: 5 }]}>
+                Comprobante autorizado por ARCA
               </Text>
+              <View style={styles.caeRow}>
+                <Text style={styles.caeLabel}>CAE:</Text>
+                <Text style={styles.caeValue}>{invoice.cae}</Text>
+              </View>
+              <View style={styles.caeRow}>
+                <Text style={styles.caeLabel}>Fecha de Vencimiento CAE:</Text>
+                <Text style={styles.caeValue}>
+                  {invoice.caeExpiryDate
+                    ? moment(invoice.caeExpiryDate).format('DD/MM/YYYY')
+                    : '-'}
+                </Text>
+              </View>
             </View>
           </View>
         )}

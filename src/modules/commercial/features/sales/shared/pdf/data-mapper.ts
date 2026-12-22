@@ -2,6 +2,12 @@
  * Mapea datos de factura del DB al formato necesario para el PDF
  */
 
+import QRCode from 'qrcode';
+
+import type { CustomerTaxCondition, VoucherType } from '@/generated/prisma/enums';
+import { ARCA_DOC_TYPE, VOUCHER_TYPE_TO_ARCA_CODE } from '@/shared/lib/arca/constants';
+import { buildArcaQrUrl } from '@/shared/lib/arca/qr';
+import { resolveReceptorDoc } from '@/shared/lib/arca/voucher-mapping';
 import type { InvoicePDFData } from './types';
 import type { PdfTemplateConfig } from '@/shared/utils/pdf-themes';
 import { FALLBACK_THEME_CONFIG } from '@/shared/utils/pdf-themes';
@@ -13,7 +19,7 @@ import { foreignReferenceLegend } from '@/modules/commercial/shared/exchange-dif
 type InvoiceData = {
   id: string;
   voucherType: string;
-  number: number;
+  number: number | null;
   fullNumber: string;
   issueDate: Date;
   dueDate: Date | null;
@@ -125,14 +131,46 @@ function groupVATByRate(
 }
 
 /**
+ * Genera el QR de ARCA (RG 4892) como data URL. Solo si hay CAE y número.
+ * Si el documento del receptor no se puede resolver, usa 99/0 (nunca rompe el PDF).
+ */
+async function buildQrDataUrl(invoice: InvoiceData, company: CompanyData): Promise<string | undefined> {
+  if (!invoice.cae || invoice.number == null) return undefined;
+  const cbteTipo = VOUCHER_TYPE_TO_ARCA_CODE[invoice.voucherType as VoucherType];
+  const cuit = (company.taxId ?? '').replace(/\D/g, '');
+  if (!cbteTipo || !cuit) return undefined;
+
+  let doc: { docTipo: number; docNro: number };
+  try {
+    doc = resolveReceptorDoc(invoice.customer.taxCondition as CustomerTaxCondition, invoice.customer.taxId);
+  } catch {
+    doc = { docTipo: ARCA_DOC_TYPE.SIN_IDENTIFICAR, docNro: 0 };
+  }
+
+  const url = buildArcaQrUrl({
+    issueDate: invoice.issueDate,
+    cuit,
+    pointOfSale: invoice.pointOfSale.number,
+    cbteTipo,
+    number: invoice.number,
+    total: Number(invoice.total),
+    docTipo: doc.docTipo,
+    docNro: doc.docNro,
+    cae: invoice.cae,
+  });
+  return QRCode.toDataURL(url, { margin: 0, width: 220 });
+}
+
+/**
  * Convierte datos de invoice + company a formato para PDF
  */
-export function mapInvoiceDataForPDF(
+export async function mapInvoiceDataForPDF(
   invoice: InvoiceData,
   company: CompanyData,
   logoDataUri?: string,
   config?: PdfTemplateConfig
-): InvoicePDFData {
+): Promise<InvoicePDFData> {
+  const qrDataUrl = await buildQrDataUrl(invoice, company);
   const invoiceType = extractInvoiceType(invoice.voucherType);
   const voucherTypeLabel =
     VOUCHER_TYPE_LABELS[invoice.voucherType as keyof typeof VOUCHER_TYPE_LABELS] ||
@@ -167,6 +205,7 @@ export function mapInvoiceDataForPDF(
       dueDate: invoice.dueDate || undefined,
       cae: invoice.cae || undefined,
       caeExpiryDate: invoice.caeExpiryDate || undefined,
+      qrDataUrl,
     },
 
     customer: {

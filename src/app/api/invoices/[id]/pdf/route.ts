@@ -174,7 +174,7 @@ export async function GET(
 
     // Mapear datos al formato del PDF
     const templateConfig = await getDocumentTemplateConfig(companyId, 'SALES_INVOICE');
-    const pdfData = mapInvoiceDataForPDF(
+    const pdfData = await mapInvoiceDataForPDF(
       invoice as any,
       company,
       await getLogoAsDataUri(companyId) ?? undefined,
