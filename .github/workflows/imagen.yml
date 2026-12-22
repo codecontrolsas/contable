@@ -1,29 +1,84 @@
 name: Imagen
 
-# El build de Next.js se hace acá, en el runner propio (techo de memoria y
+# El build de Next.js se hace en los runners propios (techo de memoria y
 # prioridad baja: si falta memoria muere el build y no prod), y no en el host
 # de Dokploy con nixpacks, que compilaba sin límite y trababa la VPS.
 #
-# - PR a dev o main: solo construye la imagen, para saber que el Dockerfile anda.
-# - Push a main: la publica en GHCR y le pide a Dokploy que la despliegue.
-#   Publicar queda apagado hasta que la app de Dokploy pase a "Docker image"
-#   (variable de repo DEPLOY_POR_IMAGEN=true); si no, se compilaría dos veces.
+# - PR a dev o main: construye la imagen, para saber que el Dockerfile anda.
+# - Push a main: la publica en GHCR y le pide a Dokploy que la despliegue
+#   (variable de repo DEPLOY_POR_IMAGEN=true).
+#
+# Cada código se construye UNA sola vez. La imagen se guarda con el hash del
+# contenido del repo (`arbol-<hash>`): si el PR a main o el merge tienen el
+# mismo contenido que ya se construyó, se reusa y el paso tarda segundos.
+#
+# Los trabajos cortos (revisar, publicar) usan el carril rápido, que no hace
+# cola detrás de los builds. Para un arreglo urgente:
+# - Actions → Imagen → Run workflow deja elegir en qué VPS construir.
+# - La etiqueta `urgente` en el PR usa el runner de CI_RUNNER_URGENTE, si está.
 
 on:
   pull_request:
     branches: [dev, main]
+    # `labeled`: poner la etiqueta `urgente` vuelve a lanzar la corrida en el runner de urgencias.
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      donde:
+        description: Dónde construir (desde main, además publica y despliega)
+        type: choice
+        default: vps-trabajo
+        options: [vps-trabajo, vps-grande, vps-ecokit, vps-meyro, vps-pms]
 
 concurrency:
-  group: imagen-${{ github.ref }}
+  # Otra etiqueta cualquiera no tiene que cancelar el build en curso: va en un grupo aparte y no corre nada.
+  group: imagen-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'urgente' && '-etiqueta' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  IMAGEN: ghcr.io/codecontrolsas/contable
+
 jobs:
+  revisar:
+    if: >-
+      (github.event_name != 'push' || vars.DEPLOY_POR_IMAGEN == 'true')
+      && (github.event.action != 'labeled' || github.event.label.name == 'urgente')
+    runs-on: ${{ vars.CI_RUNNER_RAPIDO || vars.CI_RUNNER || 'vps-trabajo' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      arbol: ${{ steps.imagen.outputs.arbol }}
+      existe: ${{ steps.imagen.outputs.existe }}
+    steps:
+      # En un PR es el merge de prueba: el contenido que va a quedar en la rama.
+      - uses: actions/checkout@v5
+
+      - name: Autenticar contra GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Ver si este código ya tiene imagen
+        id: imagen
+        run: |
+          arbol="arbol-$(git rev-parse 'HEAD^{tree}')"
+          existe=false
+          if docker buildx imagetools inspect "$IMAGEN:$arbol" >/dev/null 2>&1; then existe=true; fi
+          echo "arbol=$arbol" >> "$GITHUB_OUTPUT"
+          echo "existe=$existe" >> "$GITHUB_OUTPUT"
+          echo "$arbol, ya construida: $existe" | tee -a "$GITHUB_STEP_SUMMARY"
+
   imagen:
-    if: github.event_name != 'push' || vars.DEPLOY_POR_IMAGEN == 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'vps-trabajo' }}
+    needs: revisar
+    if: needs.revisar.outputs.existe != 'true'
+    runs-on: ${{ inputs.donde || (contains(github.event.pull_request.labels.*.name, 'urgente') && vars.CI_RUNNER_URGENTE) || vars.CI_RUNNER || 'vps-trabajo' }}
+    timeout-minutes: 45
     permissions:
       contents: read
       packages: write
@@ -33,28 +88,49 @@ jobs:
       - uses: docker/setup-buildx-action@v3
 
       - name: Autenticar contra GHCR
-        if: github.event_name != 'pull_request'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Construir (y publicar fuera de los PR)
+      - name: Construir y guardar
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile
           platforms: linux/amd64
-          push: ${{ github.event_name != 'pull_request' }}
-          tags: |
-            ghcr.io/codecontrolsas/contable:latest
-            ghcr.io/codecontrolsas/contable:${{ github.sha }}
+          # Un PR desde un fork no tiene permiso para guardar la imagen: solo se construye.
+          push: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+          tags: ${{ env.IMAGEN }}:${{ needs.revisar.outputs.arbol }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  publicar:
+    needs: [revisar, imagen]
+    # `imagen` se saltea cuando ya estaba construida; si falló, no se publica.
+    if: >-
+      ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      && needs.revisar.result == 'success' && (needs.imagen.result == 'success' || needs.imagen.result == 'skipped') }}
+    runs-on: ${{ vars.CI_RUNNER_RAPIDO || vars.CI_RUNNER || 'vps-trabajo' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Autenticar contra GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Marcar la imagen como la de producción
+        run: |
+          docker buildx imagetools create \
+            -t "$IMAGEN:latest" -t "$IMAGEN:$GITHUB_SHA" "$IMAGEN:${{ needs.revisar.outputs.arbol }}"
+
       - name: Disparar el deploy en Dokploy
-        if: github.event_name != 'pull_request'
         env:
           DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
           DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
