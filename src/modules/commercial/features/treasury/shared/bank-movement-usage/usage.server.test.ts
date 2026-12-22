@@ -133,6 +133,18 @@ describe('claimMovementForDocument', () => {
     expect(reverse).not.toHaveBeenCalled();
   });
 
+  it('período cerrado se compara por día: movimiento del último día bloqueado con hora', async () => {
+    const tx = buildTx(
+      movementRow({ date: new Date('2026-03-10T15:00:00'), journalEntry: { id: 'e1', number: 123, status: 'POSTED' } }),
+      { lockedUntilDate: new Date('2026-03-10T00:00:00') }
+    );
+    await expect(claimMovementForDocument(asTx(tx), args)).rejects.toThrow(
+      'El asiento N° 123 del movimiento es de un período cerrado; no se puede revertir'
+    );
+    expect(tx.bankMovement.updateMany).not.toHaveBeenCalled();
+    expect(reverse).not.toHaveBeenCalled();
+  });
+
   const changed = 'El movimiento bancario cambió mientras se preparaba el documento: recargá la página';
 
   it('importe distinto: mensaje de recargar', async () => {

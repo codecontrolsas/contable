@@ -194,7 +194,7 @@ export async function claimMovementForDocument(
         where: { companyId },
         select: { lockedUntilDate: true },
       });
-      if (settings?.lockedUntilDate && settings.lockedUntilDate >= usage.date) {
+      if (settings?.lockedUntilDate && moment(usage.date).isSameOrBefore(moment(settings.lockedUntilDate), 'day')) {
         throw new Error(
           `El asiento N° ${entry.number} del movimiento es de un período cerrado; no se puede revertir`
         );
