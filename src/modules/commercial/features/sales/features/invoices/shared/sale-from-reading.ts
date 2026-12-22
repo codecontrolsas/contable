@@ -83,11 +83,38 @@ interface MappedLine {
   needsReview: boolean;
 }
 
+interface LinePrice {
+  unitPrice: number | null;
+  /** Bonificación de la línea, en importe: lo que falta de cantidad × precio al subtotal impreso. */
+  discountAmount: number | null;
+  /** Cantidad × precio no da el subtotal impreso. */
+  disagrees: boolean;
+}
+
+/**
+ * Precio y bonificación de la línea. El subtotal impreso ya tiene la bonificación descontada: si
+ * cantidad × precio da más, la diferencia es la bonificación; si da menos, vale el subtotal y el
+ * precio sale de dividirlo. Se tolera el redondeo a centavos del precio unitario.
+ */
+function linePrice(line: ReadLine, quantity: number | null): LinePrice {
+  const { unitPrice, subtotal } = line;
+  if (unitPrice === null || subtotal === null || quantity === null) {
+    const derived = subtotal !== null && quantity !== null ? subtotal / quantity : null;
+    return { unitPrice: unitPrice ?? derived, discountAmount: null, disagrees: false };
+  }
+  const difference = roundTo(quantity * unitPrice - subtotal, 4);
+  if (Math.abs(difference) <= Math.max(0.01, roundTo(quantity * 0.005, 4))) {
+    return { unitPrice, discountAmount: null, disagrees: false };
+  }
+  return difference > 0
+    ? { unitPrice, discountAmount: roundTo(difference, 2), disagrees: true }
+    : { unitPrice: subtotal / quantity, discountAmount: null, disagrees: true };
+}
+
 function mapLine(line: ReadLine, letter: string, products: SaleProductItem[]): MappedLine {
   const product = matchProduct(line, products);
   const quantity = line.quantity !== null && line.quantity > 0 ? roundTo(line.quantity, 3) : null;
-  const unitPrice =
-    line.unitPrice ?? (line.subtotal !== null && quantity !== null ? line.subtotal / quantity : null);
+  const { unitPrice, discountAmount, disagrees } = linePrice(line, quantity);
   const vatRate = lineVatRate(line, letter, product);
   return {
     form: {
@@ -96,9 +123,11 @@ function mapLine(line: ReadLine, letter: string, products: SaleProductItem[]): M
       quantity: quantity === null ? '' : String(quantity),
       unitPrice: unitPrice === null ? '' : String(roundTo(unitPrice, 2)),
       vatRate,
+      ...(discountAmount !== null && { discountAmount: String(discountAmount) }),
     },
     needsReview:
       line.doubtful ||
+      disagrees ||
       !product ||
       quantity === null ||
       quantity !== line.quantity ||
@@ -128,6 +157,9 @@ function describePerceptions(perceptions: ReadInvoice['perceptions']): string {
 function findBlockers(reading: ReadInvoice): string[] {
   const blockers: string[] = [];
   if (reading.voucherType === 'RECIBO') blockers.push('Es un recibo, no una factura');
+  if (reading.letter === 'M' || reading.letter === 'E') {
+    blockers.push(`Es una factura ${reading.letter}: todavía no se puede cargar desde archivo`);
+  }
   if (reading.currency === 'OTHER') {
     blockers.push('La factura está en una moneda que no se puede cargar (solo pesos o dólares)');
   }
@@ -192,6 +224,7 @@ export function saleFormFromReading(read: ReadInvoice, ctx: SaleReadingContext):
   );
   const number = reading.number?.replace(/^0+/, '') ?? '';
   const cae = reading.cae ?? '';
+  const caeExpiryDate = cae ? (parseImportedDate(reading.caeExpiryDate) ?? undefined) : undefined;
 
   if (!customer) review.add('customer');
   if (!voucherType) review.add('voucherType');
@@ -199,7 +232,8 @@ export function saleFormFromReading(read: ReadInvoice, ctx: SaleReadingContext):
   if (!issueDate) review.add('issueDate');
   if (reading.total === null) review.add('total');
   if (reading.currency === null) review.add('currency');
-  if (!cae && pointOfSale?.afipEnabled) review.add('cae');
+  // Sin CAE en un punto de venta electrónico, o con CAE pero sin su vencimiento.
+  if ((!cae && pointOfSale?.afipEnabled) || (cae && !caeExpiryDate)) review.add('cae');
   if (reading.currency === 'USD' && !(reading.exchangeRate !== null && reading.exchangeRate > 0)) {
     review.add('currency');
   }
@@ -240,7 +274,7 @@ export function saleFormFromReading(read: ReadInvoice, ctx: SaleReadingContext):
     issued: {
       number,
       cae,
-      caeExpiryDate: cae ? (parseImportedDate(reading.caeExpiryDate) ?? undefined) : undefined,
+      caeExpiryDate,
     },
     review: [...review],
     lineReview: mapped.flatMap((item, index) => (item.needsReview ? [index] : [])),

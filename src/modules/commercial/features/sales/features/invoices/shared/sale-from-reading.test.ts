@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ReadInvoice } from '@/shared/lib/document-ai/normalize';
+import { computeInvoiceAmounts } from './invoice-calculations';
 import { saleFormFromReading } from './sale-from-reading';
 import type { SaleProductItem } from './sale-from-reading';
 
@@ -178,6 +179,70 @@ describe('saleFormFromReading', () => {
     expect(result.missingPointOfSale).toBe('10003');
     expect(result.review).toContain('number');
     expect(saleFormFromReading(read({ pointOfSale: '00007' }), ctx()).missingPointOfSale).toBe('00007');
+  });
+
+  it('una línea con bonificación carga el descuento de la línea, la marca y da el total impreso', () => {
+    // 2 × 1000 con 10 % de bonificación: subtotal 1800, IVA 378, total 2178.
+    const result = saleFormFromReading(
+      read({ lines: [line({ quantity: 2, unitPrice: 1000, subtotal: 1800 })], total: 2178 }),
+      ctx()
+    );
+    const formLine = result.values.lines?.[0];
+    expect(formLine).toMatchObject({ quantity: '2', unitPrice: '1000', discountAmount: '200' });
+    expect(result.lineReview).toEqual([0]);
+    const amounts = computeInvoiceAmounts({
+      voucherType: 'FACTURA_A',
+      currency: 'ARS',
+      exchangeRate: null,
+      globalDiscountPercent: null,
+      globalDiscountAmount: null,
+      lines: [{ quantity: 2, unitPrice: 1000, vatRate: 21, discountPercent: null, discountAmount: Number(formLine?.discountAmount) }],
+    });
+    expect(amounts.total).toBe(result.printedTotal);
+  });
+
+  it('si cantidad × precio coincide con el subtotal no hay descuento ni marca', () => {
+    const result = saleFormFromReading(read(), ctx());
+    expect(result.values.lines?.[0].discountAmount).toBeUndefined();
+    expect(result.lineReview).toEqual([]);
+    // El redondeo a centavos del precio unitario no cuenta como diferencia.
+    const rounded = saleFormFromReading(
+      read({ lines: [line({ quantity: 3, unitPrice: 33.33, subtotal: 100 })] }),
+      ctx()
+    );
+    expect(rounded.values.lines?.[0]).toMatchObject({ unitPrice: '33.33' });
+    expect(rounded.values.lines?.[0].discountAmount).toBeUndefined();
+    expect(rounded.lineReview).toEqual([]);
+  });
+
+  it('si el subtotal da más que cantidad × precio, el precio sale del subtotal y la línea se marca', () => {
+    const result = saleFormFromReading(
+      read({ lines: [line({ quantity: 2, unitPrice: 1000, subtotal: 2100 })] }),
+      ctx()
+    );
+    expect(result.values.lines?.[0]).toMatchObject({ unitPrice: '1050' });
+    expect(result.values.lines?.[0].discountAmount).toBeUndefined();
+    expect(result.lineReview).toEqual([0]);
+  });
+
+  it('un CAE leído sin su vencimiento marca el CAE, también sin punto de venta electrónico', () => {
+    const result = saleFormFromReading(read({ caeExpiryDate: null }), ctx());
+    expect(result.issued).toEqual({ number: '1234', cae: '74123456789012', caeExpiryDate: undefined });
+    expect(result.review).toContain('cae');
+    const manual = saleFormFromReading(
+      read({ caeExpiryDate: null }),
+      ctx({ pointsOfSale: [{ id: POS_ID, number: 3, afipEnabled: false }] })
+    );
+    expect(manual.review).toContain('cae');
+  });
+
+  it.each(['M', 'E'] as const)('una factura %s bloquea', (letter) => {
+    const result = saleFormFromReading(read({ voucherType: null, letter }), ctx());
+    expect(result.blockers).toEqual([`Es una factura ${letter}: todavía no se puede cargar desde archivo`]);
+  });
+
+  it('una factura A con la letra leída no bloquea', () => {
+    expect(saleFormFromReading(read({ letter: 'A' }), ctx()).blockers).toEqual([]);
   });
 
   it('sin CAE y con punto de venta electrónico marca el CAE', () => {

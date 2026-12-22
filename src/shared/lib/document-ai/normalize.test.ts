@@ -129,6 +129,7 @@ describe('normalizeInvoice', () => {
   it('traduce una lectura completa', () => {
     expect(normalizeInvoice(raw())).toEqual({
       voucherType: 'FACTURA_A',
+      letter: 'A',
       pointOfSale: '0001',
       number: '00001234',
       issueDate: '2026-03-05',
@@ -184,6 +185,12 @@ describe('normalizeInvoice', () => {
 
   it('letra desconocida deja el tipo vacío', () =>
     expect(normalizeInvoice(raw({ letter: 'OTHER' })).voucherType).toBeNull());
+
+  it('conserva la letra leída; una M o una E quedan sin tipo pero con su letra', () => {
+    expect(normalizeInvoice(raw({ letter: 'E' }))).toMatchObject({ voucherType: null, letter: 'E' });
+    expect(normalizeInvoice(raw({ letter: 'M' }))).toMatchObject({ voucherType: null, letter: 'M' });
+    expect(normalizeInvoice(raw({ letter: 'OTHER' })).letter).toBeNull();
+  });
 
   it.each([
     ['INVOICE', 'B', 'FACTURA_B'],

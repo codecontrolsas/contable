@@ -6,6 +6,11 @@ import type { RawInvoice, ReviewField } from './invoice-schema';
 /** Factura leída: `null` = no se leyó o no es válido. Las fechas van en YYYY-MM-DD. */
 export interface ReadInvoice {
   voucherType: VoucherType | null;
+  /**
+   * Letra del recuadro central. Hace falta aparte del tipo: una M o una E no tienen tipo de
+   * comprobante y quedan con `voucherType` en null. Opcional en lecturas armadas a mano.
+   */
+  letter?: 'A' | 'B' | 'C' | 'M' | 'E' | null;
   pointOfSale: string | null;
   number: string | null;
   issueDate: string | null;
@@ -253,6 +258,7 @@ export function normalizeInvoice(raw: RawInvoice): ReadInvoice {
 
   const invoice: Omit<ReadInvoice, 'doubtful'> = {
     voucherType: normalizeVoucherType(raw),
+    letter: raw.letter === 'OTHER' ? null : raw.letter,
     pointOfSale: read('number', raw.pointOfSale, (text) => padDigits(text, 4, 5)),
     number: read('number', raw.number, (text) => padDigits(text, 8, 8)),
     issueDate: read('issueDate', raw.issueDate, normalizeDate),

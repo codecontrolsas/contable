@@ -85,6 +85,14 @@ describe('computeInvoiceAmounts con total impreso', () => {
     expect(result.total).toBe(120.99);
   });
 
+  it('una diferencia de exactamente $1 se ajusta; un centavo más, no', () => {
+    const atLimit = computeInvoiceAmounts({ ...base, voucherType: 'FACTURA_A', lines: threeLines, printedTotal: 121.99 });
+    expect(atLimit.total).toBe(121.99);
+    expect(atLimit.subtotal).toBeCloseTo(99.99 + 1, 2);
+    const beyond = computeInvoiceAmounts({ ...base, voucherType: 'FACTURA_A', lines: threeLines, printedTotal: 122 });
+    expect(beyond.total).toBe(120.99);
+  });
+
   it('Factura B: ajusta hasta 0,40 de diferencia', () => {
     const plain = computeInvoiceAmounts({ ...base, voucherType: 'FACTURA_B', lines: [line(1210)] });
     const result = computeInvoiceAmounts({ ...base, voucherType: 'FACTURA_B', lines: [line(1210)], printedTotal: plain.total + 0.4 });
