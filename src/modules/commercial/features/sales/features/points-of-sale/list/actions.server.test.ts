@@ -37,7 +37,7 @@ vi.mock('@/shared/lib/prisma', () => ({
   },
 }));
 
-import { createPointOfSale, updatePointOfSale } from './actions.server';
+import { countNumberedVouchers, createPointOfSale, updatePointOfSale } from './actions.server';
 
 const input = (afipEnabled: boolean) => ({ number: '3', name: 'Caja', isActive: true, afipEnabled });
 
@@ -48,10 +48,10 @@ describe('updatePointOfSale con facturación electrónica', () => {
     db.credentials = 1;
   });
 
-  it('rechaza cambiar afipEnabled si hay borradores sin CAE', async () => {
+  it('rechaza cambiar afipEnabled si hay borradores sin CAE (los borradores de venta se anulan, no se eliminan)', async () => {
     db.drafts = 2;
     await expect(updatePointOfSale('pos-1', input(true))).rejects.toThrow(
-      'Confirmá o eliminá los borradores de este punto de venta antes de cambiar la facturación electrónica'
+      'Confirmá o anulá los borradores de este punto de venta antes de cambiar la facturación electrónica'
     );
     expect(db.lastWhere).toMatchObject({
       where: { pointOfSaleId: 'pos-1', status: 'DRAFT', cae: null },
@@ -92,5 +92,13 @@ describe('createPointOfSale con facturación electrónica', () => {
   it('crea un punto de venta manual sin credencial', async () => {
     db.credentials = 0;
     await expect(createPointOfSale(input(false))).resolves.toMatchObject({ afipEnabled: false });
+  });
+});
+
+describe('countNumberedVouchers', () => {
+  it('cuenta los comprobantes con número del punto de venta (aviso al habilitar la facturación electrónica)', async () => {
+    db.drafts = 7;
+    await expect(countNumberedVouchers('pos-1')).resolves.toBe(7);
+    expect(db.lastWhere).toEqual({ where: { pointOfSaleId: 'pos-1', companyId: 'company-1', number: { not: null } } });
   });
 });

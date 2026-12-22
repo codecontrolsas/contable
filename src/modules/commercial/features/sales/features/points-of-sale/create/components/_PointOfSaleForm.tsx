@@ -1,6 +1,6 @@
 'use client';
 
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
@@ -33,9 +33,11 @@ interface PointOfSaleFormProps {
   };
   /** La empresa tiene una credencial de ARCA activa con certificado (viene del servidor) */
   hasArcaCredential: boolean;
+  /** Comprobantes con número del punto de venta (solo al editar, viene del servidor) */
+  numberedVouchers?: number;
 }
 
-export function PointOfSaleForm({ pointOfSale, hasArcaCredential }: PointOfSaleFormProps) {
+export function PointOfSaleForm({ pointOfSale, hasArcaCredential, numberedVouchers = 0 }: PointOfSaleFormProps) {
   const router = useRouter();
   const isEditing = Boolean(pointOfSale);
 
@@ -48,6 +50,10 @@ export function PointOfSaleForm({ pointOfSale, hasArcaCredential }: PointOfSaleF
       afipEnabled: pointOfSale?.afipEnabled ?? false,
     },
   });
+
+  // Habilitar la factura electrónica en un PV con comprobantes numerados: ARCA asigna los números
+  const afipEnabled = useWatch({ control: form.control, name: 'afipEnabled' });
+  const showSequenceWarning = Boolean(pointOfSale && !pointOfSale.afipEnabled && afipEnabled && numberedVouchers > 0);
 
   const onSubmit = async (data: FormInput) => {
     try {
@@ -149,6 +155,15 @@ export function PointOfSaleForm({ pointOfSale, hasArcaCredential }: PointOfSaleF
                       >
                         Configurá ARCA
                       </Link>
+                    </p>
+                  )}
+                  {showSequenceWarning && (
+                    <p className="text-sm text-amber-600" data-cy="afip-sequence-warning">
+                      Este punto de venta ya tiene {numberedVouchers}{' '}
+                      {numberedVouchers === 1 ? 'comprobante numerado' : 'comprobantes numerados'}. Con la
+                      facturación electrónica los números los asigna ARCA: si la secuencia de ARCA para este
+                      punto de venta no coincide con la local, la confirmación va a fallar. Conviene usar un
+                      punto de venta dado de alta solo para factura electrónica.
                     </p>
                   )}
                 </div>

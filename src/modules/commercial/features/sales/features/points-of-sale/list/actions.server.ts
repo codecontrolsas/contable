@@ -25,6 +25,15 @@ export async function hasActiveArcaCredential(): Promise<boolean> {
   return (await countActiveArcaCredentials(companyId)) > 0;
 }
 
+// Comprobantes con número del punto de venta: al habilitar la facturación electrónica los números
+// pasa a asignarlos ARCA, y si su secuencia no coincide con la local la confirmación falla
+export async function countNumberedVouchers(pointOfSaleId: string): Promise<number> {
+  await checkPermission('commercial.points-of-sale', 'view', { redirect: true });
+  const companyId = await getActiveCompanyId();
+  if (!companyId) throw new Error('No hay empresa activa');
+  return prisma.salesInvoice.count({ where: { pointOfSaleId, companyId, number: { not: null } } });
+}
+
 // Obtener todos los puntos de venta de la empresa
 export async function getPointsOfSale() {
   await checkPermission('commercial.points-of-sale', 'view', { redirect: true });
@@ -226,7 +235,7 @@ export async function updatePointOfSale(id: string, data: unknown) {
       });
       if (drafts > 0) {
         throw new Error(
-          'Confirmá o eliminá los borradores de este punto de venta antes de cambiar la facturación electrónica'
+          'Confirmá o anulá los borradores de este punto de venta antes de cambiar la facturación electrónica'
         );
       }
     }
