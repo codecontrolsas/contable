@@ -29,6 +29,7 @@ import {
 import { BANK_MOVEMENT_TYPE_LABELS } from '../../../../shared/validators';
 import { getMovementColumns } from '../columns';
 import { _GenerateDocumentFromMovement } from './_GenerateDocumentFromMovement';
+import { _AssignAccountDialog } from './_AssignAccountDialog';
 import type { MovementRowUsage } from '../../../../shared/bank-movement-usage/row-usage';
 import type { MovementDocumentKind } from '../../../../shared/bank-movement-usage/types';
 import { usePermissions } from '@/shared/hooks/usePermissions';
@@ -72,6 +73,7 @@ export function _BankMovementsTable({ data, totalRows, searchParams, bankAccount
   const [isExporting, setIsExporting] = useState(false);
   const [movementToDelete, setMovementToDelete] = useState<BankMovement | null>(null);
   const [generating, setGenerating] = useState<{ kind: MovementDocumentKind; usage: MovementRowUsage } | null>(null);
+  const [assigningMovementId, setAssigningMovementId] = useState<string | null>(null);
   const { hasPermission } = usePermissions();
 
   const handleToggleReconcile = async (movement: BankMovement) => {
@@ -249,6 +251,8 @@ export function _BankMovementsTable({ data, totalRows, searchParams, bankAccount
       onGenerate: (kind, usage) => setGenerating({ kind, usage }),
       canCreatePaymentOrder,
       canCreateReceipt,
+      canAssignAccount: canReconcile,
+      onAssignAccount: (usage) => setAssigningMovementId(usage.prefill.movementId),
     }),
     [isLoading, canReconcile, canDelete, canCreatePaymentOrder, canCreateReceipt]
   );
@@ -316,6 +320,15 @@ export function _BankMovementsTable({ data, totalRows, searchParams, bankAccount
           prefill={generating.usage.prefill}
           open
           onOpenChange={(next) => !next && setGenerating(null)}
+        />
+      )}
+
+      {assigningMovementId && (
+        <_AssignAccountDialog
+          key={assigningMovementId}
+          movementId={assigningMovementId}
+          open
+          onOpenChange={(next) => !next && setAssigningMovementId(null)}
         />
       )}
 

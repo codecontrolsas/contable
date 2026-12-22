@@ -60,6 +60,8 @@ interface MovementColumnsProps {
   onGenerate?: (kind: MovementDocumentKind, usage: MovementRowUsage) => void;
   canCreatePaymentOrder?: boolean;
   canCreateReceipt?: boolean;
+  canAssignAccount?: boolean;
+  onAssignAccount?: (usage: MovementRowUsage) => void;
 }
 
 export function getMovementColumns({
@@ -71,6 +73,8 @@ export function getMovementColumns({
   onGenerate,
   canCreatePaymentOrder = false,
   canCreateReceipt = false,
+  canAssignAccount = false,
+  onAssignAccount,
 }: MovementColumnsProps): ColumnDef<BankMovement>[] {
   return [
     {
@@ -278,7 +282,7 @@ export function getMovementColumns({
         );
       },
     },
-    ...((canDelete && onDelete) || onGenerate
+    ...((canDelete && onDelete) || onGenerate || onAssignAccount
       ? [
           {
             id: 'actions',
@@ -293,12 +297,14 @@ export function getMovementColumns({
 
               return (
                 <div className="flex items-center justify-end">
-                  {onGenerate && (
+                  {(onGenerate || onAssignAccount) && (
                     <_MovementRowMenu
                       usage={movement.usage}
                       canCreatePaymentOrder={canCreatePaymentOrder}
                       canCreateReceipt={canCreateReceipt}
-                      onGenerate={onGenerate}
+                      canAssignAccount={canAssignAccount}
+                      onAssignAccount={onAssignAccount}
+                      onGenerate={onGenerate ?? (() => undefined)}
                     />
                   )}
                   {isDeletable && onDelete && (

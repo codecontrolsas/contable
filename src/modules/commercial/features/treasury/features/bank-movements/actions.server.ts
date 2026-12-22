@@ -18,8 +18,11 @@ import { bankMovementSchema, bankTransferSchema, type BankMovementFormData, type
 import { checkPermission } from '@/shared/lib/permissions';
 import moment from 'moment';
 import { createJournalEntryForBankMovement } from './lib/journal-entry.server';
+import { isIncomeBankMovementType } from './lib/movement-direction';
+import { loadMovementUsage } from '../../shared/bank-movement-usage/usage.server';
+import { toActionResult, UserFacingError, type ActionResult } from '@/shared/utils/action-result';
 import { buildMovementRowUsage } from '../../shared/bank-movement-usage/row-usage';
-import { INCOMING_DOCUMENT_TYPES } from '../../shared/bank-movement-usage/rules';
+import { INCOMING_DOCUMENT_TYPES, movementBlocker } from '../../shared/bank-movement-usage/rules';
 import { suggestPartiesByTaxId } from './lib/suggest-party.server';
 
 /**
@@ -76,7 +79,7 @@ export async function createBankMovement(data: BankMovementFormData) {
     }
 
     const amount = new Prisma.Decimal(validated.amount);
-    const isIncome = ['DEPOSIT', 'TRANSFER_IN', 'INTEREST', 'CHECK'].includes(validated.type);
+    const isIncome = isIncomeBankMovementType(validated.type);
 
     // Crear movimiento, actualizar saldo y generar asiento en transacción
     const movement = await prisma.$transaction(async (tx) => {
@@ -472,6 +475,90 @@ export async function getAccountsForBankMovement() {
     logger.error('Error al obtener cuentas contables', { data: { error } });
     return [];
   }
+}
+
+/**
+ * Asigna una cuenta contable a un movimiento que no tiene asiento ni documento:
+ * crea el asiento propio del movimiento con la fecha del movimiento.
+ */
+export async function assignBankMovementAccount(
+  movementId: string,
+  accountId: string
+): Promise<ActionResult<{ entryNumber: number }>> {
+  await checkPermission('commercial.treasury.bank-accounts', 'update', { redirect: true });
+
+  return toActionResult(
+    async () => {
+      const companyId = await getActiveCompanyId();
+      if (!companyId) throw new UserFacingError('No hay una empresa activa');
+
+      const entryNumber = await prisma.$transaction(async (tx) => {
+        const usage = await loadMovementUsage(tx, companyId, movementId);
+        if (!usage) throw new UserFacingError('Movimiento no encontrado');
+        if (usage.journalEntry) throw new UserFacingError('El movimiento ya tiene asiento propio');
+
+        const rowUsage = buildMovementRowUsage({
+          ...usage,
+          amount: Number(usage.amount),
+          ownEntryNumber: null,
+          pendingDocument: null,
+          suggestedPartyId: null,
+        });
+        if (!rowUsage.canAssignAccount) {
+          const direction = (INCOMING_DOCUMENT_TYPES as readonly string[]).includes(usage.type) ? 'INCOMING' : 'OUTGOING';
+          throw new UserFacingError(
+            movementBlocker(usage, direction) ?? 'Este tipo de movimiento no admite asignar una cuenta contable'
+          );
+        }
+
+        const counterpart = await tx.account.findFirst({
+          where: { id: accountId, companyId, isActive: true },
+          select: { id: true },
+        });
+        if (!counterpart) throw new UserFacingError('Cuenta contable no encontrada o inactiva');
+
+        const bankAccount = await tx.bankAccount.findFirst({
+          where: { id: usage.bankAccountId, companyId },
+          select: { accountId: true, bankName: true, accountNumber: true },
+        });
+        if (!bankAccount?.accountId) {
+          throw new UserFacingError('La cuenta bancaria no tiene cuenta contable asociada');
+        }
+
+        const entry = await createJournalEntryForBankMovement(
+          {
+            companyId,
+            date: usage.date,
+            description: usage.description,
+            amount: Number(usage.amount),
+            isIncome: isIncomeBankMovementType(usage.type),
+            bankAccountId: bankAccount.accountId,
+            counterpartAccountId: counterpart.id,
+            bankName: bankAccount.bankName,
+            accountNumber: bankAccount.accountNumber,
+          },
+          tx
+        );
+        if (!entry) throw new UserFacingError('Falta la configuración contable de la empresa');
+
+        const result = await tx.bankMovement.updateMany({
+          where: { id: movementId, companyId, journalEntryId: null, paymentOrderId: null, receiptId: null },
+          data: { journalEntryId: entry.id, pendingDocument: null },
+        });
+        if (result.count !== 1) {
+          throw new UserFacingError(
+            'El movimiento bancario cambió mientras se preparaba el documento: recargá la página'
+          );
+        }
+        return entry.number;
+      });
+
+      revalidatePath('/dashboard/commercial/treasury/bank-accounts');
+      return { entryNumber };
+    },
+    'No se pudo asignar la cuenta contable',
+    (error) => logger.error('Error al asignar cuenta contable al movimiento', { data: { error, movementId } })
+  );
 }
 
 /**

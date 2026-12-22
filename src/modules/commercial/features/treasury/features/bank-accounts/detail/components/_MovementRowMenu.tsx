@@ -1,6 +1,6 @@
 'use client';
 
-import { FilePlus2, MoreHorizontal } from 'lucide-react';
+import { BookPlus, FilePlus2, MoreHorizontal } from 'lucide-react';
 
 import { Button } from '@/shared/components/ui/button';
 import {
@@ -16,15 +16,18 @@ interface Props {
   usage?: MovementRowUsage;
   canCreatePaymentOrder: boolean;
   canCreateReceipt: boolean;
+  canAssignAccount?: boolean;
+  onAssignAccount?: (usage: MovementRowUsage) => void;
   onGenerate: (kind: MovementDocumentKind, usage: MovementRowUsage) => void;
 }
 
 /** Menú de la fila: generar OP o recibo desde el movimiento, según permisos y estado. */
-export function _MovementRowMenu({ usage, canCreatePaymentOrder, canCreateReceipt, onGenerate }: Props) {
+export function _MovementRowMenu({ usage, canCreatePaymentOrder, canCreateReceipt, canAssignAccount, onAssignAccount, onGenerate }: Props) {
   if (!usage) return null;
   const showPaymentOrder = usage.canGeneratePaymentOrder && canCreatePaymentOrder;
   const showReceipt = usage.canGenerateReceipt && canCreateReceipt;
-  if (!showPaymentOrder && !showReceipt) return null;
+  const showAssign = Boolean(canAssignAccount && onAssignAccount && usage.canAssignAccount);
+  if (!showPaymentOrder && !showReceipt && !showAssign) return null;
 
   return (
     <DropdownMenu>
@@ -44,6 +47,12 @@ export function _MovementRowMenu({ usage, canCreatePaymentOrder, canCreateReceip
           <DropdownMenuItem onClick={() => onGenerate('RECEIPT', usage)}>
             <FilePlus2 className="mr-2 h-4 w-4" />
             Generar recibo
+          </DropdownMenuItem>
+        )}
+        {showAssign && (
+          <DropdownMenuItem onClick={() => onAssignAccount?.(usage)}>
+            <BookPlus className="mr-2 h-4 w-4" />
+            Asignar cuenta contable
           </DropdownMenuItem>
         )}
       </DropdownMenuContent>
