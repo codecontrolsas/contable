@@ -14,10 +14,10 @@ import { downscaleImage } from '@/shared/utils/downscale-image';
 import type { ProductSelectItem, SupplierSelectItem } from '../../list/actions.server';
 import { buildReading, manualReading } from '../../shared/reading-form';
 import { readPurchaseInvoiceFile } from '../reading-actions.server';
-import { createReadingRequests, sendReading, type ReadingRequest } from '../reading-requests';
-import { _FilePreview } from './_FilePreview';
+import { createReadingRequests, sendReading, type ReadingRequest } from '@/modules/commercial/shared/document-reading/reading-requests';
+import { _FilePreview } from '@/modules/commercial/shared/components/document-reading/_FilePreview';
 import { _PurchaseInvoiceForm } from './_PurchaseInvoiceForm';
-import { _ReadingError } from './_ReadingError';
+import { _ReadingError } from '@/modules/commercial/shared/components/document-reading/_ReadingError';
 
 const FROM_FILE_URL = '/dashboard/commercial/purchases/new?origen=archivo';
 

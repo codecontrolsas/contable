@@ -11,7 +11,7 @@ import {
   AlertDialogTitle,
 } from '@/shared/components/ui/alert-dialog';
 import { formatCurrency } from '@/shared/utils/formatters';
-import type { TotalCheck } from '../../shared/total-check';
+import type { TotalCheck } from '@/modules/commercial/shared/document-reading/types';
 
 interface TotalMismatchDialogProps {
   /** null: cerrado. */

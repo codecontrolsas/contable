@@ -4,6 +4,12 @@ import type { ReviewField } from '@/shared/lib/document-ai/invoice-schema';
 import type { ReadInvoice } from '@/shared/lib/document-ai/normalize';
 import { formatCurrency } from '@/shared/utils/formatters';
 import { parseImportedDate } from '@/shared/utils/import-dates';
+import {
+  readAmount,
+  roundTo,
+  toCents,
+  withPositiveCreditNote,
+} from '@/modules/commercial/shared/document-reading/reading-helpers';
 import { matchIibbJurisdiction } from '@/modules/commercial/shared/iibb-jurisdictions';
 import type { ProductSelectItem, SupplierSelectItem } from '../list/actions.server';
 import {
@@ -57,13 +63,6 @@ interface DraftLine {
 /** Alícuotas que ofrece el formulario. */
 const VAT_RATES = [0, 2.5, 5, 10.5, 21, 27];
 
-/** Redondea sin arrastrar errores de coma flotante. */
-function roundTo(value: number, decimals: number): number {
-  const factor = 10 ** decimals;
-  return Math.round(Number((value * factor).toPrecision(12))) / factor;
-}
-
-const toCents = (value: number): number => Math.round(roundTo(value, 2) * 100);
 const centsToText = (cents: number): string => String(cents / 100);
 const onlyDigits = (value: string | null): string => (value ?? '').replace(/\D/g, '');
 const normalizeText = (value: string | null): string => (value ?? '').trim().toLowerCase();
@@ -121,39 +120,6 @@ function amountsDisagree({ quantity, unitPrice, subtotal }: ReadLine): boolean {
   if (quantity === null || unitPrice === null || subtotal === null) return false;
   const difference = roundTo(Math.abs(quantity * unitPrice - subtotal), 4);
   return difference > 0.01 && difference > roundTo(Math.abs(subtotal) * 0.01, 4);
-}
-
-/** Importe de la línea: el subtotal, o precio × cantidad; null si no se leyó. */
-function readAmount(line: ReadLine): number | null {
-  return line.subtotal ?? (line.unitPrice === null ? null : line.unitPrice * (line.quantity ?? 1));
-}
-
-const absolute = (value: number | null): number | null => (value === null ? null : Math.abs(value));
-
-/**
- * Hay notas de crédito que imprimen todos los importes en negativo: se cargan en positivo, porque el
- * tipo de comprobante ya dice que restan. Si solo algunas líneas son negativas, son descuentos y se
- * reparten como en una factura. Devuelve la misma lectura si no hay nada que dar vuelta.
- */
-function withPositiveCreditNote(reading: ReadInvoice): ReadInvoice {
-  if (!reading.voucherType?.startsWith('NOTA_CREDITO_')) return reading;
-  const amounts = reading.lines.map(readAmount).filter((amount) => amount !== null);
-  if (!amounts.some((amount) => amount < 0) || amounts.some((amount) => amount > 0)) return reading;
-  return {
-    ...reading,
-    lines: reading.lines.map((line) => ({
-      ...line,
-      quantity: absolute(line.quantity),
-      unitPrice: absolute(line.unitPrice),
-      subtotal: absolute(line.subtotal),
-    })),
-    perceptions: reading.perceptions.map((item) => ({
-      ...item,
-      baseAmount: absolute(item.baseAmount),
-      amount: absolute(item.amount),
-    })),
-    total: absolute(reading.total),
-  };
 }
 
 function draftLine(line: ReadLine, rate: number, vatIncluded: boolean): DraftLine {

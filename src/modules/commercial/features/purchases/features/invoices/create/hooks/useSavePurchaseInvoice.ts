@@ -10,7 +10,7 @@ import { describeError } from '@/shared/utils/describe-error';
 import { createPurchaseInvoice, updatePurchaseInvoice } from '../../list/actions.server';
 import type { PurchaseInvoiceFormInput } from '../../shared/validators';
 import { attachPurchaseInvoiceFile } from '../reading-actions.server';
-import { createSingleSave, type SavedInvoice } from '../single-save';
+import { createSingleSave, type SavedInvoice } from '@/modules/commercial/shared/document-reading/single-save';
 
 interface UseSavePurchaseInvoiceParams {
   mode: 'create' | 'edit';

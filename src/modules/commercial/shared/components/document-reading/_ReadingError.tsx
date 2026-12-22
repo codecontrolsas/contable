@@ -14,7 +14,7 @@ import {
 } from '@/shared/components/ui/alert-dialog';
 import { Button } from '@/shared/components/ui/button';
 import { Card } from '@/shared/components/ui/card';
-import type { OfferedAlternative } from '../reading.types';
+import type { OfferedAlternative } from '@/modules/commercial/shared/document-reading/types';
 
 interface ReadingErrorProps {
   message: string;

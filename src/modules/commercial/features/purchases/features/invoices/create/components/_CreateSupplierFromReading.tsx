@@ -29,8 +29,8 @@ import type { SupplierSelectItem } from '../../list/actions.server';
 import type { NewSupplierData } from '../reading.types';
 import { createSupplierFromReading } from '../supplier-actions.server';
 import { newSupplierSchema, type NewSupplierInput } from '../supplier.validators';
-import { _OptionSelect } from './_OptionSelect';
-import { _ReviewHint } from './_ReviewHint';
+import { _OptionSelect } from '@/modules/commercial/shared/components/document-reading/_OptionSelect';
+import { _ReviewHint } from '@/modules/commercial/shared/components/document-reading/_ReviewHint';
 
 const TAX_CONDITIONS = Object.entries(SUPPLIER_TAX_CONDITION_LABELS);
 

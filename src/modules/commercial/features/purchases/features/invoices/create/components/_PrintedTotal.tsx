@@ -8,7 +8,7 @@ import { formatCurrency } from '@/shared/utils/formatters';
 import { checkPrintedTotal, type TotalCheck } from '../../shared/total-check';
 import type { PurchaseInvoiceFormInput } from '../../shared/validators';
 import { useAmountValues } from './_PurchaseTotals';
-import { _ReviewHint } from './_ReviewHint';
+import { _ReviewHint } from '@/modules/commercial/shared/components/document-reading/_ReviewHint';
 
 function TotalCheckMessage({ check }: { check: TotalCheck | null }) {
   if (!check) {
