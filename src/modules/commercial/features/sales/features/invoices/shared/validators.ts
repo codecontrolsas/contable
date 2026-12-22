@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { normalizeCuit } from '@/shared/lib/document-ai/normalize';
 
 // Schema para línea de factura
 export const invoiceLineSchema = z.object({
@@ -141,3 +142,28 @@ export const INVOICE_STATUS_LABELS = {
   PARTIAL_PAID: 'Parcialmente Cobrada',
   CANCELLED: 'Anulada',
 } as const;
+
+// Factura de venta ya emitida (número, CAE y vencimiento vienen del archivo)
+export const createIssuedInvoiceSchema = createInvoiceSchema
+  .safeExtend({
+    number: z.coerce.number().int().min(1).max(99999999),
+    cae: z.string().regex(/^\d{14}$/, 'El CAE tiene 14 dígitos').nullable(),
+    caeExpiryDate: z.coerce.date().nullable(),
+    printedTotal: z.coerce.number().nullable(),
+  })
+  .refine((data) => (data.cae === null) === (data.caeExpiryDate === null), {
+    message: 'Cargá el vencimiento del CAE',
+    path: ['caeExpiryDate'],
+  });
+
+export type CreateIssuedInvoiceInput = z.infer<typeof createIssuedInvoiceSchema>;
+
+// Cliente leído de una factura: CUIT vacío o de 11 dígitos con verificador válido
+export const newCustomerSchema = z.object({
+  name: z.string().trim().min(1, 'Ingresá el nombre'),
+  taxId: z
+    .string()
+    .trim()
+    .refine((value) => value === '' || normalizeCuit(value) !== null, 'El CUIT no es válido'),
+  taxCondition: z.enum(['RESPONSABLE_INSCRIPTO', 'MONOTRIBUTISTA', 'EXENTO', 'CONSUMIDOR_FINAL']),
+});
