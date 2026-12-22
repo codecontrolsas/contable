@@ -10,7 +10,7 @@ import {
   buildSoapEnvelope,
   parseWsaaResponse,
 } from './utils';
-import { decrypt } from '../features/credentials/actions.server';
+import { decryptCredential } from '@/shared/lib/crypto/credentials.server';
 
 // ============================================
 // WSAA — Web Service de Autenticación y Autorización
@@ -44,8 +44,8 @@ export async function getTokenSign(
 
   // Descifrar credenciales y solicitar nuevo token
   const credWithBuffers = {
-    certificate: decrypt(Buffer.from(credential.certificate)),
-    privateKey: decrypt(Buffer.from(credential.privateKey)),
+    certificate: decryptCredential(Buffer.from(credential.certificate)),
+    privateKey: decryptCredential(Buffer.from(credential.privateKey)),
     cuit: credential.cuit,
   };
   const result = await loginCms(credWithBuffers, environment, service);

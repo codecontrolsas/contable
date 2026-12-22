@@ -1,1 +1,1 @@
-export { getArcaCredentials, saveArcaCredential, deleteArcaCredential, decrypt } from './actions.server';
+export { getArcaCredentials, saveArcaCredential, deleteArcaCredential } from './actions.server';
