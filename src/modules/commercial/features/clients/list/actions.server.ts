@@ -5,6 +5,7 @@ import { logger } from '@/shared/lib/logger';
 import { checkPermission } from '@/shared/lib/permissions';
 import { prisma } from '@/shared/lib/prisma';
 import { buildFiltersWhere } from '@/shared/components/common/DataTable/helpers';
+import { describeError } from '@/shared/utils/describe-error';
 import { revalidatePath } from 'next/cache';
 
 interface GetClientsParams {
@@ -242,7 +243,8 @@ export async function createClient(input: CreateClientInput) {
     revalidatePath('/dashboard/company/commercial/contacts');
     return client;
   } catch (error) {
-    logger.error('Error creating client', { data: { error, input } });
+    // Sin `input` ni el error completo: traen nombre, CUIT y contacto del cliente.
+    logger.error('Error creating client', { data: { companyId, error: describeError(error) } });
     throw new Error('Error al crear el cliente');
   }
 }
