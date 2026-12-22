@@ -25,6 +25,12 @@ Requisitos:
 
 ---
 
+## Zona horaria (TZ)
+
+**No se define `TZ` en el contenedor ni en la plataforma** (ni Docker ni nixpacks): el servidor corre en UTC. Fijar un `TZ` global cambia los limites de dia de todo el servidor y desplaza los reportes contables (rangos de fechas armados con `setHours`/moment locales, asientos guardados a 00:00 UTC).
+
+Las fechas fiscales (fecha de emision de los comprobantes, `CbteFch` y demas fechas que se informan a ARCA, ventana de fechas, PDF y QR, vencimiento del CAE) no dependen de la zona del servidor: usan el **offset fijo de Argentina (-03:00, sin horario de verano)** a traves de `toFiscalDate` / `formatFiscalDate` / `parseFiscalDate` (`src/shared/utils/fiscal-date.ts`), el mismo criterio que `import-dates.ts`.
+
 ## Migracion de facturas de compra (carga desde archivo)
 
 El release que agrega la carga de facturas de compra desde archivo incluye la migracion `20261221140000_purchase_invoice_unique_voucher_type`. Se aplica con el paso normal del deploy (`prisma migrate deploy` del entrypoint), sin pasos manuales. **Cambia el indice unico de `purchase_invoices`** para incluir el tipo de comprobante: pasa de `(company_id, supplier_id, full_number)` a `(company_id, supplier_id, voucher_type, full_number)`. Solo relaja la restriccion, asi que no puede fallar por datos existentes.

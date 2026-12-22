@@ -62,6 +62,7 @@ export const PERMISSION_MODULE_MAP: Record<string, ActivatableModule> = {
 
   // Commercial and all sub-modules
   commercial: 'commercial',
+  'commercial.arca': 'commercial',
 
   // Company config that depends on parent modules
   // Centros de costo los usan asientos y facturas de compra: dependen de Contabilidad

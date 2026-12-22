@@ -16,6 +16,7 @@ import {
 } from '@/shared/components/ui/dropdown-menu';
 import { DataTableColumnHeader } from '@/shared/components/common/DataTable';
 import { VOUCHER_TYPE_LABELS, INVOICE_STATUS_LABELS } from '../shared/validators';
+import { canCancelInvoice, getArcaStatus } from '../shared/arca-status';
 import type { getInvoices } from './actions.server';
 
 type Invoice = Awaited<ReturnType<typeof getInvoices>>[number];
@@ -60,6 +61,19 @@ function getStatusBadge(status: string) {
     default:
       return <Badge variant="outline">{status}</Badge>;
   }
+}
+
+function getArcaBadge(invoice: Invoice) {
+  const arcaStatus = getArcaStatus({
+    status: invoice.status,
+    cae: invoice.cae,
+    afipEnabled: invoice.pointOfSale.afipEnabled,
+    arcaEnvironment: invoice.arcaEnvironment,
+  });
+  if (arcaStatus === 'AUTHORIZED') return <Badge variant="success">Autorizada</Badge>;
+  if (arcaStatus === 'HOMOLOGATION') return <Badge variant="warning">Homologación</Badge>;
+  if (arcaStatus === 'DRAFT') return <Badge variant="outline">Borrador</Badge>;
+  return <span className="text-muted-foreground">—</span>;
 }
 
 interface ColumnsProps {
@@ -144,6 +158,12 @@ export function getColumns({ onView, onEdit, onConfirm, onCancel, onAttach }: Co
       cell: ({ row }) => getStatusBadge(row.original.status),
     },
     {
+      id: 'arca',
+      meta: { title: 'ARCA' },
+      header: () => <div>ARCA</div>,
+      cell: ({ row }) => <div data-testid="invoice-arca-status">{getArcaBadge(row.original)}</div>,
+    },
+    {
       id: 'document',
       meta: { title: 'Adj.' },
       header: () => <div className="text-center">Adj.</div>,
@@ -200,7 +220,7 @@ export function getColumns({ onView, onEdit, onConfirm, onCancel, onAttach }: Co
                 <Paperclip className="mr-2 h-4 w-4" />
                 {invoice.documentUrl ? 'Ver Adjunto' : 'Adjuntar Documento'}
               </DropdownMenuItem>
-              {!isCancelled && onCancel && (
+              {!isCancelled && onCancel && canCancelInvoice(invoice) && (
                 <>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={() => onCancel(invoice)} className="text-destructive">

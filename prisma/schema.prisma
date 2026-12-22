@@ -2764,7 +2764,7 @@ model SalesInvoice {
 
   // Numeración
   voucherType VoucherType @map("voucher_type")
-  number      Int // Número de comprobante
+  number      Int? // Número de comprobante (null = borrador en PV electrónico; lo asigna ARCA al confirmar)
   fullNumber  String      @map("full_number") // 0001-00000123
 
   // Fechas
@@ -2774,6 +2774,8 @@ model SalesInvoice {
   // AFIP
   cae           String? // Código de Autorización Electrónico
   caeExpiryDate DateTime? @map("cae_expiry_date")
+  // Ambiente de ARCA que dio el CAE (HOMOLOGACION | PRODUCCION). null = CAE cargado a mano ("ya emitida")
+  arcaEnvironment String? @map("arca_environment") @db.VarChar(15)
 
   // Importes
   subtotal    Decimal @default(0) @db.Decimal(12, 2) // Base imponible
@@ -4378,13 +4380,23 @@ model ArcaCredential {
   id          String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   companyId   String  @map("company_id") @db.Uuid
   cuit        String  @db.VarChar(13)
-  certificate Bytes
+  certificate Bytes? // null = CSR generado, esperando el .crt
   privateKey  Bytes   @map("private_key")
   environment String  @default("HOMOLOGACION") @db.VarChar(20)
+
+  // Una sola credencial activa por empresa (índice único parcial en la migración)
+  isActive             Boolean   @default(false) @map("is_active")
+  certificateExpiresAt DateTime? @map("certificate_expires_at")
+  alias                String?   @db.VarChar(60) // CN usado en el CSR
 
   token       String?   @db.Text
   sign        String?   @db.Text
   tokenExpiry DateTime? @map("token_expiry")
+
+  // TA del padrón (ws_sr_constancia_inscripcion): WSAA no permite pedir otro mientras hay uno vigente
+  padronToken       String?   @map("padron_token") @db.Text
+  padronSign        String?   @map("padron_sign") @db.Text
+  padronTokenExpiry DateTime? @map("padron_token_expiry")
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 

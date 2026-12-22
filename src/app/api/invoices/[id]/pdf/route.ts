@@ -11,6 +11,7 @@ import { getActiveCompanyId } from '@/shared/lib/company';
 import { logger } from '@/shared/lib/logger';
 import { generateInvoicePDF, getInvoiceFileName } from '@/modules/commercial/features/sales/shared/pdf/generator';
 import { mapInvoiceDataForPDF } from '@/modules/commercial/features/sales/shared/pdf/data-mapper';
+import { resolveArcaQrSource } from '@/modules/commercial/features/sales/shared/pdf/qr-source.server';
 import { VOUCHER_TYPE_LABELS, INVOICE_STATUS_LABELS } from '@/modules/commercial/features/sales/features/invoices/shared/validators';
 import type { LinkedDocumentsData, LinkedDocumentSection } from '@/modules/commercial/shared/pdf/linked-documents-types';
 import type { SalesInvoiceStatus } from '@/generated/prisma/enums';
@@ -174,11 +175,18 @@ export async function GET(
 
     // Mapear datos al formato del PDF
     const templateConfig = await getDocumentTemplateConfig(companyId, 'SALES_INVOICE');
-    const pdfData = mapInvoiceDataForPDF(
+    // QR: CUIT emisor y receptor tal como se autorizaron (no cambian si se edita la empresa o el cliente)
+    const arcaQr = await resolveArcaQrSource(prisma, {
+      companyId,
+      cae: invoice.cae,
+      arcaEnvironment: invoice.arcaEnvironment,
+    });
+    const pdfData = await mapInvoiceDataForPDF(
       invoice as any,
       company,
       await getLogoAsDataUri(companyId) ?? undefined,
-      templateConfig
+      templateConfig,
+      arcaQr
     );
 
     // Agregar documentos vinculados si se solicitaron

@@ -192,6 +192,7 @@ export async function getPermissionsConfig() {
         { key: MODULES['commercial.products'], label: 'Productos' },
         { key: MODULES['commercial.price-lists'], label: 'Listas de Precios' },
         { key: MODULES['commercial.points-of-sale'], label: 'Puntos de Venta' },
+        { key: MODULES['commercial.arca'], label: 'ARCA (Factura electrónica)' },
         { key: MODULES['commercial.invoices'], label: 'Facturas de Venta' },
         { key: MODULES['commercial.purchases'], label: 'Facturas de Compra' },
         { key: MODULES['commercial.purchase-orders'], label: 'Órdenes de Compra' },

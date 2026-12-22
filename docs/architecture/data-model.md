@@ -205,10 +205,12 @@ Resolucion: Owner/Developer → acceso total. Otros → rol base + overrides ind
 
 | Modelo | Descripcion | Campos clave |
 |--------|-------------|--------------|
-| `SalesPointOfSale` | Punto de venta | name, number |
-| `SalesInvoice` | Factura de venta | voucherType, number, status, subtotal, taxAmount, total, clientId, currency, exchangeRate, foreignTotal (moneda de referencia), generatedByReceiptId (ND/NC por diferencia de cambio) |
+| `SalesPointOfSale` | Punto de venta | name, number, afipEnabled (electrónico: requiere credencial ARCA activa) |
+| `SalesInvoice` | Factura de venta | voucherType, number (null = borrador en PV electrónico; lo asigna ARCA al confirmar), fullNumber ('NNNN-BORRADOR' mientras tanto), cae, caeExpiryDate, arcaEnvironment (ambiente de ARCA que dio el CAE; null = cargado a mano), status, subtotal, taxAmount, total, clientId, currency, exchangeRate, foreignTotal (moneda de referencia), generatedByReceiptId (ND/NC por diferencia de cambio) |
 | `SalesInvoiceLine` | Linea de factura | productId, quantity, unitPrice, taxRate, total |
 | `SalesCreditNoteApplication` | Aplicacion de NC a factura | creditNoteId, invoiceId, amount |
+| `ArcaCredential` | Credencial ARCA por empresa y ambiente (`arca_credentials`) | cuit, certificate (null = CSR pendiente) y privateKey cifrados AES-256-GCM, environment (HOMOLOGACION/PRODUCCION), isActive (una activa por empresa, índice único parcial), certificateExpiresAt, alias, token/sign/tokenExpiry (TA de wsfe), padronToken/padronSign/padronTokenExpiry (TA del padrón) |
+| `ArcaRequest` | Registro de cada pedido a ARCA (`arca_requests`) | companyId, invoiceId?, service, method (FECAESolicitar…), request, response, cae, result (A/R), observations. Se escribe fuera de la transacción de confirmación; `response.noResponse` marca los pedidos sin respuesta (recuperables); una fila posterior con `response.resolved = 'not-authorized'` los cierra cuando ARCA confirma que no se autorizaron. El `request` de FECAESolicitar lleva `_emisor` (CUIT y ambiente) y, en las ND/NC por diferencia de cambio, `_context` (recibo + factura original + tipo) |
 
 **Enums:**
 - `VoucherType`: FACTURA_A, FACTURA_B, FACTURA_C, NOTA_CREDITO_A/B/C, NOTA_DEBITO_A/B/C, RECIBO_X

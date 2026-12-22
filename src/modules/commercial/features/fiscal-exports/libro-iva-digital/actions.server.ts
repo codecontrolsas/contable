@@ -5,15 +5,15 @@ import { logger } from '@/shared/lib/logger';
 import { getActiveCompanyId } from '@/shared/lib/company';
 import { checkPermission } from '@/shared/lib/permissions';
 import moment from 'moment';
-import { VOUCHER_TYPE_MAP, IVA_RATE_MAP, DOC_TIPO_MAP } from '@/modules/commercial/features/arca/services/utils';
+import { ARCA_DOC_TYPE, VAT_RATE_TO_ARCA_ID, VOUCHER_TYPE_TO_ARCA_CODE } from '@/shared/lib/arca/constants';
 import { formatVentasCabecera, formatComprasCabecera, formatAlicuota } from './formatters';
 import type { LibroIVACabecera, LibroIVAAlicuota, LibroIVAResult } from './types';
 
 /** El CUIT o DNI puede venir con guiones o puntos: el tipo se decide por la cantidad de dígitos */
 function parseTaxId(taxId: string | null) {
   const numero = (taxId ?? '').replace(/\D/g, '');
-  if (!numero) return { codigo: DOC_TIPO_MAP.SIN_IDENTIFICAR, numero: '0' };
-  return { codigo: numero.length === 11 ? DOC_TIPO_MAP.CUIT : DOC_TIPO_MAP.DNI, numero };
+  if (!numero) return { codigo: ARCA_DOC_TYPE.SIN_IDENTIFICAR, numero: '0' };
+  return { codigo: numero.length === 11 ? ARCA_DOC_TYPE.CUIT : ARCA_DOC_TYPE.DNI, numero };
 }
 
 // ============================================
@@ -62,7 +62,9 @@ export async function generateLibroIVADigital(
     const ventasAlicuotas: string[] = [];
 
     for (const inv of salesInvoices) {
-      const cbteTipo = VOUCHER_TYPE_MAP[inv.voucherType] ?? 0;
+      // Los comprobantes confirmados siempre tienen número; se omiten borradores sin numerar
+      if (inv.number == null) continue;
+      const cbteTipo = VOUCHER_TYPE_TO_ARCA_CODE[inv.voucherType] ?? 0;
       const documento = parseTaxId(inv.customer.taxId);
 
       const percIva = inv.perceptions
@@ -125,7 +127,7 @@ export async function generateLibroIVADigital(
               puntoVenta: inv.pointOfSale.number,
               numero: inv.number,
               importeNeto: amounts.neto,
-              alicuotaIVA: IVA_RATE_MAP[rate] ?? 5,
+              alicuotaIVA: VAT_RATE_TO_ARCA_ID[String(rate)] ?? 5,
               importeIVA: amounts.iva,
             })
           );
@@ -162,7 +164,7 @@ export async function generateLibroIVADigital(
     const comprasAlicuotas: string[] = [];
 
     for (const inv of purchaseInvoices) {
-      const cbteTipo = VOUCHER_TYPE_MAP[inv.voucherType] ?? 0;
+      const cbteTipo = VOUCHER_TYPE_TO_ARCA_CODE[inv.voucherType] ?? 0;
       const documento = parseTaxId(inv.supplier.taxId);
 
       const percIva = inv.perceptions
@@ -231,7 +233,7 @@ export async function generateLibroIVADigital(
               puntoVenta: ptoVta,
               numero: nroComprobante,
               importeNeto: amounts.neto,
-              alicuotaIVA: IVA_RATE_MAP[rate] ?? 5,
+              alicuotaIVA: VAT_RATE_TO_ARCA_ID[String(rate)] ?? 5,
               importeIVA: amounts.iva,
             })
           );
