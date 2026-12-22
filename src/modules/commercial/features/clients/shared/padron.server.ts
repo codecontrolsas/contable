@@ -23,7 +23,8 @@ export interface ClientCuitLookupResult {
 
 /** ¿La empresa activa puede consultar el padrón de ARCA? (credencial activa y con certificado) */
 export async function canLookupClientCuit(): Promise<boolean> {
-  const result = await checkPermission('commercial.clients', 'view');
+  // El botón lo usa lookupClientCuit, que exige 'create': se oculta a quien no pueda usarlo
+  const result = await checkPermission('commercial.clients', 'create');
   if (!result.allowed) return false;
   const companyId = await getActiveCompanyId();
   if (!companyId) return false;

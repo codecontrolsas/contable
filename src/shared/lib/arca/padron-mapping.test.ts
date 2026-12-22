@@ -13,6 +13,14 @@ describe('inferTaxConditionFromPadron', () => {
     ).toBe('RESPONSABLE_INSCRIPTO');
   });
 
+  it('un impuesto suelto (objeto, no array) también se reconoce', () => {
+    expect(
+      inferTaxConditionFromPadron({
+        datosRegimenGeneral: { impuesto: { idImpuesto: 30 } as unknown as Array<{ idImpuesto?: number }> },
+      })
+    ).toBe('RESPONSABLE_INSCRIPTO');
+  });
+
   it('con impuesto 32 (IVA exento) es EXENTO', () => {
     expect(
       inferTaxConditionFromPadron({ datosRegimenGeneral: { impuesto: [{ idImpuesto: 32 }] } })

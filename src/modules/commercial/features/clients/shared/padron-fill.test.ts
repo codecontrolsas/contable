@@ -26,6 +26,19 @@ describe('buildPadronPatch', () => {
     ).toEqual({});
   });
 
+  it('cada campo es independiente: nombre escrito, domicilio vacío → solo el domicilio', () => {
+    expect(buildPadronPatch({ name: 'Mi nombre', address: '', taxCondition: 'EXENTO' }, data)).toEqual({
+      address: 'AV SIEMPREVIVA 742, CP 2000, ROSARIO, SANTA FE',
+    });
+  });
+
+  it('un valor de solo espacios cuenta como vacío', () => {
+    expect(buildPadronPatch({ name: '   ', address: '  ', taxCondition: 'EXENTO' }, data)).toEqual({
+      name: 'ACME SA',
+      address: 'AV SIEMPREVIVA 742, CP 2000, ROSARIO, SANTA FE',
+    });
+  });
+
   it('sin domicilio en el padrón no toca la dirección', () => {
     expect(buildPadronPatch({ address: '' }, { ...data, address: undefined }).address).toBeUndefined();
   });

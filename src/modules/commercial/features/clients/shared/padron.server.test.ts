@@ -96,6 +96,12 @@ describe('lookupClientCuit', () => {
 });
 
 describe('canLookupClientCuit', () => {
+  it('false sin permiso de crear, aunque haya credencial activa', async () => {
+    checkPermission.mockImplementation(async (_m: string, action: string) => ({ allowed: action !== 'create' }));
+    expect(await canLookupClientCuit()).toBe(false);
+    expect(checkPermission).toHaveBeenCalledWith('commercial.clients', 'create');
+  });
+
   it('true solo con permiso y credencial activa', async () => {
     expect(await canLookupClientCuit()).toBe(true);
     hasActiveArcaCredential.mockResolvedValue(false);

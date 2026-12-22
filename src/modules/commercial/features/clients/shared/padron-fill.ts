@@ -42,6 +42,7 @@ export function buildPadronPatch(current: ClientFormCurrent, data: PadronData): 
   if (!current.name?.trim() && data.legalName) patch.name = data.legalName;
   const address = buildPadronAddress(data);
   if (!current.address?.trim() && address) patch.address = address;
+  // CONSUMIDOR_FINAL es el valor por defecto del formulario: se lo trata como "sin elegir"
   if ((!current.taxCondition || current.taxCondition === 'CONSUMIDOR_FINAL') && data.taxCondition !== 'CONSUMIDOR_FINAL') {
     patch.taxCondition = data.taxCondition;
   }
