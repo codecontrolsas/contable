@@ -188,3 +188,52 @@ describe('createReceiptSchema - total con diferencia de cambio', () => {
     expect(createReceiptSchema.safeParse({ ...base, items: [pesos], payments: [cash('999')] }).success).toBe(false);
   });
 });
+
+describe('pago con movimiento bancario existente', () => {
+  const MOVEMENT_ID = '55555555-5555-4555-8555-555555555555';
+
+  it.each([
+    ['receiptPaymentSchema', receiptPaymentSchema],
+    ['paymentOrderPaymentSchema', paymentOrderPaymentSchema],
+  ] as const)('pago con movimiento exige transferencia (%s)', (_name, schema) => {
+    const result = schema.safeParse({
+      ...basePayment,
+      paymentMethod: 'DEBIT_CARD',
+      ...cardFields,
+      bankAccountId: BANK_ACCOUNT_ID,
+      bankMovementId: MOVEMENT_ID,
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues.map((i) => i.message)).toContain(
+        'Un pago con movimiento bancario tiene que ser una transferencia'
+      );
+    }
+  });
+
+  it.each([
+    ['receiptPaymentSchema', receiptPaymentSchema],
+    ['paymentOrderPaymentSchema', paymentOrderPaymentSchema],
+  ] as const)('pago con movimiento exige cuenta (%s)', (_name, schema) => {
+    const result = schema.safeParse({
+      ...basePayment,
+      paymentMethod: 'TRANSFER',
+      bankMovementId: MOVEMENT_ID,
+    });
+
+    expect(result.success).toBe(false);
+    expect(errorPaths(result)).toContain('bankAccountId');
+  });
+
+  it('transferencia con cuenta y movimiento es válida', () => {
+    const result = paymentOrderPaymentSchema.safeParse({
+      ...basePayment,
+      paymentMethod: 'TRANSFER',
+      bankAccountId: BANK_ACCOUNT_ID,
+      bankMovementId: MOVEMENT_ID,
+    });
+
+    expect(result.success).toBe(true);
+  });
+});

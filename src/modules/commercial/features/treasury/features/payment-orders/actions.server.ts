@@ -15,6 +15,13 @@ import { partnerRepaymentSchema, FUNDS_MOVING_PAYMENT_METHODS, PAYMENT_METHOD_LA
 import type { PendingPurchaseInvoice, PaymentOrderListItem, PaymentOrderWithDetails } from '../../shared/types';
 import { createJournalEntryForPaymentOrder } from '@/modules/accounting/features/integrations/commercial';
 import { checkPermission } from '@/shared/lib/permissions';
+import type { MovementChoices } from '../../shared/bank-movement-usage/types';
+import { claimMovementForDocument } from '../../shared/bank-movement-usage/usage.server';
+import {
+  assertChoicesBelongToDocument,
+  reservePaymentMovements,
+  rethrowMovementTaken,
+} from '../../shared/bank-movement-usage/reserve.server';
 
 /**
  * Obtiene las facturas pendientes de pago de un proveedor
@@ -357,10 +364,14 @@ export async function createPaymentOrder(data: CreatePaymentOrderFormData) {
         })),
       });
 
+      // Los movimientos bancarios que los pagos toman quedan reservados por este borrador
+      await reservePaymentMovements(tx, { companyId, kind: 'PAYMENT_ORDER', ownPaymentIds: [], payments: data.payments });
+
       // Crear pagos
       await tx.paymentOrderPayment.createMany({
         data: data.payments.map((payment) => ({
           paymentOrderId: newPaymentOrder.id,
+          bankMovementId: payment.bankMovementId || null,
           paymentMethod: payment.paymentMethod,
           amount: new Prisma.Decimal(payment.amount),
           cashRegisterId: payment.cashRegisterId || null,
@@ -410,6 +421,7 @@ export async function createPaymentOrder(data: CreatePaymentOrderFormData) {
 
     return { success: true, id: paymentOrder.id };
   } catch (error) {
+    rethrowMovementTaken(error);
     logger.error('Error al crear orden de pago', { data: { error } });
     if (error instanceof Error) {
       throw error;
@@ -421,7 +433,7 @@ export async function createPaymentOrder(data: CreatePaymentOrderFormData) {
 /**
  * Confirma una orden de pago (actualiza facturas y crea movimientos)
  */
-export async function confirmPaymentOrder(paymentOrderId: string) {
+export async function confirmPaymentOrder(paymentOrderId: string, movementChoices: MovementChoices = {}) {
   await checkPermission('commercial.treasury.payment-orders', 'approve', { redirect: true });
   const userId = await getCurrentUserId();
   if (!userId) throw new Error('No autenticado');
@@ -453,6 +465,8 @@ export async function confirmPaymentOrder(paymentOrderId: string) {
     if (!paymentOrder) {
       throw new Error('Orden de pago no encontrada o ya confirmada');
     }
+
+    assertChoicesBelongToDocument(movementChoices, paymentOrder.payments.map((p) => p.id));
 
     // Confirmar orden de pago y procesar en transacción
     await prisma.$transaction(async (tx) => {
@@ -561,6 +575,21 @@ export async function confirmPaymentOrder(paymentOrderId: string) {
                 decrement: payment.amount,
               },
             },
+          });
+        } else if (
+          payment.bankAccountId &&
+          FUNDS_MOVING_PAYMENT_METHODS.includes(payment.paymentMethod) &&
+          (payment.bankMovementId ?? movementChoices[payment.id])
+        ) {
+          // El pago toma un movimiento que ya está en el banco (resumen o carga manual):
+          // no se crea otro ni se toca el saldo, que ya lo refleja.
+          await claimMovementForDocument(tx, {
+            companyId,
+            userId,
+            movementId: (payment.bankMovementId ?? movementChoices[payment.id])!,
+            paymentId: payment.id,
+            document: { kind: 'PAYMENT_ORDER', id: paymentOrderId, fullNumber: paymentOrder.fullNumber },
+            expected: { bankAccountId: payment.bankAccountId, amount: payment.amount },
           });
         } else if (payment.bankAccountId && FUNDS_MOVING_PAYMENT_METHODS.includes(payment.paymentMethod)) {
           // Movimiento bancario (WITHDRAWAL). Sólo para medios que debitan de inmediato: el cheque
@@ -771,6 +800,7 @@ export async function confirmPaymentOrder(paymentOrderId: string) {
 
     return { success: true };
   } catch (error) {
+    rethrowMovementTaken(error);
     logger.error('Error al confirmar orden de pago', { data: { error, paymentOrderId } });
     if (error instanceof Error) {
       throw error;
@@ -1157,7 +1187,7 @@ export async function updatePaymentOrder(
     // Verificar que la OP existe, es de la empresa y está en DRAFT
     const existing = await prisma.paymentOrder.findFirst({
       where: { id: paymentOrderId, companyId },
-      select: { id: true, status: true, fullNumber: true },
+      select: { id: true, status: true, fullNumber: true, payments: { select: { id: true } } },
     });
 
     if (!existing) {
@@ -1183,6 +1213,14 @@ export async function updatePaymentOrder(
         },
       });
 
+      // 1b. Reservar los movimientos que los pagos toman (los pagos actuales son propios)
+      await reservePaymentMovements(tx, {
+        companyId,
+        kind: 'PAYMENT_ORDER',
+        ownPaymentIds: existing.payments.map((p) => p.id),
+        payments: data.payments,
+      });
+
       // 2. Eliminar items, pagos y retenciones viejos
       await tx.paymentOrderItem.deleteMany({ where: { paymentOrderId } });
       await tx.paymentOrderPayment.deleteMany({ where: { paymentOrderId } });
@@ -1205,6 +1243,7 @@ export async function updatePaymentOrder(
         await tx.paymentOrderPayment.createMany({
           data: data.payments.map((payment) => ({
             paymentOrderId,
+            bankMovementId: payment.bankMovementId || null,
             paymentMethod: payment.paymentMethod,
             amount: new Prisma.Decimal(payment.amount),
             cashRegisterId: payment.cashRegisterId || null,
@@ -1254,6 +1293,7 @@ export async function updatePaymentOrder(
 
     return { success: true, id: paymentOrderId };
   } catch (error) {
+    rethrowMovementTaken(error);
     logger.error('Error al actualizar orden de pago', {
       data: { error, paymentOrderId },
     });

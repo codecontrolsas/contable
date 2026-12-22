@@ -34,6 +34,14 @@ import {
   resolveInvoiceStatusByPaidAmount,
 } from '@/modules/commercial/shared/sales-invoice-status';
 import { checkPermission } from '@/shared/lib/permissions';
+import type { MovementChoices } from '../../shared/bank-movement-usage/types';
+import { claimMovementForDocument } from '../../shared/bank-movement-usage/usage.server';
+import { splitReceiptMovements } from '../../shared/bank-movement-usage/rules';
+import {
+  assertChoicesBelongToDocument,
+  reservePaymentMovements,
+  rethrowMovementTaken,
+} from '../../shared/bank-movement-usage/reserve.server';
 
 // Campos para calcular el saldo de una factura (cobros + NC) y su moneda de referencia
 const INVOICE_BALANCE_SELECT = {
@@ -217,10 +225,14 @@ export async function createReceipt(rawData: CreateReceiptFormData) {
         })),
       });
 
+      // Los movimientos bancarios que los pagos toman quedan reservados por este borrador
+      await reservePaymentMovements(tx, { companyId, kind: 'RECEIPT', ownPaymentIds: [], payments: data.payments });
+
       // Crear pagos
       await tx.receiptPayment.createMany({
         data: data.payments.map((payment) => ({
           receiptId: newReceipt.id,
+          bankMovementId: payment.bankMovementId || null,
           paymentMethod: payment.paymentMethod,
           amount: new Prisma.Decimal(payment.amount),
           cashRegisterId: payment.cashRegisterId || null,
@@ -265,6 +277,7 @@ export async function createReceipt(rawData: CreateReceiptFormData) {
 
     return { success: true, id: receipt.id };
   } catch (error) {
+    rethrowMovementTaken(error);
     logger.error('Error al crear recibo', { data: { error } });
     if (error instanceof Error) {
       throw error;
@@ -276,7 +289,7 @@ export async function createReceipt(rawData: CreateReceiptFormData) {
 /**
  * Confirma un recibo de cobro (actualiza facturas y crea movimientos)
  */
-export async function confirmReceipt(receiptId: string) {
+export async function confirmReceipt(receiptId: string, movementChoices: MovementChoices = {}) {
   await checkPermission('commercial.treasury.receipts', 'approve', { redirect: true });
   const userId = await getCurrentUserId();
   if (!userId) throw new Error('No autenticado');
@@ -311,6 +324,8 @@ export async function confirmReceipt(receiptId: string) {
     if (!receipt) {
       throw new Error('Recibo no encontrado o ya confirmado');
     }
+
+    assertChoicesBelongToDocument(movementChoices, receipt.payments.map((p) => p.id));
 
     // Confirmar recibo y procesar en transacción
     await prisma.$transaction(async (tx) => {
@@ -460,6 +475,21 @@ export async function confirmReceipt(receiptId: string) {
               },
             },
           });
+        } else if (
+          payment.bankAccountId &&
+          FUNDS_MOVING_PAYMENT_METHODS.includes(payment.paymentMethod) &&
+          (payment.bankMovementId ?? movementChoices[payment.id])
+        ) {
+          // El cobro toma un movimiento que ya está en el banco (resumen o carga manual):
+          // no se crea otro ni se toca el saldo, que ya lo refleja.
+          await claimMovementForDocument(tx, {
+            companyId,
+            userId,
+            movementId: (payment.bankMovementId ?? movementChoices[payment.id])!,
+            paymentId: payment.id,
+            document: { kind: 'RECEIPT', id: receiptId, fullNumber: receipt.fullNumber },
+            expected: { bankAccountId: payment.bankAccountId, amount: payment.amount },
+          });
         } else if (payment.bankAccountId && FUNDS_MOVING_PAYMENT_METHODS.includes(payment.paymentMethod)) {
           // Movimiento bancario. Sólo para medios que acreditan de inmediato: ni el cheque ni el
           // e-cheq suman saldo al cobrarse, van a cartera y recién impactan el banco al depositarse.
@@ -561,6 +591,7 @@ export async function confirmReceipt(receiptId: string) {
 
     return { success: true };
   } catch (error) {
+    rethrowMovementTaken(error);
     logger.error('Error al confirmar recibo', { data: { error, receiptId } });
     if (error instanceof Error) {
       throw error;
@@ -599,13 +630,15 @@ export async function cancelReceipt(receiptId: string) {
           select: {
             id: true,
             amount: true,
+            paymentMethod: true,
+            bankAccountId: true,
+            bankMovementId: true,
             cashRegisterId: true,
             cashRegister: { select: { name: true } },
           },
         },
         bankMovements: {
-          where: { type: 'DEPOSIT' },
-          select: { id: true, bankAccountId: true, amount: true },
+          select: { id: true, bankAccountId: true, amount: true, type: true },
         },
       },
     });
@@ -670,8 +703,23 @@ export async function cancelReceipt(receiptId: string) {
         });
       }
 
-      // 3. Contramovimientos bancarios de los depósitos que generó el recibo
-      for (const movement of receipt.bankMovements) {
+      // 3. Movimientos bancarios: los depósitos que generó el recibo se contramueven; los que
+      // tomó (de un resumen o vinculados a mano) solo se liberan, sin tocar el saldo
+      const { created, reused } = splitReceiptMovements(
+        receipt.payments.map((p) => ({ ...p, amount: Number(p.amount) })),
+        receipt.bankMovements.map((m) => ({ ...m, amount: Number(m.amount) }))
+      );
+      for (const movementId of reused) {
+        await tx.bankMovement.update({
+          where: { id: movementId },
+          data: { receiptId: null, pendingDocument: 'RECEIPT' },
+        });
+      }
+      await tx.receiptPayment.updateMany({
+        where: { receiptId: receipt.id },
+        data: { bankMovementId: null },
+      });
+      for (const movement of receipt.bankMovements.filter((m) => created.includes(m.id))) {
         await tx.bankMovement.create({
           data: {
             companyId,
