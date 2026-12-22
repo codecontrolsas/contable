@@ -29,9 +29,11 @@ Requisitos:
 
 El release que agrega la carga de facturas de compra desde archivo incluye la migracion `20261221140000_purchase_invoice_unique_voucher_type`. Se aplica con el paso normal del deploy (`prisma migrate deploy` del entrypoint), sin pasos manuales. **Cambia el indice unico de `purchase_invoices`** para incluir el tipo de comprobante: pasa de `(company_id, supplier_id, full_number)` a `(company_id, supplier_id, voucher_type, full_number)`. Solo relaja la restriccion, asi que no puede fallar por datos existentes.
 
-## Variables de IA en el deploy
+## Lectura con IA en el deploy
 
-La funcion es opcional. Para activarla, cargar en el entorno del servicio (nunca en el repo ni en `NEXT_PUBLIC_*`) `DOCUMENT_AI_PROVIDER` (opcional), la clave del proveedor (`ANTHROPIC_API_KEY` o `MINIMAX_API_KEY`) y, si se quiere, `DOCUMENT_AI_MODEL`. Detalle, defaults y limites de cada proveedor en `docs/infrastructure/setup.md`. Sin clave la funcion queda oculta. Las lecturas envian el archivo a un servicio externo.
+La funcion es opcional y **ya no se configura con variables de entorno de IA**: cada empresa carga su proveedor, modelo y claves en *Empresa → Lectura con IA*. Lo unico que necesita la instancia es `ARCA_ENCRYPTION_KEY` (64 hex, `openssl rand -hex 32`), con la que se cifran las claves; mantenerla estable entre deploys, porque si cambia hay que volver a cargar las claves. Detalle en `docs/infrastructure/setup.md`. Sin configuracion la funcion queda deshabilitada. Las lecturas envian el archivo a un servicio externo.
+
+La migracion `20261222101905_company_document_ai_settings` se aplica con el paso normal del deploy. Incluye 4 `RENAME CONSTRAINT` sobre `accounting_settings` que reparan el desfasaje de nombres de FK dejado por la migracion `20260625110000_iva_alicuotas_and_perceptions`; es esperado.
 
 - **No hace falta (ni sirve) `ANTHROPIC_BASE_URL` en produccion:** con `NODE_ENV=production` las lecturas con Claude van siempre a `https://api.anthropic.com`, aunque esa variable este definida. Solo se respeta fuera de produccion, para pruebas con un stub local. Tampoco definir `ANTHROPIC_CUSTOM_HEADERS`.
 - **Tiempo de espera del proxy:** una lectura puede tardar hasta **120 s**. Si delante de la app hay un proxy inverso o balanceador (nginx, Traefik, Cloudflare, etc.), su tiempo de espera de respuesta tiene que ser de **al menos ~130 s** para la app. Con menos, las lecturas largas fallan con un error generico del proxy, y el proveedor de IA igual las cobra. Ojo: Cloudflare corta a los **100 s** por defecto (error 524); en ese caso hay que subir el limite o servir la app sin pasar por su proxy.
@@ -126,7 +128,7 @@ Cada instancia tiene su propio `docker-compose.yml` con puertos unicos.
 3. Configurar credenciales en `.env`:
    - `CLERK_SECRET_KEY` y `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`
    - `RESEND_API_KEY`
-   - Opcional, lectura de facturas con IA: `ANTHROPIC_API_KEY` o `MINIMAX_API_KEY` (ver setup.md)
+   - `ARCA_ENCRYPTION_KEY` (64 hex): cifra las claves de la lectura de facturas con IA (se cargan por empresa en la app; ver setup.md)
    - Credenciales de storage (S3/R2)
 4. Levantar servicios: `docker-compose --profile storage up -d`
 5. Generar Prisma: `npm run db:generate`
