@@ -250,4 +250,56 @@ describe('buildWsfeVoucher', () => {
   it('RECIBO no es comprobante electrónico', () => {
     expect(() => buildWsfeVoucher(base({ voucherType: 'RECIBO' }), today)).toThrow(ArcaValidationError);
   });
+
+  it('el IVA nunca cae en la alícuota 0% (descuento global con líneas mixtas)', () => {
+    const v = buildWsfeVoucher(
+      base({
+        lines: [
+          { vatRate: 0, subtotal: 1000, vatAmount: 0, productType: 'PRODUCT' },
+          { vatRate: 21, subtotal: 33.33, vatAmount: 7, productType: 'PRODUCT' },
+        ],
+        netTaxed: 930.0,
+        vatAmount: 6.5,
+        total: 936.5,
+      }),
+      today,
+    );
+    // dos alícuotas con IVA: el redondeo deja un centavo que no puede ir al 0%
+    const w = buildWsfeVoucher(
+      base({
+        lines: [
+          { vatRate: 0, subtotal: 1000, vatAmount: 0, productType: 'PRODUCT' },
+          { vatRate: 21, subtotal: 5, vatAmount: 1, productType: 'PRODUCT' },
+          { vatRate: 10.5, subtotal: 4, vatAmount: 1, productType: 'PRODUCT' },
+        ],
+        netTaxed: 1009,
+        vatAmount: 1.01,
+        total: 1010.01,
+      }),
+      today,
+    );
+    expect(w.Iva!.find((i) => i.Id === 3)!.Importe).toBe(0);
+    expect(w.Iva!.reduce((a, i) => a + i.Importe, 0)).toBeCloseTo(1.01, 2);
+    expect(w.ImpIVA).toBe(1.01);
+    const zero = v.Iva!.find((i) => i.Id === 3)!;
+    const rate21 = v.Iva!.find((i) => i.Id === 5)!;
+    expect(zero.Importe).toBe(0);
+    expect(rate21.Importe).toBe(6.5);
+    expect(v.ImpIVA).toBe(6.5);
+    expect(v.Iva!.reduce((a, i) => a + i.BaseImp, 0)).toBeCloseTo(930, 2);
+  });
+
+  it('IVA > 0 con solo líneas al 0% falla', () => {
+    expect(() =>
+      buildWsfeVoucher(
+        base({
+          lines: [{ vatRate: 0, subtotal: 100, vatAmount: 0, productType: 'PRODUCT' }],
+          netTaxed: 100,
+          vatAmount: 21,
+          total: 121,
+        }),
+        today,
+      ),
+    ).toThrow(ArcaValidationError);
+  });
 });

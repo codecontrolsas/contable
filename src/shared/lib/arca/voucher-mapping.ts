@@ -100,6 +100,24 @@ const fromCents = (c: number): number => c / 100;
 
 const formatDate = (d: Date): string => moment(d).format('YYYYMMDD');
 
+/**
+ * Suma los centavos sobrantes al primer ítem (los ítems vienen por base descendente).
+ * Si el sobrante es negativo y dejaría un valor < 0, el resto pasa al siguiente ítem.
+ */
+function spreadLeftover<T extends { base: number; importe: number }>(
+  items: T[],
+  field: 'base' | 'importe',
+  leftover: number,
+): void {
+  let rest = leftover;
+  for (const item of items) {
+    if (rest === 0) return;
+    const applied = rest > 0 ? rest : Math.max(rest, -item[field]);
+    item[field] += applied;
+    rest -= applied;
+  }
+}
+
 /** Determina DocTipo/DocNro del receptor a partir de su condición y su documento. */
 export function resolveReceptorDoc(
   taxCondition: CustomerTaxCondition,
@@ -210,7 +228,7 @@ export function buildWsfeVoucher(input: ArcaVoucherInput, today: Date): WsfeVouc
   } else {
     // Los importes del encabezado son la fuente de verdad (lo que ve el cliente y
     // lo que se contabilizó). Las líneas solo sirven para repartir por alícuota.
-    const byRate = new Map<string, { id: number; base: number; vat: number }>();
+    const byRate = new Map<string, { id: number; rate: number; base: number; vat: number }>();
     for (const line of input.lines) {
       if (line.subtotal <= 0 && line.vatAmount <= 0) continue;
       const key = String(line.vatRate);
@@ -218,7 +236,7 @@ export function buildWsfeVoucher(input: ArcaVoucherInput, today: Date): WsfeVouc
       if (id === undefined) {
         throw new ArcaValidationError(`La alícuota de IVA ${key}% no es admitida por ARCA`);
       }
-      const acc = byRate.get(key) ?? { id, base: 0, vat: 0 };
+      const acc = byRate.get(key) ?? { id, rate: Number(line.vatRate), base: 0, vat: 0 };
       acc.base += toCents(line.subtotal);
       acc.vat += toCents(line.vatAmount);
       byRate.set(key, acc);
@@ -235,25 +253,38 @@ export function buildWsfeVoucher(input: ArcaVoucherInput, today: Date): WsfeVouc
       );
     }
 
-    // Reparto proporcional; los centavos sobrantes van a la alícuota de mayor base
-    const largest = groups.length ? groups.reduce((m, g) => (g.base > m.base ? g : m)) : null;
-    const scaled = groups.map((g) => ({
-      group: g,
-      base: sumBase > 0 ? Math.round((netTaxedCents * g.base) / sumBase) : 0,
-      importe:
-        sumVat > 0
-          ? Math.round((vatCents * g.vat) / sumVat)
-          : sumBase > 0
-            ? Math.round((vatCents * g.base) / sumBase)
-            : 0,
-    }));
-    if (largest) {
-      const target = scaled.find((x) => x.group === largest)!;
-      target.base += netTaxedCents - scaled.reduce((a, x) => a + x.base, 0);
-      target.importe += vatCents - scaled.reduce((a, x) => a + x.importe, 0);
+    // Reparto proporcional de la base; los centavos sobrantes van a la mayor base
+    const scaled = groups
+      .map((g) => ({
+        group: g,
+        base: sumBase > 0 ? Math.round((netTaxedCents * g.base) / sumBase) : 0,
+        importe: 0,
+      }))
+      .sort((x, y) => y.group.base - x.group.base);
+    spreadLeftover(scaled, 'base', netTaxedCents - scaled.reduce((acc, x) => acc + x.base, 0));
+
+    // El IVA solo puede ir a alícuotas distintas de 0% (ARCA rechaza Importe > 0 con Id 3)
+    const vatGroups = scaled.filter((x) => x.group.rate > 0 && x.base > 0);
+    if (vatCents > 0 && vatGroups.length === 0) {
+      throw new ArcaValidationError(
+        'El comprobante informa IVA pero no tiene líneas con alícuota mayor a 0%',
+      );
+    }
+    if (vatGroups.length > 0) {
+      const vatWeight = vatGroups.reduce((acc, x) => acc + x.group.vat, 0);
+      const baseWeight = vatGroups.reduce((acc, x) => acc + x.group.base, 0);
+      for (const x of vatGroups) {
+        x.importe =
+          vatWeight > 0
+            ? Math.round((vatCents * x.group.vat) / vatWeight)
+            : Math.round((vatCents * x.group.base) / baseWeight);
+      }
+      spreadLeftover(vatGroups, 'importe', vatCents - vatGroups.reduce((acc, x) => acc + x.importe, 0));
     }
 
-    iva = scaled.map((x) => ({
+    iva = [...scaled]
+      .sort((x, y) => groups.indexOf(x.group) - groups.indexOf(y.group))
+      .map((x) => ({
       Id: x.group.id,
       BaseImp: fromCents(x.base),
       Importe: fromCents(x.importe),
