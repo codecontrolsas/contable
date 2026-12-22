@@ -80,7 +80,7 @@ Archivo: `src/shared/lib/permissions/constants.ts`
 | Grupo | Modulos |
 |-------|---------|
 | Principal | `dashboard`, `employees`, `equipment`, `documents`, `accounting` |
-| Comercial | `commercial`, `commercial.clients`, `commercial.leads`, `commercial.contacts`, `commercial.quotes`, `commercial.suppliers`, `commercial.categories`, `commercial.products`, `commercial.price-lists`, `commercial.warehouses`, `commercial.stock`, `commercial.movements`, `commercial.points-of-sale`, `commercial.invoices`, `commercial.purchases`, `commercial.treasury.cash-registers`, `commercial.treasury.bank-accounts`, `commercial.treasury.receipts`, `commercial.treasury.payment-orders`, `commercial.expenses` |
+| Comercial | `commercial`, `commercial.clients`, `commercial.leads`, `commercial.contacts`, `commercial.quotes`, `commercial.suppliers`, `commercial.categories`, `commercial.products`, `commercial.price-lists`, `commercial.warehouses`, `commercial.stock`, `commercial.movements`, `commercial.points-of-sale`, `commercial.arca` (config. de factura electrónica ARCA), `commercial.invoices`, `commercial.purchases`, `commercial.treasury.cash-registers`, `commercial.treasury.bank-accounts`, `commercial.treasury.receipts`, `commercial.treasury.payment-orders`, `commercial.expenses` |
 | Config General | `company.general.users`, `company.general.roles`, `company.general.audit`, `company.documents` |
 | Config RRHH | `company.cost-centers`, `company.contract-types`, `company.job-positions`, `company.job-categories`, `company.unions`, `company.collective-agreements` |
 | Config Equipos | `company.vehicle-brands`, `company.vehicle-types`, `company.equipment-owners`, `company.sectors`, `company.type-operatives`, `company.contractors` |

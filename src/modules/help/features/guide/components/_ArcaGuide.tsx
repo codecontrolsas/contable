@@ -1,0 +1,107 @@
+'use client';
+
+import { ShieldCheck } from 'lucide-react';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/components/ui/card';
+
+/** Guía de la factura electrónica con ARCA (ex AFIP): alta del certificado, emisión y correcciones */
+export function _ArcaGuide() {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <ShieldCheck className="h-5 w-5" />
+          Factura electrónica con ARCA
+        </CardTitle>
+        <CardDescription>
+          Emití facturas con número oficial y CAE directamente desde el sistema
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <p>
+          Cuando un punto de venta está habilitado para factura electrónica, al <strong>confirmar</strong> una
+          factura el sistema la envía a ARCA y recibe el <strong>número oficial</strong> y el{' '}
+          <strong>CAE</strong>. No hace falta entrar al sitio de ARCA para emitirla.
+        </p>
+
+        <p>
+          <strong>1. Configurar el certificado</strong> (una sola vez; lo hace quien administra la empresa) en{' '}
+          <strong>Comercial → ARCA</strong>:
+        </p>
+        <ol className="list-decimal pl-6 space-y-1 text-muted-foreground">
+          <li>
+            Elegí el ambiente (<strong>Homologación</strong> para pruebas o <strong>Producción</strong> para
+            facturar de verdad), escribí un alias y tocá <strong>Generar solicitud (.csr)</strong>. Se descarga
+            un archivo .csr.
+          </li>
+          <li>
+            Ingresá al sitio de ARCA con tu clave fiscal. En Producción abrí{' '}
+            <strong>Administración de Certificados Digitales</strong>; en Homologación se usa el servicio{' '}
+            <strong>WSASS</strong>. Creá un certificado nuevo y subí el .csr.
+          </li>
+          <li>
+            En <strong>Administrador de Relaciones de Clave Fiscal</strong> asociá el certificado al servicio{' '}
+            <strong>wsfe</strong> (facturación electrónica) y, si querés consultar clientes por CUIT, también a{' '}
+            <strong>ws_sr_constancia_inscripcion</strong>.
+          </li>
+          <li>Descargá el certificado (.crt) que te entrega ARCA.</li>
+          <li>
+            Volvé al sistema, tocá <strong>Cargar certificado</strong>, subí el .crt y luego{' '}
+            <strong>Activar</strong>. Con <strong>Probar conexión</strong> verificás que todo funcione.
+          </li>
+        </ol>
+        <p className="text-sm text-muted-foreground">
+          El certificado vence: la pantalla muestra la fecha. Antes de que venza, generá uno nuevo.
+        </p>
+
+        <p>
+          <strong>2. Habilitar el punto de venta:</strong> en <strong>Comercial → Puntos de Venta</strong>, activá{' '}
+          <strong>Habilitado en AFIP</strong> en el punto de venta que dio de alta ARCA para web services (solo
+          se puede con una credencial activa). Mientras tenga borradores sin CAE no se puede cambiar esta opción.
+        </p>
+
+        <p>
+          <strong>3. Qué cambia al confirmar:</strong>
+        </p>
+        <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
+          <li>
+            Los borradores de un punto de venta electrónico no tienen número: figuran como{' '}
+            <strong>NNNN-BORRADOR</strong>. El número aparece al confirmar.
+          </li>
+          <li>
+            Si ARCA <strong>autoriza</strong>, la factura queda confirmada con su número y CAE.
+          </li>
+          <li>
+            Si ARCA <strong>rechaza</strong> (por ejemplo, por una fecha fuera de plazo o un dato del cliente),
+            se muestra el motivo y la factura sigue como <strong>borrador</strong>: corregí el dato y volvé a
+            confirmar. Si la conexión se corta, simplemente reintentá: si ARCA llegó a autorizarla, el sistema
+            recupera el CAE sin emitir otra factura.
+          </li>
+          <li>
+            La fecha de emisión tiene que estar cerca de hoy: hasta 5 días si vendés productos y hasta 10 si
+            incluye servicios.
+          </li>
+          <li>Las facturas en dólares se emiten en pesos, con la cotización indicada en la factura.</li>
+        </ul>
+
+        <p>
+          <strong>4. Una factura autorizada no se anula.</strong> Es una regla de ARCA: para corregirla emití una{' '}
+          <strong>nota de crédito</strong> asociada a esa factura (también se autoriza en ARCA al confirmarla).
+        </p>
+
+        <p>
+          <strong>5. Dónde ver el estado:</strong> en el listado de facturas, la columna <strong>ARCA</strong>{' '}
+          muestra <strong>Autorizada</strong> (tiene CAE) o <strong>Borrador</strong> (todavía no se envió). El
+          PDF de una factura autorizada incluye el <strong>CAE</strong> y un <strong>código QR</strong> que
+          abre el comprobante en ARCA. En <strong>Comercial → ARCA</strong> también ves los últimos pedidos
+          enviados y sus resultados.
+        </p>
+
+        <p>
+          <strong>6. Clientes:</strong> al crear un cliente, escribí el CUIT y tocá{' '}
+          <strong>Consultar en ARCA</strong> para completar razón social, condición de IVA y domicilio. El botón
+          aparece solo si la empresa tiene la conexión con ARCA activa.
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
