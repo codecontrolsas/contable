@@ -6,6 +6,11 @@ export interface OfferedAlternative {
   label: string;
 }
 
+/** Respuesta de una acción de lectura: lo leído, o el error con la alternativa que se puede ofrecer. */
+export type ReadDocumentResult<D> =
+  | { ok: true; data: D }
+  | { ok: false; error: string; alternative: OfferedAlternative | null };
+
 export interface TotalCheck {
   /** Total de líneas y percepciones, sin el ajuste de centavos hacia el impreso. */
   calculated: number;
