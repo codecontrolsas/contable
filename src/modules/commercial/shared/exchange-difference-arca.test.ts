@@ -64,8 +64,10 @@ const tx = {
 const { authorizeExchangeDifferenceDocuments } = await import('./exchange-difference-document');
 type Tx = Parameters<typeof authorizeExchangeDifferenceDocuments>[0];
 
-const pending = (documentId: string) => ({
+const pending = (documentId: string, originalInvoiceId = 'inv-orig') => ({
   companyId: 'company-1',
+  receiptId: 'rec-1',
+  originalInvoiceId,
   documentId,
   pointOfSaleId: 'pos-3',
   pointOfSaleNumber: 3,
@@ -93,5 +95,86 @@ describe('authorizeExchangeDifferenceDocuments', () => {
 
     expect(arca.authorizeVoucher).toHaveBeenCalledTimes(1);
     expect(result).toEqual([{ documentId: 'nd-1', fullNumber: '0003-00000011', cae: '75123456789012' }]);
+  });
+});
+
+describe('recibo con dos notas: la 1 se autoriza y la 2 falla', () => {
+  // arca_requests en memoria: logArcaRequest usa el prisma global y sobrevive al rollback del recibo
+  type Log = { invoiceId?: string; method: string; request: Record<string, unknown>; response: Record<string, unknown>; result: string; cae?: string };
+  const logs: Log[] = [];
+  type Where = { invoiceId?: string; method: string; AND?: Array<{ request: { path: string[]; equals: unknown } }> };
+  const valueAt = (obj: Record<string, unknown>, path: string[]) =>
+    path.reduce<unknown>((acc, key) => (acc && typeof acc === 'object' ? (acc as Record<string, unknown>)[key] : undefined), obj);
+  const findLog = async ({ where }: { where: Where }) => {
+    const matching = logs.filter(
+      (log) =>
+        log.method === where.method &&
+        (where.invoiceId === undefined || log.invoiceId === where.invoiceId) &&
+        (where.AND ?? []).every((c) => valueAt(log.request, c.request.path) === c.request.equals),
+    );
+    const last = matching.at(-1);
+    return last ? { result: last.result, cae: last.cae ?? null, request: last.request, response: last.response } : null;
+  };
+
+  // Cada reintento del recibo vuelve a crear las notas, con otro id
+  const docs = (suffix: string) => {
+    notes[`nd-a${suffix}`] = note(`nd-a${suffix}`, '70000000000001');
+    notes[`nd-b${suffix}`] = note(`nd-b${suffix}`, '70000000000002');
+    return [pending(`nd-a${suffix}`, 'inv-a'), pending(`nd-b${suffix}`, 'inv-b')];
+  };
+
+  beforeEach(() => {
+    logs.length = 0;
+    arca.logArcaRequest.mockImplementation(async (entry: Log) => {
+      logs.push(entry);
+    });
+    tx.arcaRequest.findFirst.mockImplementation(findLog as never);
+  });
+
+  it('el recibo se revierte y el reintento recupera el CAE de la nota 1 sin volver a autorizarla', async () => {
+    // Intento 1: la nota 1 (número 11) se aprueba; la nota 2 (número 12) se queda sin respuesta
+    let last = 10;
+    arca.getLastAuthorized.mockImplementation(async () => last);
+    arca.authorizeVoucher
+      .mockImplementationOnce(async () => {
+        last = 11;
+        return { approved: true, cae: '75000000000011', caeExpiry: new Date('2027-01-01T00:00:00Z'), observations: [], errors: [] };
+      })
+      .mockImplementationOnce(async () => {
+        throw new Error('socket hang up');
+      });
+
+    await expect(authorizeExchangeDifferenceDocuments(tx as unknown as Tx, docs('-1'))).rejects.toThrow(
+      'Error de comunicación con ARCA: socket hang up',
+    );
+    expect(arca.authorizeVoucher).toHaveBeenCalledTimes(2);
+    expect(logs.map((l) => [l.request.CbteDesde, l.result, l.request._context])).toEqual([
+      [11, 'A', { receiptId: 'rec-1', originalInvoiceId: 'inv-a', voucherType: 'NOTA_DEBITO_A' }],
+      [12, 'R', { receiptId: 'rec-1', originalInvoiceId: 'inv-b', voucherType: 'NOTA_DEBITO_A' }],
+    ]);
+
+    // Reintento del mismo recibo: ARCA tiene la 11 (nota 1) y no la 12
+    arca.authorizeVoucher.mockReset();
+    arca.authorizeVoucher.mockResolvedValue({ approved: true, cae: '75000000000012', caeExpiry: new Date(), observations: [], errors: [] });
+    arca.getVoucherInfo.mockImplementation(async (_afip: unknown, number: number) =>
+      number === 11
+        ? { cae: '75000000000011', caeExpiry: new Date('2027-01-01T00:00:00Z'), cbteTipo: 2, docTipo: 80, docNro: 30712345678, impTotal: 121, cbteFch: '' }
+        : null,
+    );
+    tx.salesInvoice.update.mockClear();
+
+    await authorizeExchangeDifferenceDocuments(tx as unknown as Tx, docs('-2'));
+
+    // La nota 1 se recupera (11, mismo CAE) sin FECAESolicitar; solo la nota 2 se autoriza (12)
+    expect(arca.authorizeVoucher).toHaveBeenCalledTimes(1);
+    expect(arca.authorizeVoucher.mock.calls[0][1]).toMatchObject({ CbteDesde: 12 });
+    expect(tx.salesInvoice.update).toHaveBeenCalledWith({
+      where: { id: 'nd-a-2' },
+      data: expect.objectContaining({ number: 11, cae: '75000000000011' }),
+    });
+    expect(tx.salesInvoice.update).toHaveBeenCalledWith({
+      where: { id: 'nd-b-2' },
+      data: expect.objectContaining({ number: 12, cae: '75000000000012' }),
+    });
   });
 });

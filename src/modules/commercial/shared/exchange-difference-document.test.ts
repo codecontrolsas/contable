@@ -1,3 +1,4 @@
+import moment from 'moment';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
@@ -23,13 +24,13 @@ const tx = {
   product: { upsert: vi.fn() },
 };
 
-const { createExchangeDifferenceDocument, authorizeExchangeDifferenceDocument } = await import(
+const { createExchangeDifferenceDocument, authorizeExchangeDifferenceDocument, receiptTransactionTimeout } = await import(
   './exchange-difference-document'
 );
 type Tx = Parameters<typeof createExchangeDifferenceDocument>[0];
 const fakeTx = tx as unknown as Tx;
 
-const input = (afipEnabled: boolean) => ({
+const input = (authorizeInArca: boolean) => ({
   companyId: 'company-1',
   userId: 'user-1',
   receiptId: 'rcpt-1',
@@ -38,7 +39,7 @@ const input = (afipEnabled: boolean) => ({
     voucherType: 'FACTURA_A' as const,
     pointOfSaleId: 'pos-1',
     pointOfSaleNumber: 3,
-    pointOfSaleAfipEnabled: afipEnabled,
+    authorizeInArca,
     customerId: 'cust-1',
     fullNumber: '0003-00000010',
     currency: 'USD',
@@ -84,6 +85,13 @@ describe('createExchangeDifferenceDocument', () => {
     expect(mocks.reserveArcaNumber).not.toHaveBeenCalled();
   });
 
+  it('la fecha de emisión es hoy al mediodía local (no se corre de día en el servidor)', async () => {
+    await createExchangeDifferenceDocument(fakeTx, input(false));
+
+    const { issueDate } = tx.salesInvoice.create.mock.calls[0][0].data as { issueDate: Date };
+    expect(moment(issueDate).format('YYYY-MM-DD HH:mm')).toBe(moment().format('YYYY-MM-DD') + ' 12:00');
+  });
+
   it('punto de venta electrónico: queda sin número y sin asiento hasta autorizarla', async () => {
     const document = await createExchangeDifferenceDocument(fakeTx, input(true));
 
@@ -99,6 +107,8 @@ describe('authorizeExchangeDifferenceDocument', () => {
   it('reserva el número de ARCA, genera el asiento con ese número y pide el CAE al final', async () => {
     const result = await authorizeExchangeDifferenceDocument(fakeTx, {
       companyId: 'company-1',
+      receiptId: 'rcpt-1',
+      originalInvoiceId: 'inv-1',
       documentId: 'nd-1',
       pointOfSaleId: 'pos-1',
       pointOfSaleNumber: 3,
@@ -106,14 +116,14 @@ describe('authorizeExchangeDifferenceDocument', () => {
     });
 
     expect(calls).toEqual(['reserve', 'journal', 'authorize']);
-    expect(mocks.reserveArcaNumber).toHaveBeenCalledWith(tx, {
-      id: 'nd-1',
-      companyId: 'company-1',
-      pointOfSaleId: 'pos-1',
-      pointOfSaleNumber: 3,
-      voucherType: 'NOTA_DEBITO_A',
-    });
-    expect(mocks.authorizeReservedInvoice).toHaveBeenCalledWith(tx, 'nd-1', { afip: {}, number: 9 }, { linkLogToInvoice: false });
+    // Clave estable de la nota entre reintentos del recibo (su id cambia si el recibo se revierte)
+    const attemptContext = { receiptId: 'rcpt-1', originalInvoiceId: 'inv-1', voucherType: 'NOTA_DEBITO_A' };
+    expect(mocks.reserveArcaNumber).toHaveBeenCalledWith(
+      tx,
+      { id: 'nd-1', companyId: 'company-1', pointOfSaleId: 'pos-1', pointOfSaleNumber: 3, voucherType: 'NOTA_DEBITO_A' },
+      { attemptContext },
+    );
+    expect(mocks.authorizeReservedInvoice).toHaveBeenCalledWith(tx, 'nd-1', { afip: {}, number: 9 }, { linkLogToInvoice: false, attemptContext });
     expect(tx.salesInvoice.update).toHaveBeenCalledWith({ where: { id: 'nd-1' }, data: { journalEntryId: 'je-1' } });
     expect(result).toEqual({ fullNumber: '0003-00000009', cae: '75123456789012' });
   });
@@ -124,11 +134,22 @@ describe('authorizeExchangeDifferenceDocument', () => {
     await expect(
       authorizeExchangeDifferenceDocument(fakeTx, {
         companyId: 'company-1',
+        receiptId: 'rcpt-1',
+        originalInvoiceId: 'inv-1',
         documentId: 'nd-1',
         pointOfSaleId: 'pos-1',
         pointOfSaleNumber: 3,
         voucherType: 'NOTA_DEBITO_A',
       }),
     ).rejects.toThrow('ARCA rechazó el comprobante');
+  });
+});
+
+describe('receiptTransactionTimeout', () => {
+  it('60 s más 30 s por nota electrónica, con tope de 5 minutos', () => {
+    expect(receiptTransactionTimeout(0)).toBe(60_000);
+    expect(receiptTransactionTimeout(1)).toBe(90_000);
+    expect(receiptTransactionTimeout(3)).toBe(150_000);
+    expect(receiptTransactionTimeout(50)).toBe(300_000);
   });
 });

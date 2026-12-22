@@ -2774,6 +2774,8 @@ model SalesInvoice {
   // AFIP
   cae           String? // Código de Autorización Electrónico
   caeExpiryDate DateTime? @map("cae_expiry_date")
+  // Ambiente de ARCA que dio el CAE (HOMOLOGACION | PRODUCCION). null = CAE cargado a mano ("ya emitida")
+  arcaEnvironment String? @map("arca_environment") @db.VarChar(15)
 
   // Importes
   subtotal    Decimal @default(0) @db.Decimal(12, 2) // Base imponible

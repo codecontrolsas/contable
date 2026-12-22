@@ -1,3 +1,4 @@
+import moment from 'moment';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Prisma } from '@/generated/prisma/client';
@@ -41,6 +42,7 @@ vi.mock('../shared/arca-authorization.server', async (importOriginal) => ({
 
 const tx = {
   salesInvoice: { updateMany: vi.fn(), findUniqueOrThrow: vi.fn(), update: vi.fn() },
+  salesInvoiceLine: { deleteMany: vi.fn() },
   warehouse: { findFirst: vi.fn() },
   warehouseStock: { findUnique: vi.fn(), upsert: vi.fn() },
   stockMovement: { create: vi.fn(), findMany: vi.fn() },
@@ -54,7 +56,7 @@ vi.mock('@/shared/lib/prisma', () => ({
   },
 }));
 
-const { confirmInvoice, cancelInvoice } = await import('./actions.server');
+const { confirmInvoice, cancelInvoice, updateInvoice } = await import('./actions.server');
 const { ArcaRejectedError, ArcaNumberConflictError } = await import('../shared/arca-authorization.server');
 const { ArcaNotConfiguredError } = await import('@/shared/lib/arca');
 
@@ -226,6 +228,47 @@ describe('confirmInvoice en punto de venta manual', () => {
   });
 });
 
+const PENDING_ARCA = 'Este borrador tiene una autorización pendiente en ARCA: confirmalo para recuperarla';
+const approvedAttempt = { result: 'A', cae: '75123456789012', response: { approved: true } };
+const noResponseAttempt = { result: 'R', cae: null, response: { noResponse: true, error: 'socket hang up' } };
+
+describe('updateInvoice', () => {
+  // Factura A en un PV electrónico, editada a las 23:30 (hora local)
+  const formData = {
+    customerId: '11111111-1111-4111-8111-111111111111',
+    pointOfSaleId: '22222222-2222-4222-8222-222222222222',
+    voucherType: 'FACTURA_A',
+    issueDate: new Date(2026, 11, 22, 23, 30),
+    currency: 'ARS',
+    lines: [
+      { productId: '33333333-3333-4333-8333-333333333333', description: 'Producto', quantity: '1', unitPrice: '100', vatRate: '21' },
+    ],
+  };
+
+  beforeEach(() => {
+    tx.salesInvoice.update.mockResolvedValue({ id: 'inv-1' });
+  });
+
+  it.each([
+    ['aprobado con CAE', approvedAttempt],
+    ['sin respuesta de ARCA', noResponseAttempt],
+  ])('borrador con un intento recuperable en ARCA (%s) → no se edita', async (_name, attempt) => {
+    mocks.findFirstArcaRequest.mockResolvedValue(attempt);
+
+    await expect(updateInvoice('inv-1', formData)).rejects.toThrow(PENDING_ARCA);
+    expect(mocks.findFirstArcaRequest).toHaveBeenCalledWith(expect.objectContaining({ where: { invoiceId: 'inv-1', method: 'FECAESolicitar' } }));
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it('un rechazo previo de ARCA no bloquea la edición; la fecha de emisión se guarda al mediodía local', async () => {
+    mocks.findFirstArcaRequest.mockResolvedValue({ result: 'R', cae: null, response: { approved: false } });
+
+    await expect(updateInvoice('inv-1', formData)).resolves.toEqual({ success: true, id: 'inv-1' });
+    const { issueDate } = tx.salesInvoice.update.mock.calls[0][0].data as { issueDate: Date };
+    expect(moment(issueDate).format('YYYY-MM-DD HH:mm')).toBe('2026-12-22 12:00');
+  });
+});
+
 describe('cancelInvoice', () => {
   const issued = (overrides: Record<string, unknown> = {}) => ({
     ...draft({ number: 8, fullNumber: '0002-00000008', status: 'CONFIRMED', cae: '75123456789012' }),
@@ -241,6 +284,20 @@ describe('cancelInvoice', () => {
       'Un comprobante autorizado por ARCA no se anula: emití una nota de crédito',
     );
     expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it('borrador con un intento recuperable en ARCA → no se anula', async () => {
+    mocks.findFirstInvoice.mockResolvedValue({ ...draft(), generatedByReceipt: null, receiptItems: [] });
+    mocks.findFirstArcaRequest.mockResolvedValue(noResponseAttempt);
+
+    await expect(cancelInvoice('inv-1')).rejects.toThrow(PENDING_ARCA);
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it('borrador sin intentos en ARCA → se anula', async () => {
+    mocks.findFirstInvoice.mockResolvedValue({ ...draft(), generatedByReceipt: null, receiptItems: [] });
+
+    await expect(cancelInvoice('inv-1')).resolves.toEqual({ success: true, id: 'inv-1' });
   });
 
   it('borrador ya emitido (con CAE, sin confirmar) → se puede anular', async () => {

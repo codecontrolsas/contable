@@ -13,6 +13,7 @@ import {
   arcaFailure,
   authorizeReservedInvoice,
   hasRecoverableArcaAttempt,
+  PENDING_ARCA_AUTHORIZATION_ERROR,
   reserveArcaNumber,
   type ArcaFailure,
   type ReservedArcaNumber,
@@ -81,6 +82,7 @@ export async function getInvoices() {
         },
         cae: true,
         caeExpiryDate: true,
+        arcaEnvironment: true,
         documentUrl: true,
         documentKey: true,
         companyId: true,
@@ -173,6 +175,7 @@ export async function getInvoicesPaginated(searchParams: DataTableSearchParams) 
           },
           cae: true,
           caeExpiryDate: true,
+          arcaEnvironment: true,
           documentUrl: true,
           documentKey: true,
           companyId: true,
@@ -1041,6 +1044,11 @@ export async function updateInvoice(id: string, data: unknown) {
       throw new Error('La factura cambió: recargá la página y volvé a editarla');
     }
 
+    // Un intento en ARCA aprobado o sin respuesta se recupera al confirmar: editarlo lo perdería
+    if (await hasRecoverableArcaAttempt(prisma, id)) {
+      throw new Error(PENDING_ARCA_AUTHORIZATION_ERROR);
+    }
+
     // Calcular totales (Factura B: precios con IVA incluido; USD: se convierten a pesos al TC de emisión)
     const amounts = computeInvoiceAmounts({
       voucherType: validatedData.voucherType,
@@ -1123,6 +1131,11 @@ export async function cancelInvoice(id: string) {
     // Autorizado por ARCA: no se anula (un borrador "ya emitido" todavía sin confirmar sí)
     if (invoice.status !== 'DRAFT' && invoice.cae) {
       throw new Error('Un comprobante autorizado por ARCA no se anula: emití una nota de crédito');
+    }
+
+    // Borrador con un intento en ARCA aprobado o sin respuesta: anularlo dejaría el CAE sin registro
+    if (invoice.status === 'DRAFT' && !invoice.cae && (await hasRecoverableArcaAttempt(prisma, id))) {
+      throw new Error(PENDING_ARCA_AUTHORIZATION_ERROR);
     }
 
     const wasConfirmed = invoice.status !== 'DRAFT';
