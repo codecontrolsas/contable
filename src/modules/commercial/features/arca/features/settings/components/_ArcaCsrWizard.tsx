@@ -50,7 +50,8 @@ function downloadText(filename: string, content: string) {
   link.href = url;
   link.download = filename;
   link.click();
-  URL.revokeObjectURL(url);
+  // Revocar en el mismo tick puede cancelar la descarga en algunos navegadores
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function ArcaCsrWizard({ credentials, companyCuit }: Props) {
@@ -130,17 +131,20 @@ export function ArcaCsrWizard({ credentials, companyCuit }: Props) {
           </ol>
         </section>
 
-        <section className="space-y-3">
-          <h4 className="font-medium">3. Cargar el certificado</h4>
-          {credentialId ? (
-            <ArcaCertificateUpload credentialId={credentialId} onDone={() => setCredentialId(null)} />
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              Generá la solicitud para habilitar este paso, o usá el botón «Cargar certificado» de la
-              tarjeta del ambiente si ya la generaste.
-            </p>
-          )}
-        </section>
+        {/* Cargar el certificado exige permiso de edición (uploadArcaCertificate) */}
+        {hasPermission('commercial.arca', 'update') && (
+          <section className="space-y-3">
+            <h4 className="font-medium">3. Cargar el certificado</h4>
+            {credentialId ? (
+              <ArcaCertificateUpload credentialId={credentialId} onDone={() => setCredentialId(null)} />
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Generá la solicitud para habilitar este paso, o usá el botón «Cargar certificado» de la
+                tarjeta del ambiente si ya la generaste.
+              </p>
+            )}
+          </section>
+        )}
 
         <Collapsible>
           <CollapsibleTrigger asChild>

@@ -20,6 +20,8 @@ import {
   logArcaRequest,
 } from '@/shared/lib/arca/service.server';
 
+import { ARCA_PEM_MAX_CHARS } from './constants';
+
 const ARCA_PATH = '/dashboard/commercial/arca';
 
 const environmentSchema = z.enum(['HOMOLOGACION', 'PRODUCCION']);
@@ -29,7 +31,23 @@ const aliasSchema = z
   .min(3, 'El alias debe tener al menos 3 caracteres')
   .max(60, 'El alias no puede superar los 60 caracteres')
   .regex(/^[A-Za-z0-9 _-]+$/, 'El alias solo admite letras, números, espacios, guiones y guion bajo');
-const pemSchema = z.string().trim().min(1, 'Pegá o subí el contenido del archivo');
+const pemSchema = z
+  .string()
+  .trim()
+  .min(1, 'Pegá o subí el contenido del archivo')
+  .max(ARCA_PEM_MAX_CHARS, 'El archivo es demasiado grande para ser un certificado o una clave');
+
+/** Valida con Zod y, si falla, tira el primer mensaje (no el JSON con todos los errores). */
+function parseInput<T>(schema: z.ZodType<T>, input: unknown): T {
+  const result = schema.safeParse(input);
+  if (!result.success) throw new Error(result.error.issues[0]?.message ?? 'Datos inválidos');
+  return result.data;
+}
+
+/** Un certificado vencido no sirve para autenticarse en ARCA: se rechaza al cargarlo. */
+function assertNotExpired(validTo: Date) {
+  if (moment(validTo).isBefore(moment())) throw new Error('El certificado está vencido');
+}
 
 export type ArcaEnvironment = z.infer<typeof environmentSchema>;
 export type ArcaCredentialStatus = 'PENDING_CERT' | 'READY' | 'EXPIRED';
@@ -127,7 +145,7 @@ export async function generateArcaCsr(input: {
 }): Promise<{ credentialId: string; csrPem: string }> {
   await checkPermission('commercial.arca', 'create', { redirect: true });
   const companyId = await requireCompanyId();
-  const data = z.object({ environment: environmentSchema, alias: aliasSchema }).parse(input);
+  const data = parseInput(z.object({ environment: environmentSchema, alias: aliasSchema }), input);
 
   const company = await prisma.company.findUnique({
     where: { id: companyId },
@@ -169,7 +187,7 @@ export async function uploadArcaCertificate(input: {
 }): Promise<void> {
   await checkPermission('commercial.arca', 'update', { redirect: true });
   const companyId = await requireCompanyId();
-  const certificatePem = pemSchema.parse(input.certificatePem);
+  const certificatePem = parseInput(pemSchema, input.certificatePem);
 
   const credential = await prisma.arcaCredential.findFirst({
     where: { id: input.credentialId, companyId },
@@ -178,6 +196,7 @@ export async function uploadArcaCertificate(input: {
   if (!credential) throw new Error('Credencial no encontrada');
 
   const parsed = parseCertificate(certificatePem);
+  assertNotExpired(parsed.validTo);
   if (parsed.cuit !== credential.cuit) {
     throw new Error(
       `El certificado es del CUIT ${parsed.cuit} y la credencial es del CUIT ${credential.cuit}`
@@ -204,9 +223,10 @@ export async function importArcaKeyPair(input: {
 }): Promise<{ credentialId: string }> {
   await checkPermission('commercial.arca', 'create', { redirect: true });
   const companyId = await requireCompanyId();
-  const data = z
-    .object({ environment: environmentSchema, certificatePem: pemSchema, privateKeyPem: pemSchema })
-    .parse(input);
+  const data = parseInput(
+    z.object({ environment: environmentSchema, certificatePem: pemSchema, privateKeyPem: pemSchema }),
+    input,
+  );
 
   const company = await prisma.company.findUnique({
     where: { id: companyId },
@@ -216,6 +236,7 @@ export async function importArcaKeyPair(input: {
   if (cuit.length !== 11) throw new Error('Cargá el CUIT de la empresa');
 
   const parsed = parseCertificate(data.certificatePem);
+  assertNotExpired(parsed.validTo);
   if (parsed.cuit !== cuit) {
     throw new Error(`El certificado es del CUIT ${parsed.cuit} y la empresa tiene CUIT ${cuit}`);
   }

@@ -177,3 +177,42 @@ describe('deleteArcaCredential', () => {
     expect(db.creds).toHaveLength(0);
   });
 });
+
+describe('validación de entradas', () => {
+  it('un alias inválido devuelve el mensaje de Zod, no el JSON de los errores', async () => {
+    await expect(actions.generateArcaCsr({ environment: 'HOMOLOGACION', alias: 'x' })).rejects.toThrowError(
+      /^El alias debe tener al menos 3 caracteres$/,
+    );
+  });
+
+  it('un PEM demasiado grande se rechaza antes de procesarlo', async () => {
+    db.creds = [cred({ certificate: null })];
+    await expect(
+      actions.uploadArcaCertificate({ credentialId: 'cred-1', certificatePem: 'A'.repeat(20_001) }),
+    ).rejects.toThrowError(/^El archivo es demasiado grande para ser un certificado o una clave$/);
+    await expect(
+      actions.importArcaKeyPair({ environment: 'HOMOLOGACION', certificatePem: 'PEM', privateKeyPem: 'K'.repeat(20_001) }),
+    ).rejects.toThrowError(/^El archivo es demasiado grande para ser un certificado o una clave$/);
+  });
+});
+
+describe('certificado vencido', () => {
+  beforeEach(() => {
+    certInfo.validTo = new Date('2000-01-01T00:00:00Z');
+  });
+
+  it('uploadArcaCertificate lo rechaza', async () => {
+    db.creds = [cred({ certificate: null, certificateExpiresAt: null })];
+    await expect(
+      actions.uploadArcaCertificate({ credentialId: 'cred-1', certificatePem: 'PEM' }),
+    ).rejects.toThrowError(/^El certificado está vencido$/);
+    expect(db.creds[0].certificate).toBeNull();
+  });
+
+  it('importArcaKeyPair lo rechaza', async () => {
+    await expect(
+      actions.importArcaKeyPair({ environment: 'HOMOLOGACION', certificatePem: 'PEM', privateKeyPem: 'KEY' }),
+    ).rejects.toThrowError(/^El certificado está vencido$/);
+    expect(db.creds).toHaveLength(0);
+  });
+});

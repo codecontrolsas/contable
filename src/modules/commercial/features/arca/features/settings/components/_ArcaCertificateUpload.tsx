@@ -11,6 +11,7 @@ import { Label } from '@/shared/components/ui/label';
 import { Textarea } from '@/shared/components/ui/textarea';
 
 import { uploadArcaCertificate } from '../actions.server';
+import { ARCA_PEM_MAX_CHARS } from '../constants';
 
 interface Props {
   credentialId: string;
@@ -34,7 +35,13 @@ export function ArcaCertificateUpload({ credentialId, onDone }: Props) {
   });
 
   const handleFile = async (file: File | undefined) => {
-    if (file) setPem(await file.text());
+    if (!file) return;
+    // Un .crt pesa unos pocos KB: no leer archivos equivocados (el servidor también lo valida)
+    if (file.size > ARCA_PEM_MAX_CHARS) {
+      toast.error('El archivo es demasiado grande para ser un certificado');
+      return;
+    }
+    setPem(await file.text());
   };
 
   return (
