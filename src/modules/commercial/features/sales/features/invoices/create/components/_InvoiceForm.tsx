@@ -490,6 +490,8 @@ interface InvoiceFormProps {
     result: SaleReadingResult;
     file: File;
     duplicate?: { id: string; fullNumber: string } | null;
+    /** Deja lo leído y carga la factura a mano, con el mismo archivo (salida de los bloqueos). */
+    loadManually?: () => void;
   };
   /** Original que se adjunta al guardar la factura emitida, también al cargarla a mano */
   file?: File;
@@ -879,6 +881,7 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
           duplicate={reading.duplicate ?? null}
           pendingLabels={review.pendingLabels}
           onCustomerCreated={review.handleCustomerCreated}
+          onLoadManually={reading.loadManually}
         />
       )}
       <form

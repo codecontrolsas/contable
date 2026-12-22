@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useWatch, type UseFormReturn } from 'react-hook-form';
 import { Info, TriangleAlert } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/shared/components/ui/alert';
+import { Button } from '@/shared/components/ui/button';
 import { usePermissions } from '@/shared/hooks/usePermissions';
 import type { SaleReadingResult } from '../../shared/sale-from-reading';
 import type { CustomerSelectItem } from '../../shared/types';
@@ -21,6 +22,8 @@ interface SalesReadingNoticesProps {
   /** Lo que el usuario todavía no revisó. */
   pendingLabels: string[];
   onCustomerCreated: (customer: CustomerSelectItem) => void;
+  /** Carga a mano con el mismo archivo, por si el bloqueo salió de un dato mal leído. */
+  onLoadManually?: () => void;
 }
 
 /** Avisos de la factura de venta leída, arriba del formulario. */
@@ -30,6 +33,7 @@ export function _SalesReadingNotices({
   duplicate: readDuplicate,
   pendingLabels,
   onCustomerCreated,
+  onLoadManually,
 }: SalesReadingNoticesProps) {
   const { hasPermission } = usePermissions();
   const [customerId, pointOfSaleId, voucherType, issuedNumber] = useWatch({
@@ -55,6 +59,14 @@ export function _SalesReadingNotices({
             {blockers.map((blocker) => (
               <p key={blocker}>{blocker}.</p>
             ))}
+            {onLoadManually && (
+              <div className="mt-2 space-y-2">
+                <p>Si algún dato se leyó mal, cargala a mano: el archivo se adjunta igual.</p>
+                <Button type="button" variant="outline" size="sm" onClick={onLoadManually}>
+                  Cargar a mano con el archivo
+                </Button>
+              </div>
+            )}
           </AlertDescription>
         </Alert>
       )}

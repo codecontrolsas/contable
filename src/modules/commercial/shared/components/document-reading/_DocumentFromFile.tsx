@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation } from '@tanstack/react-query';
@@ -25,15 +25,18 @@ interface DocumentFromFileProps<D, T> {
   providerLabel: string;
   /** Esta pantalla: al cancelar una lectura se vuelve a ella. */
   fromFileUrl: string;
-  /** Carga manual, sin archivo. */
-  manualUrl: string;
+  /** Carga manual, sin archivo: el enlace "Cargar a mano" va a esta ruta. */
+  manualUrl?: string;
+  /** Carga manual, sin archivo, en esta misma pantalla: si se da, reemplaza a `manualUrl`. */
+  manualWithoutFile?: () => T;
   /** Acción que lee el archivo (FormData: `file` y, si se autorizó, `alternative`). */
   send: (formData: FormData) => Promise<ReadDocumentResult<D>>;
   /** Arma lo que necesita el formulario con lo leído. */
   build: (file: File, data: D) => T;
   /** "Cargar a mano" tras un error: el formulario vacío, con el archivo para adjuntarlo. */
   manual: (file: File) => T;
-  renderForm: (reading: T) => ReactNode;
+  /** `loadManually` deja lo leído y pasa a la carga a mano con el mismo archivo. */
+  renderForm: (reading: T, actions: { loadManually: () => void }) => ReactNode;
 }
 
 /** Carga desde archivo: elegir → leyendo → revisar, o error con sus salidas. */
@@ -41,6 +44,7 @@ export function _DocumentFromFile<D, T>({
   providerLabel,
   fromFileUrl,
   manualUrl,
+  manualWithoutFile,
   send,
   build,
   manual,
@@ -79,6 +83,15 @@ export function _DocumentFromFile<D, T>({
     router.replace(fromFileUrl, { scroll: false });
   };
 
+  // Lo leído y la carga a mano son formularios distintos: al pasar de uno al otro se arma de nuevo.
+  const form = (formReading: T) => (
+    <Fragment key={manualReading ? 'manual' : 'read'}>
+      {renderForm(formReading, { loadManually: () => file && setManualReading(manual(file)) })}
+    </Fragment>
+  );
+
+  if (!file && manualReading) return form(manualReading);
+
   if (!file) {
     return (
       <Card className="mx-auto w-full max-w-2xl gap-4 p-6">
@@ -92,9 +105,22 @@ export function _DocumentFromFile<D, T>({
           <p className="text-sm text-muted-foreground">
             El archivo se envía a {providerLabel} para leerlo.
           </p>
-          <Button asChild variant="ghost" size="sm">
-            <Link href={manualUrl}>Cargar a mano</Link>
-          </Button>
+          {manualWithoutFile ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setManualReading(manualWithoutFile())}
+            >
+              Cargar a mano
+            </Button>
+          ) : (
+            manualUrl && (
+              <Button asChild variant="ghost" size="sm">
+                <Link href={manualUrl}>Cargar a mano</Link>
+              </Button>
+            )
+          )}
         </div>
       </Card>
     );
@@ -108,7 +134,7 @@ export function _DocumentFromFile<D, T>({
       <_FilePreview file={file} />
       <div className="min-w-0">
         {formReading ? (
-          renderForm(formReading)
+          form(formReading)
         ) : reading.isPending ? (
           <Card className="items-center gap-4 p-8 text-center">
             <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />

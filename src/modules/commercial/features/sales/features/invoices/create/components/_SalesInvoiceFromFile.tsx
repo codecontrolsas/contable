@@ -6,7 +6,7 @@ import { saleFormFromReading, type IssuedFields } from '../../shared/sale-from-r
 import { readSalesInvoiceFile } from '../reading-actions.server';
 import { InvoiceForm } from './_InvoiceForm';
 
-/** "Cargar a mano": factura ya emitida, con número y CAE por completar. */
+/** "Cargar a mano": factura ya emitida, con número y CAE por completar (nunca el próximo número). */
 const EMPTY_ISSUED: IssuedFields = { number: '', cae: '', caeExpiryDate: undefined };
 
 type FormProps = ComponentProps<typeof InvoiceForm>;
@@ -18,9 +18,9 @@ interface SalesInvoiceFromFileProps {
   providerLabel: string;
 }
 
-/** El archivo y, si se leyó, lo leído; sin lectura es la carga a mano. */
+/** El archivo (si se eligió) y, si se leyó, lo leído; sin lectura es la carga a mano. */
 interface SalesFileReading {
-  file: File;
+  file: File | null;
   reading: NonNullable<FormProps['reading']> | null;
 }
 
@@ -37,7 +37,6 @@ export function _SalesInvoiceFromFile({
     <_DocumentFromFile
       providerLabel={providerLabel}
       fromFileUrl="/dashboard/commercial/invoices/new?origen=archivo"
-      manualUrl="/dashboard/commercial/invoices/new"
       send={readSalesInvoiceFile}
       build={(file, { reading, companyTaxId, duplicate }): SalesFileReading => ({
         file,
@@ -48,12 +47,14 @@ export function _SalesInvoiceFromFile({
         },
       })}
       manual={(file): SalesFileReading => ({ file, reading: null })}
-      renderForm={({ file, reading }) => (
+      // Sin archivo también es una factura ya emitida: el formulario de emisión asignaría otro número.
+      manualWithoutFile={(): SalesFileReading => ({ file: null, reading: null })}
+      renderForm={({ file, reading }, { loadManually }) => (
         <InvoiceForm
           {...formProps}
           issued={{ values: reading?.result.issued ?? EMPTY_ISSUED, readOnly: false }}
-          reading={reading ?? undefined}
-          file={file}
+          reading={reading ? { ...reading, loadManually } : undefined}
+          file={file ?? undefined}
         />
       )}
     />
