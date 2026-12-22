@@ -1,5 +1,5 @@
 import { Button } from '@/shared/components/ui/button';
-import { FileUp, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import Link from 'next/link';
 import { getPurchaseInvoicesPaginated, getPurchaseInvoiceFacetCounts } from './actions.server';
 import { _PurchaseInvoicesTable } from './components/_PurchaseInvoicesTable';
@@ -8,6 +8,7 @@ import type { DataTableSearchParams } from '@/shared/components/common/DataTable
 import { PermissionGuard } from '@/shared/components/common/PermissionGuard';
 import { getActiveCompanyId } from '@/shared/lib/company';
 import { getCompanyDocumentAiConfig } from '@/shared/lib/document-ai';
+import { DocumentFromFileButton } from '@/modules/commercial/shared/components/document-reading/DocumentFromFileButton';
 import { _QuickMonthFilter } from '@/shared/components/common/_QuickMonthFilter';
 
 interface Props {
@@ -15,13 +16,13 @@ interface Props {
 }
 
 export async function PurchaseInvoicesList({ searchParams }: Props) {
-  const [initialData, facetCounts] = await Promise.all([
+  const [initialData, facetCounts, aiConfig] = await Promise.all([
     getPurchaseInvoicesPaginated(searchParams),
     getPurchaseInvoiceFacetCounts(),
+    getActiveCompanyId().then((companyId) =>
+      companyId ? getCompanyDocumentAiConfig(companyId) : null,
+    ),
   ]);
-
-  const companyId = await getActiveCompanyId();
-  const canReadFiles = companyId !== null && (await getCompanyDocumentAiConfig(companyId)) !== null;
 
   return (
     <PermissionGuard module="commercial.purchases" action="view" redirect>
@@ -36,14 +37,10 @@ export async function PurchaseInvoicesList({ searchParams }: Props) {
           <div className="flex flex-wrap items-center gap-2">
             <PermissionGuard module="commercial.purchases" action="create">
               <_ImportAFIPDialog />
-              {canReadFiles && (
-                <Button asChild variant="outline">
-                  <Link href="/dashboard/commercial/purchases/new?origen=archivo">
-                    <FileUp className="mr-2 h-4 w-4" />
-                    Cargar desde archivo
-                  </Link>
-                </Button>
-              )}
+              <DocumentFromFileButton
+                href="/dashboard/commercial/purchases/new?origen=archivo"
+                configured={!!aiConfig}
+              />
             </PermissionGuard>
             <Button asChild>
               <Link href="/dashboard/commercial/purchases/new">

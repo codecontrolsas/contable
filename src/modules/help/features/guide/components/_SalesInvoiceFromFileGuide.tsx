@@ -22,8 +22,7 @@ export function _SalesInvoiceFromFileGuide() {
           Si en <strong>Comercial → Facturas de Venta</strong> ves el botón{' '}
           <strong>Cargar desde archivo</strong> (también está en <strong>Nueva Factura</strong>), podés
           cargar una factura que <strong>ya emitiste por otro medio</strong>, por ejemplo desde el
-          sitio de ARCA (ex AFIP). Si no ves el botón, la lectura no está activada en tu sistema y la
-          carga a mano funciona como siempre (consultá con tu administrador).
+          sitio de ARCA (ex AFIP). Si el botón aparece <strong>deshabilitado</strong>, la lectura con IA todavía no está configurada en tu empresa: un administrador la configura en <strong>Empresa → Administración → Lectura con IA</strong> (si tenés ese permiso, el enlace <strong>Configurá la lectura con IA</strong> bajo el botón te lleva ahí). Mientras tanto la carga a mano funciona como siempre.
         </p>
         <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
           <strong>Importante:</strong> lo que el sistema lee es una propuesta. La factura se guarda como{' '}
@@ -70,8 +69,8 @@ export function _SalesInvoiceFromFileGuide() {
           <strong>10 MB</strong>, de una factura por vez. Las fotos tienen que verse nítidas y
           completas. Un PDF con contraseña o dañado no se puede abrir, y uno escaneado como imagen
           puede no poder leerse con todos los modelos (el sistema te avisa qué hacer). El archivo se
-          envía a un servicio externo para leerlo, <strong>Claude o MiniMax</strong>, según cómo esté
-          configurado tu sistema (se indica en la pantalla).
+          envía a un servicio externo para leerlo, <strong>Claude o MiniMax</strong>, según lo que
+          haya configurado tu empresa (se indica en la pantalla).
         </p>
 
         <p>

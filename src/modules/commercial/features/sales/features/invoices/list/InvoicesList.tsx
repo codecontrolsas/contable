@@ -4,7 +4,8 @@ import { _QuickMonthFilter } from '@/shared/components/common/_QuickMonthFilter'
 import { Button } from '@/shared/components/ui/button';
 import { getActiveCompanyId } from '@/shared/lib/company';
 import { getCompanyDocumentAiConfig } from '@/shared/lib/document-ai';
-import { FileUp, Plus } from 'lucide-react';
+import { DocumentFromFileButton } from '@/modules/commercial/shared/components/document-reading/DocumentFromFileButton';
+import { Plus } from 'lucide-react';
 import Link from 'next/link';
 import { getInvoicesPaginated, getInvoiceFacetCounts } from './actions.server';
 import { _InvoicesTable } from './components/_InvoicesTable';
@@ -14,13 +15,13 @@ interface Props {
 }
 
 export async function InvoicesList({ searchParams = {} }: Props) {
-  const [paginatedResult, facetCounts] = await Promise.all([
+  const [paginatedResult, facetCounts, aiConfig] = await Promise.all([
     getInvoicesPaginated(searchParams),
     getInvoiceFacetCounts(),
+    getActiveCompanyId().then((companyId) =>
+      companyId ? getCompanyDocumentAiConfig(companyId) : null,
+    ),
   ]);
-
-  const companyId = await getActiveCompanyId();
-  const canReadFiles = companyId !== null && (await getCompanyDocumentAiConfig(companyId)) !== null;
 
   return (
     <PermissionGuard module="commercial.invoices" action="view" redirect>
@@ -33,16 +34,12 @@ export async function InvoicesList({ searchParams = {} }: Props) {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {canReadFiles && (
-              <PermissionGuard module="commercial.invoices" action="create">
-                <Button asChild variant="outline">
-                  <Link href="/dashboard/commercial/invoices/new?origen=archivo">
-                    <FileUp className="mr-2 h-4 w-4" />
-                    Cargar desde archivo
-                  </Link>
-                </Button>
-              </PermissionGuard>
-            )}
+            <PermissionGuard module="commercial.invoices" action="create">
+              <DocumentFromFileButton
+                href="/dashboard/commercial/invoices/new?origen=archivo"
+                configured={!!aiConfig}
+              />
+            </PermissionGuard>
             <Button asChild>
               <Link href="/dashboard/commercial/invoices/new">
                 <Plus className="mr-2 h-4 w-4" />
