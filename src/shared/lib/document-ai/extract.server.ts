@@ -30,6 +30,8 @@ interface ExtractArgs<T extends z.ZodType> {
   maxTokens: number;
   /** Completa lo que falte en la salida de MiniMax antes de validarla (Claude ya cumple el esquema). */
   fillMissing?: (output: unknown) => unknown;
+  /** Con Claude, marca el documento para la caché de prompts (varias lecturas del mismo archivo). MiniMax lo ignora. */
+  cacheDocument?: boolean;
 }
 
 /** `data` es `null` si la respuesta no cumple el esquema. */
@@ -38,7 +40,8 @@ interface Reply<T extends z.ZodType> {
   data: z.infer<T> | null;
 }
 
-function userContent(input: DocumentInput): Anthropic.ContentBlockParam[] {
+function userContent(input: DocumentInput, cacheDocument = false): Anthropic.ContentBlockParam[] {
+  const cache = cacheDocument ? { cache_control: { type: 'ephemeral' as const } } : {};
   const request = { type: 'text' as const, text: 'Extraé los datos de este documento.' };
   switch (input.kind) {
     case 'pdf':
@@ -46,6 +49,7 @@ function userContent(input: DocumentInput): Anthropic.ContentBlockParam[] {
         {
           type: 'document',
           source: { type: 'base64', media_type: 'application/pdf', data: input.base64 },
+          ...cache,
         },
         request,
       ];
@@ -54,6 +58,7 @@ function userContent(input: DocumentInput): Anthropic.ContentBlockParam[] {
         {
           type: 'image',
           source: { type: 'base64', media_type: input.mediaType, data: input.base64 },
+          ...cache,
         },
         request,
       ];
@@ -112,7 +117,7 @@ async function askClaude<T extends z.ZodType>(
         },
       },
       system: args.instructions,
-      messages: [{ role: 'user', content: userContent(args.input) }],
+      messages: [{ role: 'user', content: userContent(args.input, args.cacheDocument) }],
     },
     { signal }
   );

@@ -107,6 +107,36 @@ describe('extractStructured con Claude', () => {
     });
   });
 
+  it('cacheDocument agrega cache_control al documento de Claude', async () => {
+    reply(claudeReply(JSON.stringify(validRaw)));
+    await extractStructured({ ...claudeArgs, cacheDocument: true });
+    const content = firstRequest().body.messages[0].content;
+    expect(content[0]).toEqual({
+      type: 'document',
+      source: { type: 'base64', media_type: 'application/pdf', data: 'JVBERi0=' },
+      cache_control: { type: 'ephemeral' },
+    });
+    expect(content[1]).not.toHaveProperty('cache_control');
+  });
+
+  it('cacheDocument también marca las imágenes; sin la opción no hay cache_control', async () => {
+    reply(claudeReply(JSON.stringify(validRaw)));
+    const input = { kind: 'image' as const, mediaType: 'image/png' as const, base64: 'iVBO' };
+    await extractStructured({ ...claudeArgs, input, cacheDocument: true });
+    expect(firstRequest().body.messages[0].content[0]).toHaveProperty('cache_control', { type: 'ephemeral' });
+
+    fetchMock.mockClear();
+    reply(claudeReply(JSON.stringify(validRaw)));
+    await extractStructured(claudeArgs);
+    expect(JSON.stringify(firstRequest().body)).not.toContain('cache_control');
+  });
+
+  it('MiniMax ignora cacheDocument', async () => {
+    reply(toolReply(validRaw));
+    await extractStructured({ ...minimaxArgs, cacheDocument: true });
+    expect(JSON.stringify(firstRequest().body)).not.toContain('cache_control');
+  });
+
   it('usa el tiempo máximo y los reintentos definidos, y respeta ANTHROPIC_BASE_URL', async () => {
     vi.stubEnv('ANTHROPIC_BASE_URL', 'http://localhost:9999');
     const parse = vi
