@@ -62,17 +62,35 @@ function userContent(input: DocumentInput): Anthropic.ContentBlockParam[] {
   }
 }
 
-async function askClaude<T extends z.ZodType>(
-  args: ExtractArgs<T>,
-  signal: AbortSignal
-): Promise<Reply<T>> {
-  const client = new Anthropic({
+/** Cliente de Claude. Sus pedidos pueden llevar facturas: ver la regla de baseURL. */
+export function createClaudeClient(apiKey: string): Anthropic {
+  return new Anthropic({
     ...CLIENT_OPTIONS,
-    apiKey: args.config.apiKey,
+    apiKey,
     // En producción las facturas van solo a la API oficial: un ANTHROPIC_BASE_URL suelto en el
     // entorno no las puede desviar. Fuera de producción se respeta (pruebas y stub local).
     ...(process.env.NODE_ENV === 'production' && { baseURL: ANTHROPIC_BASE_URL }),
   });
+}
+
+/** Cliente de MiniMax (API compatible con la de Anthropic). */
+export function createMiniMaxClient(apiKey: string): Anthropic {
+  return new Anthropic({
+    ...CLIENT_OPTIONS,
+    baseURL: MINIMAX_BASE_URL,
+    authToken: apiKey,
+    // Que nunca viaje a MiniMax una clave de Anthropic del entorno: ni ANTHROPIC_API_KEY ni la que
+    // pueda traer ANTHROPIC_CUSTOM_HEADERS, que el SDK agrega solo y estos encabezados pisan.
+    apiKey: null,
+    defaultHeaders: { Authorization: `Bearer ${apiKey}`, 'X-Api-Key': null },
+  });
+}
+
+async function askClaude<T extends z.ZodType>(
+  args: ExtractArgs<T>,
+  signal: AbortSignal
+): Promise<Reply<T>> {
+  const client = createClaudeClient(args.config.apiKey);
   const format = zodOutputFormat(args.schema);
   const message = await client.messages.parse(
     {
@@ -105,15 +123,7 @@ async function askMiniMax<T extends z.ZodType>(
   args: ExtractArgs<T>,
   signal: AbortSignal
 ): Promise<Reply<T>> {
-  const client = new Anthropic({
-    ...CLIENT_OPTIONS,
-    baseURL: MINIMAX_BASE_URL,
-    authToken: args.config.apiKey,
-    // Que nunca viaje a MiniMax una clave de Anthropic del entorno: ni ANTHROPIC_API_KEY ni la que
-    // pueda traer ANTHROPIC_CUSTOM_HEADERS, que el SDK agrega solo y estos encabezados pisan.
-    apiKey: null,
-    defaultHeaders: { Authorization: `Bearer ${args.config.apiKey}`, 'X-Api-Key': null },
-  });
+  const client = createMiniMaxClient(args.config.apiKey);
   const message = await client.messages.create(
     {
       model: args.config.model,

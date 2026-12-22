@@ -357,6 +357,11 @@ const getNavConfig = (isSingleMode: boolean, activeCompanyId?: string): NavItemW
             href: '/dashboard/company/modules',
             module: 'company.general.users',
           },
+          {
+            title: 'Lectura con IA',
+            href: '/dashboard/company/document-ai',
+            module: 'company.general.users',
+          },
         ],
       },
       {

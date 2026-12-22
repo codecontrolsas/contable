@@ -93,10 +93,9 @@ S3_FORCE_PATH_STYLE=true         # true para MinIO, false para R2
 S3_PUBLIC_URL=http://localhost:9002/nahuel-boxer-docs
 
 # Lectura de facturas con IA (opcional; ver seccion siguiente)
-DOCUMENT_AI_PROVIDER=anthropic   # "anthropic" (por defecto) o "minimax"
-ANTHROPIC_API_KEY=               # clave de Anthropic (obligatoria si el proveedor es anthropic)
-MINIMAX_API_KEY=                 # clave de MiniMax (obligatoria si el proveedor es minimax)
-DOCUMENT_AI_MODEL=               # opcional: modelo del proveedor elegido
+# Las claves de IA ya no van aca: se cargan por empresa en la app.
+# Solo hace falta ARCA_ENCRYPTION_KEY (tambien la usan las credenciales de ARCA):
+ARCA_ENCRYPTION_KEY=             # 64 caracteres hex; generar con: openssl rand -hex 32
 
 # Logging
 NEXT_PUBLIC_SHOW_LOGS=true       # false para suprimir logs
@@ -112,21 +111,22 @@ MINIO_ROOT_PASSWORD=minioadmin123
 
 ## Lectura de facturas con IA (opcional)
 
-La carga de facturas de compra desde un archivo (PDF o foto) usa un proveedor externo de IA. Codigo en `src/shared/lib/document-ai/` (`config.server.ts` lee las variables). Hoy solo esta implementada para **facturas de compra**.
+La carga de facturas de compra y de venta desde un archivo (PDF o foto) usa un proveedor externo de IA. Codigo en `src/shared/lib/document-ai/`. **Se configura por empresa en la app**, en *Empresa → Administracion → Lectura con IA* (`/dashboard/company/document-ai`, permiso `company.general.users`): proveedor (Claude o MiniMax), modelo y clave de cada proveedor. Ya no se usan las variables `ANTHROPIC_API_KEY`, `MINIMAX_API_KEY`, `DOCUMENT_AI_PROVIDER` ni `DOCUMENT_AI_MODEL`.
 
-| Variable | Obligatoria | Por defecto | Descripcion |
-|----------|-------------|-------------|-------------|
-| `DOCUMENT_AI_PROVIDER` | No | `anthropic` | Proveedor que lee: `anthropic` o `minimax` (sin importar mayusculas). Otro valor deja la funcion deshabilitada |
-| `ANTHROPIC_API_KEY` | Si, con `anthropic` | — | Clave de Anthropic. Se crea en https://console.anthropic.com (API keys) |
-| `MINIMAX_API_KEY` | Si, con `minimax` | — | Clave de MiniMax. Se crea en la consola de desarrolladores de https://platform.minimax.io |
-| `DOCUMENT_AI_MODEL` | No | `claude-opus-5-5` (anthropic) / `MiniMax-M4` (minimax) | Modelo a usar. Aplica **solo** al proveedor configurado |
+**Requisito de la instancia:** `ARCA_ENCRYPTION_KEY`, 64 caracteres hexadecimales (`openssl rand -hex 32`). Las claves de IA se guardan cifradas con AES-256-GCM usando esa clave maestra (`src/shared/lib/crypto/credentials.server.ts`, la misma de las credenciales de ARCA). Se lee al momento de usarla. Sin ella, o si es invalida, la pantalla lo avisa y no deja guardar. Si cambia la clave maestra, las claves ya guardadas no se pueden descifrar: la pantalla pide volver a cargarlas y mientras tanto la funcion queda como no configurada (los listados no fallan).
+
+Modelos disponibles: Claude `claude-opus-5-5` (por defecto), `claude-sonnet-5-5`, `claude-haiku-5-5`; MiniMax `MiniMax-M4`. El modelo de respaldo `claude-opus-4-8` no se elige: se ofrece solo con autorizacion del usuario en pantalla.
 
 Reglas:
-- **Las claves van unicamente en el entorno del servidor** (`.env` local no versionado, o las variables del servicio en el deploy). Nunca en el repositorio, en imagenes Docker ni en variables `NEXT_PUBLIC_*`. Al cliente solo llega el nombre del proveedor, nunca la clave.
-- **Sin la clave del proveedor elegido la funcion queda oculta** (no aparece "Cargar desde archivo") y la carga manual sigue funcionando igual.
-- Si el proveedor es `minimax`, la lectura con Claude solo se ofrece (con autorizacion del usuario en pantalla, cada vez) si tambien esta `ANTHROPIC_API_KEY`. El modelo de respaldo `claude-opus-4-8` y la alternativa a Claude usan `ANTHROPIC_API_KEY`.
+- **Las claves nunca vuelven al navegador ni a un log**: al cliente solo llegan los ultimos 4 caracteres. No van en el repositorio, en imagenes Docker ni en variables `NEXT_PUBLIC_*`.
+- **Sin configuracion de la empresa, "Cargar desde archivo" aparece deshabilitado** (con el enlace a la pantalla para quien puede configurarla) y la carga manual sigue funcionando igual.
+- Si el proveedor activo es MiniMax, la lectura con Claude solo se ofrece (con autorizacion del usuario en pantalla, cada vez) si la empresa tambien cargo la clave de Claude. El modelo de respaldo y la alternativa a Claude usan esa clave.
 - `ANTHROPIC_BASE_URL`: con `NODE_ENV=production` se ignora y las lecturas con Claude van siempre a `https://api.anthropic.com`, para que una variable suelta no pueda mandar las facturas a otro servidor. Fuera de produccion se respeta (sirve para probar contra un stub local). MiniMax usa una URL fija (`https://api.minimax.io/anthropic`).
 - No definir en el servidor `ANTHROPIC_CUSTOM_HEADERS`: el SDK de Anthropic la lee del entorno y la agrega a cada pedido a Claude.
+
+### Migracion
+
+La migración `20261222101905_company_document_ai_settings` crea la tabla de configuración de IA por empresa e incluye además 4 `RENAME CONSTRAINT` sobre `accounting_settings`: reparan el desfasaje de nombres de FK que dejó la migración `20260625110000_iva_alicuotas_and_perceptions`. Es esperado; no requiere pasos manuales.
 
 Que puede leer cada proveedor:
 

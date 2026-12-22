@@ -330,6 +330,7 @@ Resolucion: Owner/Developer → acceso total. Otros → rol base + overrides ind
 | `JournalEntry` | Asiento contable | number, date, description, status, isAutomatic, reversedById |
 | `JournalEntryLine` | Linea de asiento | accountId, debit, credit, description |
 | `AccountingSettings` | Config contable | salesAccountId, purchasesAccountId, vatAccountId, fixedAssetAccountId, depreciationExpenseAccountId, lockedUntilDate, etc. |
+| `CompanyDocumentAiSettings` | Lectura con IA por empresa (1:1 con Company; no es contable) | provider, model, claves cifradas por proveedor (solo se exponen los ultimos 4), companyId unico |
 | `RecurringEntry` | Asiento recurrente | frequency, nextExecution, templateLines |
 | `RecurringEntryLine` | Linea de asiento recurrente | accountId, debitAmount, creditAmount |
 

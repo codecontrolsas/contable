@@ -536,7 +536,7 @@ La factura se emite **en pesos** (a ARCA siempre `PES`, cotización 1) con una m
 
 Permite crear una factura de compra **en borrador** subiendo un PDF o una foto. Ruta: `/dashboard/commercial/purchases/new?origen=archivo` (botón "Cargar desde archivo" en el listado y en "Nueva Factura"). La carga de facturas de **venta** está en la sección siguiente; la de extractos bancarios no existe todavía. Las piezas de lectura que no dependen del tipo de factura son compartidas entre compras y ventas (`commercial/shared/document-reading` y `commercial/shared/components/document-reading`).
 
-**Disponibilidad:** el botón y la pantalla aparecen solo si `getDocumentAiConfig()` devuelve configuración (hay clave del proveedor elegido). Sin clave se muestra el formulario manual de siempre. Variables en `docs/infrastructure/setup.md`.
+**Disponibilidad:** la configuración es por empresa (`getCompanyDocumentAiConfig(companyId)`, pantalla *Empresa → Lectura con IA*). Sin configuración (o con clave no legible) el botón `DocumentFromFileButton` (`commercial/shared/components/document-reading`) aparece **deshabilitado**, con el enlace "Configurá la lectura con IA" para quien tiene `company.general.users` `update` (el resto ve "Pedile a un administrador que configure la lectura con IA."), y `?origen=archivo` muestra el formulario manual de siempre. Detalle en `docs/infrastructure/setup.md`.
 
 **Flujo:**
 
