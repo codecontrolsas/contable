@@ -83,6 +83,7 @@ commercial/
 │   └── features/
 │       ├── invoices/               # Facturas de Venta
 │       ├── points-of-sale/         # Puntos de Venta AFIP
+│       ├── arca/features/settings/ # Config. ARCA: CSR, certificados, activación, prueba de conexión (permiso commercial.arca)
 │       └── reports/                # Reportes de ventas
 │
 ├── treasury/                       # Tesorería

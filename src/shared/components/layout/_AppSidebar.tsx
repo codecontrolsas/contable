@@ -159,6 +159,11 @@ const navMain: NavItemWithSub[] = [
             module: 'commercial.points-of-sale',
           },
           {
+            title: 'ARCA',
+            href: '/dashboard/commercial/arca',
+            module: 'commercial.arca',
+          },
+          {
             title: 'Remitos de Entrega',
             href: '/dashboard/commercial/delivery-notes',
             module: 'commercial.delivery-notes',

@@ -968,6 +968,44 @@ export function _CommercialGuide() {
         </CardContent>
       </Card>
 
+      {/* ARCA */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Store className="h-5 w-5" />
+            ARCA (Factura electrónica)
+          </CardTitle>
+          <CardDescription>Certificado digital para emitir comprobantes con CAE</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p>
+            En <strong>Comercial → ARCA</strong> configurás el certificado que habilita a la empresa a
+            emitir facturas electrónicas (ex AFIP). Hay un ambiente de Homologación (pruebas) y uno de
+            Producción.
+          </p>
+          <ol className="list-decimal pl-6 space-y-2 text-muted-foreground">
+            <li>
+              Elegí el ambiente y un alias y tocá <strong>Generar solicitud</strong>: se descarga un
+              archivo .csr.
+            </li>
+            <li>
+              En ARCA (Administración de Certificados Digitales) subí ese archivo y asociá el
+              certificado a los servicios «wsfe» y «ws_sr_constancia_inscripcion».
+            </li>
+            <li>
+              Volvé acá, subí o pegá el .crt que te devuelve ARCA y tocá <strong>Guardar certificado</strong>.
+            </li>
+            <li>
+              Activá la credencial y usá <strong>Probar conexión</strong> para confirmar que funciona.
+            </li>
+          </ol>
+          <p className="text-muted-foreground">
+            Si ya tenés certificado y clave, usá «Ya tengo certificado y clave». La tarjeta avisa cuando
+            el certificado vence en menos de 30 días.
+          </p>
+        </CardContent>
+      </Card>
+
       {/* Puntos de Venta */}
       <Card>
         <CardHeader>

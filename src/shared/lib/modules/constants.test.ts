@@ -29,6 +29,8 @@ describe('módulos apagados a nivel sistema', () => {
     expect(isModuleActiveForCompany('employees', [])).toBe(false);
     expect(isModuleActiveForCompany('employees', ['employees', 'commercial'])).toBe(false);
     expect(isModuleActiveForCompany('commercial.clients', [])).toBe(true);
+    expect(isModuleActiveForCompany('commercial.arca', ['commercial'])).toBe(true);
+    expect(isModuleActiveForCompany('commercial.arca', ['accounting'])).toBe(false);
   });
 
   it('centros de costo dependen de contabilidad', () => {
