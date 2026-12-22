@@ -1,13 +1,15 @@
-import moment from 'moment';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
+
+import { formatFiscalDate, toFiscalDate } from '@/shared/utils/fiscal-date';
 
 const calls = vi.hoisted(() => [] as string[]);
 const mocks = vi.hoisted(() => ({
   createJournalEntryForSalesInvoice: vi.fn(),
   reserveArcaNumber: vi.fn(),
   authorizeReservedInvoice: vi.fn(),
+  approvedAttemptIssueDate: vi.fn(),
 }));
 
 vi.mock('@/shared/lib/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
@@ -17,6 +19,7 @@ vi.mock('@/modules/accounting/features/integrations/commercial', () => ({
 vi.mock('@/modules/commercial/features/sales/features/invoices/shared/arca-authorization.server', () => ({
   reserveArcaNumber: mocks.reserveArcaNumber,
   authorizeReservedInvoice: mocks.authorizeReservedInvoice,
+  approvedAttemptIssueDate: mocks.approvedAttemptIssueDate,
 }));
 
 const tx = {
@@ -53,6 +56,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   calls.length = 0;
   tx.product.upsert.mockResolvedValue({ id: 'prod-dif' });
+  mocks.approvedAttemptIssueDate.mockResolvedValue(null);
   tx.salesInvoice.findFirst.mockResolvedValue({ number: 4 });
   tx.salesInvoice.create.mockImplementation(async ({ data }: { data: { fullNumber: string; voucherType: string } }) => ({
     id: 'nd-1',
@@ -85,11 +89,12 @@ describe('createExchangeDifferenceDocument', () => {
     expect(mocks.reserveArcaNumber).not.toHaveBeenCalled();
   });
 
-  it('la fecha de emisión es hoy al mediodía local (no se corre de día en el servidor)', async () => {
+  it('la fecha de emisión es el día argentino de hoy al mediodía (no se corre de día en el servidor)', async () => {
     await createExchangeDifferenceDocument(fakeTx, input(false));
 
     const { issueDate } = tx.salesInvoice.create.mock.calls[0][0].data as { issueDate: Date };
-    expect(moment(issueDate).format('YYYY-MM-DD HH:mm')).toBe(moment().format('YYYY-MM-DD') + ' 12:00');
+    expect(issueDate.toISOString()).toBe(toFiscalDate().toISOString());
+    expect(formatFiscalDate(issueDate, 'HH:mm')).toBe('12:00');
   });
 
   it('punto de venta electrónico: queda sin número y sin asiento hasta autorizarla', async () => {
@@ -100,6 +105,30 @@ describe('createExchangeDifferenceDocument', () => {
     expect(tx.salesInvoice.findFirst).not.toHaveBeenCalled();
     expect(mocks.createJournalEntryForSalesInvoice).not.toHaveBeenCalled();
     expect(mocks.reserveArcaNumber).not.toHaveBeenCalled();
+  });
+});
+
+describe('createExchangeDifferenceDocument: reintento del recibo otro día', () => {
+  it('si ARCA ya aprobó esta nota, la recrea con la fecha que se envió (no la de hoy)', async () => {
+    const sentDay = new Date('2026-12-21T15:00:00.000Z');
+    mocks.approvedAttemptIssueDate.mockResolvedValue(sentDay);
+
+    await createExchangeDifferenceDocument(fakeTx, input(true));
+
+    expect(mocks.approvedAttemptIssueDate).toHaveBeenCalledWith(tx, {
+      companyId: 'company-1',
+      context: { receiptId: 'rcpt-1', originalInvoiceId: 'inv-1', voucherType: 'NOTA_DEBITO_A' },
+    });
+    const { issueDate } = tx.salesInvoice.create.mock.calls[0][0].data as { issueDate: Date };
+    expect(issueDate).toEqual(sentDay);
+  });
+
+  it('sin intento aprobado (o punto de venta manual) usa la fecha de hoy', async () => {
+    await createExchangeDifferenceDocument(fakeTx, input(true));
+    expect((tx.salesInvoice.create.mock.calls[0][0].data as { issueDate: Date }).issueDate).toEqual(toFiscalDate());
+
+    await createExchangeDifferenceDocument(fakeTx, input(false));
+    expect(mocks.approvedAttemptIssueDate).toHaveBeenCalledTimes(1);
   });
 });
 

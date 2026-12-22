@@ -19,6 +19,7 @@ import {
   type ArcaVoucherInput,
   type WsfeVoucherRequest,
 } from '@/shared/lib/arca/voucher-mapping';
+import { parseFiscalDate } from '@/shared/utils/fiscal-date';
 import { isCreditNote, isDebitNote } from '@/modules/commercial/shared/voucher-utils';
 
 type Tx = Prisma.TransactionClient;
@@ -162,7 +163,8 @@ type ArcaAttempt = { result: string | null; cae: string | null; request: unknown
  * Cómo terminó un FECAESolicitar registrado:
  * - 'approved': ARCA aprobó y devolvió CAE.
  * - 'no-response': no hubo respuesta de ARCA (red, timeout): pudo haber autorizado o no.
- * - null: ARCA respondió con un rechazo (o no hay intento): no hay nada que recuperar.
+ * - null: ARCA respondió con un rechazo, el intento sin respuesta ya se resolvió como no autorizado
+ *   (`response.resolved`), o no hay intento: no hay nada que recuperar.
  */
 function classifyAttempt(attempt: ArcaAttempt | null): 'approved' | 'no-response' | null {
   if (!attempt) return null;
@@ -199,6 +201,22 @@ async function findLastAttempt(
 }
 
 /**
+ * Fecha con la que ARCA aprobó una ND/NC por diferencia de cambio (último intento por clave del
+ * recibo, aprobado): el mediodía argentino del CbteFch enviado. Si el recibo se reintenta otro día,
+ * la nota se recrea con esa fecha para que la recuperación coincida con lo autorizado. Null si el
+ * último intento no fue aprobado (sin respuesta, rechazo o ninguno): la nota usa la fecha de hoy.
+ */
+export async function approvedAttemptIssueDate(
+  client: { arcaRequest: Pick<Tx['arcaRequest'], 'findFirst'> },
+  key: { companyId: string; context: ArcaAttemptContext },
+): Promise<Date | null> {
+  const attempt = await findLastAttempt(client, key);
+  if (classifyAttempt(attempt) !== 'approved') return null;
+  const sent = attempt?.request && typeof attempt.request === 'object' ? (attempt.request as Record<string, unknown>) : {};
+  return typeof sent.CbteFch === 'string' && /^\d{8}$/.test(sent.CbteFch) ? parseFiscalDate(sent.CbteFch) : null;
+}
+
+/**
  * Hay un intento anterior que puede haber quedado autorizado en ARCA (aprobado con CAE o sin
  * respuesta). En ese caso la confirmación debe intentar recuperarlo aunque la fecha de emisión
  * ya esté fuera de la ventana de ARCA.
@@ -208,6 +226,29 @@ export async function hasRecoverableArcaAttempt(
   invoiceId: string,
 ): Promise<boolean> {
   return classifyAttempt(await findLastAttempt(client, { invoiceId })) !== null;
+}
+
+/**
+ * Un intento sin respuesta que ARCA no autorizó (N no existe o es de otro comprobante) se cierra
+ * con una fila de resolución en arca_requests (prisma global: sobrevive al rollback). Desde ahí
+ * classifyAttempt devuelve null y el borrador deja de estar bloqueado para editarlo o anularlo,
+ * aunque la confirmación falle después (p. ej. por la ventana de fechas).
+ */
+async function resolveNotAuthorized(
+  inv: { id: string; companyId: string },
+  sent: Record<string, unknown>,
+  sentNumber: number,
+  attemptContext: ArcaAttemptContext | undefined,
+) {
+  await logArcaRequest({
+    companyId: inv.companyId,
+    invoiceId: attemptContext ? undefined : inv.id,
+    method: AUTHORIZE_METHOD,
+    request: { ...sent, ...(attemptContext ? { _context: attemptContext } : {}) },
+    response: { resolved: 'not-authorized', number: sentNumber },
+    result: 'R',
+    observations: `El intento sin respuesta (número ${sentNumber}) no quedó autorizado en ARCA`,
+  });
 }
 
 const sameCents = (a: number, b: number) => Math.round(a * 100) === Math.round(b * 100);
@@ -271,7 +312,8 @@ async function assertUnchangedSinceAttempt(tx: Tx, invoiceId: string, sent: Reco
  *    autorizarse después). Aprobado → coincide por CAE; sin respuesta → por tipo, receptor,
  *    total y fecha. Si coincide y ningún comprobante local tiene N, lo recupera sin pedir otro CAE,
  *    siempre que el comprobante no haya cambiado desde el envío (si cambió, error explícito).
- *    Un rechazo de ARCA no se recupera. Las ND/NC por diferencia de cambio buscan su intento por
+ *    Un intento sin respuesta que no coincide queda resuelto como "no autorizado"
+ *    (resolveNotAuthorized). Un rechazo de ARCA no se recupera. Las ND/NC por diferencia de cambio buscan su intento por
  *    `attemptContext` (el id de la nota cambia en cada reintento del recibo).
  * 4. Si no, el número es last + 1 (no puede existir localmente).
  * 5. Guarda el fullNumber. El `number` se guarda en authorizeReservedInvoice, después del log:
@@ -325,6 +367,9 @@ export async function reserveArcaNumber(
       await afterArca(() => assertUnchangedSinceAttempt(tx, inv.id, sent, sentNumber));
       number = sentNumber;
       recovered = { cae: info.cae, caeExpiry: info.caeExpiry };
+    } else if (kind === 'no-response' && !matches) {
+      // ARCA no tiene N, o lo tiene otro comprobante: el intento sin respuesta no se autorizó
+      await resolveNotAuthorized(inv, sent, sentNumber, options.attemptContext);
     }
   }
 
@@ -436,9 +481,11 @@ async function toVoucherInput(tx: Tx, invoice: InvoiceForArca, number: number): 
   };
 }
 
-async function buildRequestForInvoice(tx: Tx, invoiceId: string, number: number) {
+async function buildRequestForInvoice(tx: Tx, invoiceId: string, number: number, options: { skipDateWindow?: boolean } = {}) {
   const invoice = await tx.salesInvoice.findUniqueOrThrow({ where: { id: invoiceId }, select: INVOICE_FOR_ARCA_SELECT });
-  const request: WsfeVoucherRequest = buildWsfeVoucher(await toVoucherInput(tx, invoice, number), new Date());
+  // "Hoy" = la fecha de emisión cuando la ventana no aplica (recuperación de lo ya enviado)
+  const today = options.skipDateWindow ? invoice.issueDate : new Date();
+  const request: WsfeVoucherRequest = buildWsfeVoucher(await toVoucherInput(tx, invoice, number), today);
   return { invoice, request };
 }
 
@@ -446,9 +493,19 @@ async function buildRequestForInvoice(tx: Tx, invoiceId: string, number: number)
  * Valida un comprobante como si se fuera a enviar a ARCA (receptor, importes, alícuotas,
  * fecha, comprobante asociado) sin reservar número ni llamar a ARCA. Tira ArcaValidationError.
  * Sirve para validar varios comprobantes antes de autorizar el primero.
+ * Con `attemptKey` (ND/NC por diferencia de cambio) la ventana de fechas no se valida si la nota
+ * tiene un intento recuperable, como hace confirmInvoice: hay que poder recuperarlo aunque la fecha
+ * ya no entre (si termina pidiendo un CAE nuevo, authorizeReservedInvoice vuelve a validarla).
  */
-export async function validateArcaInvoice(tx: Tx, invoiceId: string): Promise<void> {
-  await buildRequestForInvoice(tx, invoiceId, 1);
+export async function validateArcaInvoice(
+  tx: Tx,
+  invoiceId: string,
+  options: { attemptKey?: { companyId: string; context: ArcaAttemptContext } } = {},
+): Promise<void> {
+  const skipDateWindow = options.attemptKey
+    ? classifyAttempt(await findLastAttempt(tx, options.attemptKey)) !== null
+    : false;
+  await buildRequestForInvoice(tx, invoiceId, 1, { skipDateWindow });
 }
 
 /**

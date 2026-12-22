@@ -28,6 +28,7 @@ const {
   ArcaRejectedError,
   arcaFailure,
   authorizeReservedInvoice,
+  approvedAttemptIssueDate,
   hasRecoverableArcaAttempt,
   reserveArcaNumber,
   validateArcaInvoice,
@@ -502,6 +503,116 @@ describe('validateArcaInvoice', () => {
 
   it('comprobante válido → no tira', async () => {
     await expect(validateArcaInvoice(fakeTx, 'inv-1')).resolves.toBeUndefined();
+  });
+});
+
+describe('intento sin respuesta que ARCA no autorizó', () => {
+  const OLD = moment().subtract(20, 'days');
+  const sentRequest = { CbteTipo: 1, PtoVta: 2, CbteDesde: 5, CbteHasta: 5, DocTipo: 80, DocNro: 30712345678, ImpTotal: 121, CbteFch: OLD.format('YYYYMMDD') };
+  const noResponseLog = { result: 'R', cae: null, request: sentRequest, response: { error: 'Error de comunicación con ARCA: socket hang up', noResponse: true } };
+
+  it('ARCA no tiene N → registra la resolución "no autorizado" para ese comprobante', async () => {
+    tx.arcaRequest.findFirst.mockResolvedValue(noResponseLog);
+    arca.getVoucherInfo.mockResolvedValue(null);
+
+    await reserveArcaNumber(fakeTx, INVOICE);
+
+    expect(arca.logArcaRequest).toHaveBeenCalledTimes(1);
+    const entry = arca.logArcaRequest.mock.calls[0][0];
+    expect(entry).toMatchObject({ companyId: 'company-1', invoiceId: 'inv-1', method: 'FECAESolicitar', result: 'R' });
+    expect(entry.response).toEqual({ resolved: 'not-authorized', number: 5 });
+    expect(entry.request).toMatchObject({ CbteDesde: 5 });
+  });
+
+  it('ARCA tiene N con otros datos → también se resuelve como no autorizado', async () => {
+    tx.arcaRequest.findFirst.mockResolvedValue(noResponseLog);
+    arca.getVoucherInfo.mockResolvedValue({ cae: '75999999999999', caeExpiry: new Date(), impTotal: 999, docNro: 1, docTipo: 80, cbteTipo: 1, cbteFch: sentRequest.CbteFch });
+
+    await reserveArcaNumber(fakeTx, INVOICE);
+
+    expect(arca.logArcaRequest.mock.calls[0][0].response).toEqual({ resolved: 'not-authorized', number: 5 });
+  });
+
+  it('un intento aprobado que no coincide no se marca como resuelto', async () => {
+    tx.arcaRequest.findFirst.mockResolvedValue({ result: 'A', cae: '75123456789012', request: sentRequest, response: { approved: true } });
+    arca.getVoucherInfo.mockResolvedValue(null);
+
+    await reserveArcaNumber(fakeTx, INVOICE);
+
+    expect(arca.logArcaRequest).not.toHaveBeenCalled();
+  });
+
+  it('nota por diferencia de cambio: la resolución lleva la clave del recibo y no se vincula a la nota', async () => {
+    const context = { receiptId: 'rec-1', originalInvoiceId: 'inv-orig', voucherType: 'NOTA_DEBITO_A' as const };
+    tx.arcaRequest.findFirst.mockResolvedValue(noResponseLog);
+    arca.getVoucherInfo.mockResolvedValue(null);
+
+    await reserveArcaNumber(fakeTx, INVOICE, { attemptContext: context });
+
+    const entry = arca.logArcaRequest.mock.calls[0][0];
+    expect(entry.invoiceId).toBeUndefined();
+    expect(entry.request).toMatchObject({ CbteDesde: 5, _context: context });
+  });
+
+  it('fecha fuera de la ventana: confirmar falla por la fecha y después el borrador ya no queda bloqueado', async () => {
+    // arca_requests en memoria (logArcaRequest usa el prisma global: sobrevive al rollback)
+    const logs: Array<{ invoiceId?: string; method: string; result: string; cae?: string | null; request: unknown; response: unknown }> = [
+      { invoiceId: 'inv-1', method: 'FECAESolicitar', ...noResponseLog },
+    ];
+    const findLast = async ({ where }: { where: { invoiceId?: string; method: string } }) => {
+      const last = logs.filter((l) => l.invoiceId === where.invoiceId && l.method === where.method).at(-1);
+      return last ? { result: last.result, cae: last.cae ?? null, request: last.request, response: last.response } : null;
+    };
+    tx.arcaRequest.findFirst.mockImplementation(findLast as never);
+    arca.logArcaRequest.mockImplementation(async (entry: (typeof logs)[number]) => {
+      logs.push(entry);
+    });
+    arca.getLastAuthorized.mockResolvedValue(4);
+    arca.getVoucherInfo.mockResolvedValue(null); // ARCA nunca lo autorizó
+    tx.salesInvoice.findUniqueOrThrow.mockResolvedValue(storedInvoice({ issueDate: OLD.toDate() }));
+    const client = { arcaRequest: { findFirst: vi.fn(findLast) } };
+    expect(await hasRecoverableArcaAttempt(client as never, 'inv-1')).toBe(true);
+
+    // Lo que hace confirmInvoice dentro de la transacción
+    const confirm = async () => authorizeReservedInvoice(fakeTx, 'inv-1', await reserveArcaNumber(fakeTx, INVOICE));
+    await expect(confirm()).rejects.toThrow('La fecha de emisión debe estar a no más de 5 días de hoy');
+    expect(arca.authorizeVoucher).not.toHaveBeenCalled();
+
+    // La transacción se revirtió, pero la resolución quedó: ya se puede editar o anular el borrador
+    expect(await hasRecoverableArcaAttempt(client as never, 'inv-1')).toBe(false);
+  });
+});
+
+describe('nota por diferencia de cambio reintentada otro día', () => {
+  const context = { receiptId: 'rec-1', originalInvoiceId: 'inv-orig', voucherType: 'NOTA_DEBITO_A' as const };
+  const key = { companyId: 'company-1', context };
+
+  it('approvedAttemptIssueDate: intento aprobado → mediodía argentino del CbteFch enviado', async () => {
+    const client = { arcaRequest: { findFirst: vi.fn() } };
+    client.arcaRequest.findFirst.mockResolvedValueOnce({ result: 'A', cae: '75123456789012', request: { CbteFch: '20261221' }, response: {} });
+    expect((await approvedAttemptIssueDate(client, key))?.toISOString()).toBe('2026-12-21T15:00:00.000Z');
+    expect(client.arcaRequest.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ companyId: 'company-1', method: 'FECAESolicitar' }) }),
+    );
+
+    // Sin respuesta, rechazado o sin intentos: la nota usa la fecha de hoy
+    client.arcaRequest.findFirst.mockResolvedValueOnce({ result: 'R', cae: null, request: { CbteFch: '20261221' }, response: { noResponse: true } });
+    expect(await approvedAttemptIssueDate(client, key)).toBeNull();
+    client.arcaRequest.findFirst.mockResolvedValueOnce(null);
+    expect(await approvedAttemptIssueDate(client, key)).toBeNull();
+  });
+
+  it('validateArcaInvoice no aplica la ventana de fechas si la nota tiene un intento recuperable', async () => {
+    tx.salesInvoice.findUniqueOrThrow.mockResolvedValue(storedInvoice({ issueDate: moment().subtract(20, 'days').toDate() }));
+
+    tx.arcaRequest.findFirst.mockResolvedValueOnce(null);
+    await expect(validateArcaInvoice(fakeTx, 'inv-1', { attemptKey: key })).rejects.toThrow('La fecha de emisión debe estar');
+
+    tx.arcaRequest.findFirst.mockResolvedValueOnce({ result: 'A', cae: '75123456789012', request: {}, response: {} });
+    await expect(validateArcaInvoice(fakeTx, 'inv-1', { attemptKey: key })).resolves.toBeUndefined();
+
+    // Sin clave (factura común): la ventana se valida siempre (confirmInvoice decide antes)
+    await expect(validateArcaInvoice(fakeTx, 'inv-1')).rejects.toThrow('La fecha de emisión debe estar');
   });
 });
 

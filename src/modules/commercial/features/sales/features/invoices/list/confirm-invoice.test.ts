@@ -1,4 +1,3 @@
-import moment from 'moment';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Prisma } from '@/generated/prisma/client';
@@ -238,7 +237,7 @@ describe('updateInvoice', () => {
     customerId: '11111111-1111-4111-8111-111111111111',
     pointOfSaleId: '22222222-2222-4222-8222-222222222222',
     voucherType: 'FACTURA_A',
-    issueDate: new Date(2026, 11, 22, 23, 30),
+    issueDate: new Date('2026-12-23T02:30:00.000Z'), // 22/12 23:30 en Argentina
     currency: 'ARS',
     lines: [
       { productId: '33333333-3333-4333-8333-333333333333', description: 'Producto', quantity: '1', unitPrice: '100', vatRate: '21' },
@@ -260,12 +259,18 @@ describe('updateInvoice', () => {
     expect(mocks.transaction).not.toHaveBeenCalled();
   });
 
-  it('un rechazo previo de ARCA no bloquea la edición; la fecha de emisión se guarda al mediodía local', async () => {
+  it('un intento sin respuesta ya resuelto como no autorizado no bloquea la edición', async () => {
+    mocks.findFirstArcaRequest.mockResolvedValue({ result: 'R', cae: null, response: { resolved: 'not-authorized', number: 5 } });
+
+    await expect(updateInvoice('inv-1', formData)).resolves.toEqual({ success: true, id: 'inv-1' });
+  });
+
+  it('un rechazo previo de ARCA no bloquea la edición; la fecha de emisión se guarda al mediodía argentino', async () => {
     mocks.findFirstArcaRequest.mockResolvedValue({ result: 'R', cae: null, response: { approved: false } });
 
     await expect(updateInvoice('inv-1', formData)).resolves.toEqual({ success: true, id: 'inv-1' });
     const { issueDate } = tx.salesInvoice.update.mock.calls[0][0].data as { issueDate: Date };
-    expect(moment(issueDate).format('YYYY-MM-DD HH:mm')).toBe('2026-12-22 12:00');
+    expect(issueDate.toISOString()).toBe('2026-12-22T15:00:00.000Z');
   });
 });
 

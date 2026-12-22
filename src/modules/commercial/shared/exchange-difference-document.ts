@@ -6,6 +6,7 @@ import { logger } from '@/shared/lib/logger';
 import { toFiscalDate } from '@/shared/utils/fiscal-date';
 import { createJournalEntryForSalesInvoice } from '@/modules/accounting/features/integrations/commercial';
 import {
+  approvedAttemptIssueDate,
   authorizeReservedInvoice,
   reserveArcaNumber,
   validateArcaInvoice,
@@ -110,6 +111,15 @@ export async function createExchangeDifferenceDocument(tx: TransactionClient, p:
     fullNumber = `${posLabel}-${String(number).padStart(8, '0')}`;
   }
 
+  // Reintento del recibo otro día: si ARCA ya aprobó esta nota, se recrea con la fecha enviada
+  // (si no, la recuperación fallaría por la fecha y el CAE quedaría sin vincular)
+  const approvedDate = p.invoice.authorizeInArca
+    ? await approvedAttemptIssueDate(tx, {
+        companyId: p.companyId,
+        context: { receiptId: p.receiptId, originalInvoiceId: p.invoice.id, voucherType },
+      })
+    : null;
+
   const productId = await getDifferenceProductId(tx, p.companyId, p.userId);
   const description = exchangeDifferenceDescription({
     invoiceNumber: p.invoice.fullNumber,
@@ -127,7 +137,7 @@ export async function createExchangeDifferenceDocument(tx: TransactionClient, p:
       voucherType,
       number,
       fullNumber,
-      issueDate: toFiscalDate(),
+      issueDate: approvedDate ?? toFiscalDate(),
       subtotal: new Prisma.Decimal(subtotal),
       netTaxed: new Prisma.Decimal(subtotal),
       vatAmount: new Prisma.Decimal(vatAmount),
@@ -172,6 +182,13 @@ export type PendingExchangeDifferenceAuthorization = {
   voucherType: VoucherType;
 };
 
+/** Clave estable de la nota entre reintentos del recibo (su id cambia si el recibo se revierte). */
+const attemptContextOf = (p: PendingExchangeDifferenceAuthorization) => ({
+  receiptId: p.receiptId,
+  originalInvoiceId: p.originalInvoiceId,
+  voucherType: p.voucherType,
+});
+
 const RECEIPT_TX_BASE_TIMEOUT_MS = 60_000;
 const RECEIPT_TX_TIMEOUT_PER_NOTE_MS = 30_000;
 const RECEIPT_TX_MAX_TIMEOUT_MS = 300_000;
@@ -193,7 +210,9 @@ export async function authorizeExchangeDifferenceDocuments(
   tx: TransactionClient,
   pending: PendingExchangeDifferenceAuthorization[],
 ) {
-  for (const p of pending) await validateArcaInvoice(tx, p.documentId);
+  for (const p of pending) {
+    await validateArcaInvoice(tx, p.documentId, { attemptKey: { companyId: p.companyId, context: attemptContextOf(p) } });
+  }
   const results: Array<{ documentId: string; fullNumber: string; cae: string }> = [];
   for (const p of pending) {
     results.push({ documentId: p.documentId, ...(await authorizeExchangeDifferenceDocument(tx, p)) });
@@ -215,7 +234,7 @@ export async function authorizeExchangeDifferenceDocument(
   tx: TransactionClient,
   p: PendingExchangeDifferenceAuthorization,
 ) {
-  const attemptContext = { receiptId: p.receiptId, originalInvoiceId: p.originalInvoiceId, voucherType: p.voucherType };
+  const attemptContext = attemptContextOf(p);
   const reserved = await reserveArcaNumber(
     tx,
     {

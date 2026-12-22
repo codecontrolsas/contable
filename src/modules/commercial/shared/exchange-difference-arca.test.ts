@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
+
+import { formatFiscalDate, toFiscalDate } from '@/shared/utils/fiscal-date';
 
 // Autorización real (arca-authorization.server) con el servicio de ARCA falso
 const arca = vi.hoisted(() => ({
@@ -51,17 +53,19 @@ const notes: Record<string, ReturnType<typeof note>> = {
 };
 
 const tx = {
+  product: { upsert: vi.fn(async () => ({ id: 'prod-dif' })) },
   $executeRaw: vi.fn(async () => 1),
   arcaRequest: { findFirst: vi.fn(async () => null) },
   arcaCredential: { findFirst: vi.fn(async () => ({ cuit: '20-12345678-6' })) },
   salesInvoice: {
     findFirst: vi.fn(async () => null),
+    create: vi.fn(),
     update: vi.fn(async () => ({})),
     findUniqueOrThrow: vi.fn(async ({ where }: { where: { id: string } }) => ({ ...notes[where.id], fullNumber: '0003-00000011' })),
   },
 };
 
-const { authorizeExchangeDifferenceDocuments } = await import('./exchange-difference-document');
+const { authorizeExchangeDifferenceDocuments, createExchangeDifferenceDocument } = await import('./exchange-difference-document');
 type Tx = Parameters<typeof authorizeExchangeDifferenceDocuments>[0];
 
 const pending = (documentId: string, originalInvoiceId = 'inv-orig') => ({
@@ -175,6 +179,111 @@ describe('recibo con dos notas: la 1 se autoriza y la 2 falla', () => {
     expect(tx.salesInvoice.update).toHaveBeenCalledWith({
       where: { id: 'nd-b-2' },
       data: expect.objectContaining({ number: 12, cae: '75000000000012' }),
+    });
+  });
+});
+
+describe('reintento del recibo otro día (nota aprobada antes)', () => {
+  type Log = { invoiceId?: string; method: string; request: Record<string, unknown>; response: Record<string, unknown>; result: string; cae?: string };
+  const logs: Log[] = [];
+  const valueAt = (obj: Record<string, unknown>, path: string[]) =>
+    path.reduce<unknown>((acc, key) => (acc && typeof acc === 'object' ? (acc as Record<string, unknown>)[key] : undefined), obj);
+  const findLog = async ({ where }: { where: { invoiceId?: string; method: string; AND?: Array<{ request: { path: string[]; equals: unknown } }> } }) => {
+    const last = logs
+      .filter(
+        (log) =>
+          log.method === where.method &&
+          (where.invoiceId === undefined || log.invoiceId === where.invoiceId) &&
+          (where.AND ?? []).every((c) => valueAt(log.request, c.request.path) === c.request.equals),
+      )
+      .at(-1);
+    return last ? { result: last.result, cae: last.cae ?? null, request: last.request, response: last.response } : null;
+  };
+
+  // La nota que crea el recibo, guardada en el mapa `notes` que lee la autorización real
+  let seq = 0;
+  type CreateArgs = { data: { voucherType: string; fullNumber: string; issueDate: Date; netTaxed: unknown; vatAmount: unknown; total: unknown } };
+  const createNote = async ({ data }: CreateArgs) => {
+    const id = `nd-r${++seq}`;
+    notes[id] = {
+      ...note(id, '70000000000001'),
+      issueDate: data.issueDate,
+      netTaxed: Number(data.netTaxed),
+      vatAmount: Number(data.vatAmount),
+      total: Number(data.total),
+      lines: [{ vatRate: 21, subtotal: Number(data.netTaxed), vatAmount: Number(data.vatAmount), product: { type: 'SERVICE' } }],
+    };
+    return { id, fullNumber: data.fullNumber, total: Number(data.total), voucherType: data.voucherType };
+  };
+
+  const confirmReceipt = async () => {
+    const document = await createExchangeDifferenceDocument(tx as unknown as Tx, {
+      companyId: 'company-1',
+      userId: 'user-1',
+      receiptId: 'rec-9',
+      invoice: {
+        id: 'inv-a',
+        voucherType: 'FACTURA_A',
+        pointOfSaleId: 'pos-3',
+        pointOfSaleNumber: 3,
+        authorizeInArca: true,
+        customerId: 'cust-1',
+        fullNumber: '0003-00000010',
+        currency: 'USD',
+        exchangeRate: 1000,
+        lines: [{ subtotal: 100, vatRate: 21 }],
+      },
+      item: { foreignAmount: 121, paymentRate: 1100, difference: 12100 },
+    });
+    if (!document) throw new Error('sin nota');
+    return authorizeExchangeDifferenceDocuments(tx as unknown as Tx, [
+      { ...pending(document.id, 'inv-a'), receiptId: 'rec-9' },
+    ]);
+  };
+
+  beforeEach(() => {
+    logs.length = 0;
+    arca.logArcaRequest.mockImplementation(async (entry: Log) => {
+      logs.push(entry);
+    });
+    tx.arcaRequest.findFirst.mockImplementation(findLog as never);
+    tx.salesInvoice.create.mockImplementation(createNote as never);
+    vi.useFakeTimers({ toFake: ['Date'] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ['ayer', 1],
+    ['hace 15 días (fuera de la ventana de ARCA)', 15],
+  ])('aprobada %s: la nota recreada usa esa fecha y recupera el CAE sin pedir otro', async (_label, daysAgo) => {
+    const now = new Date('2026-12-22T15:00:00.000Z');
+    const sentDay = new Date(now.getTime() - daysAgo * 86_400_000);
+
+    // Intento 1 (ese día): ARCA aprueba la nota (11), pero algo posterior revierte el recibo
+    vi.setSystemTime(sentDay);
+    arca.authorizeVoucher.mockResolvedValueOnce({ approved: true, cae: '75000000000011', caeExpiry: new Date('2027-01-01T15:00:00Z'), observations: [], errors: [] });
+    await confirmReceipt();
+    expect(arca.authorizeVoucher).toHaveBeenCalledTimes(1);
+    expect(logs[0].request.CbteFch).toBe(formatFiscalDate(sentDay, 'YYYYMMDD'));
+
+    // Reintento hoy: ARCA tiene la 11 con ese CAE
+    vi.setSystemTime(now);
+    arca.getLastAuthorized.mockResolvedValue(11);
+    arca.getVoucherInfo.mockResolvedValue({ cae: '75000000000011', caeExpiry: new Date('2027-01-01T15:00:00Z'), cbteTipo: 2, docTipo: 80, docNro: 30712345678, impTotal: 0, cbteFch: '' });
+    tx.salesInvoice.update.mockClear();
+
+    const [result] = await confirmReceipt();
+
+    expect(arca.authorizeVoucher).toHaveBeenCalledTimes(1); // no se volvió a pedir
+    expect(result.cae).toBe('75000000000011');
+    const created = tx.salesInvoice.create.mock.calls.at(-1)?.[0] as CreateArgs;
+    expect(created.data.issueDate.toISOString()).toBe(toFiscalDate(sentDay).toISOString());
+    expect(tx.salesInvoice.update).toHaveBeenCalledWith({
+      where: { id: result.documentId },
+      data: expect.objectContaining({ number: 11, cae: '75000000000011' }),
     });
   });
 });
