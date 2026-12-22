@@ -8,6 +8,7 @@ import type { CustomerTaxCondition, VoucherType } from '@/generated/prisma/enums
 import { ARCA_DOC_TYPE, VOUCHER_TYPE_TO_ARCA_CODE } from '@/shared/lib/arca/constants';
 import { buildArcaQrUrl } from '@/shared/lib/arca/qr';
 import { resolveReceptorDoc } from '@/shared/lib/arca/voucher-mapping';
+import type { ArcaQrSource } from './qr-source.server';
 import type { InvoicePDFData } from './types';
 import type { PdfTemplateConfig } from '@/shared/utils/pdf-themes';
 import { FALLBACK_THEME_CONFIG } from '@/shared/utils/pdf-themes';
@@ -30,6 +31,8 @@ type InvoiceData = {
   notes: string | null;
   cae: string | null;
   caeExpiryDate: Date | null;
+  /** Ambiente de ARCA que dio el CAE (null = CAE cargado a mano) */
+  arcaEnvironment?: string | null;
   pointOfSale: {
     number: number;
     name: string;
@@ -130,22 +133,34 @@ function groupVATByRate(
     .sort((a, b) => b.rate - a.rate);
 }
 
+const isHomologation = (invoice: InvoiceData) => Boolean(invoice.cae) && invoice.arcaEnvironment === 'HOMOLOGACION';
+
+/** Receptor según los datos actuales del cliente; 99/0 si el documento no es válido. */
+function currentReceptorDoc(invoice: InvoiceData): { docTipo: number; docNro: number } {
+  try {
+    return resolveReceptorDoc(invoice.customer.taxCondition as CustomerTaxCondition, invoice.customer.taxId);
+  } catch {
+    return { docTipo: ARCA_DOC_TYPE.SIN_IDENTIFICAR, docNro: 0 };
+  }
+}
+
 /**
- * Genera el QR de ARCA (RG 4892) como data URL. Solo si hay CAE y número.
- * Si el documento del receptor no se puede resolver, usa 99/0 (nunca rompe el PDF).
+ * Genera el QR de ARCA (RG 4892) como data URL. Solo si hay CAE y número, y nunca para un CAE de
+ * homologación (no tiene validez fiscal). CUIT y receptor salen de la autorización (`source`);
+ * si no se conocen, del CUIT de la empresa (11 dígitos) y del cliente (99/0 si no es válido).
  */
-async function buildQrDataUrl(invoice: InvoiceData, company: CompanyData): Promise<string | undefined> {
-  if (!invoice.cae || invoice.number == null) return undefined;
+async function buildQrDataUrl(
+  invoice: InvoiceData,
+  company: CompanyData,
+  source?: ArcaQrSource,
+): Promise<string | undefined> {
+  if (!invoice.cae || invoice.number == null || isHomologation(invoice)) return undefined;
   const cbteTipo = VOUCHER_TYPE_TO_ARCA_CODE[invoice.voucherType as VoucherType];
-  const cuit = (company.taxId ?? '').replace(/\D/g, '');
+  const companyCuit = (company.taxId ?? '').replace(/\D/g, '');
+  const cuit = source?.cuit ?? (companyCuit.length === 11 ? companyCuit : null);
   if (!cbteTipo || !cuit) return undefined;
 
-  let doc: { docTipo: number; docNro: number };
-  try {
-    doc = resolveReceptorDoc(invoice.customer.taxCondition as CustomerTaxCondition, invoice.customer.taxId);
-  } catch {
-    doc = { docTipo: ARCA_DOC_TYPE.SIN_IDENTIFICAR, docNro: 0 };
-  }
+  const doc = source?.doc ?? currentReceptorDoc(invoice);
 
   const url = buildArcaQrUrl({
     issueDate: invoice.issueDate,
@@ -168,9 +183,10 @@ export async function mapInvoiceDataForPDF(
   invoice: InvoiceData,
   company: CompanyData,
   logoDataUri?: string,
-  config?: PdfTemplateConfig
+  config?: PdfTemplateConfig,
+  arcaQr?: ArcaQrSource
 ): Promise<InvoicePDFData> {
-  const qrDataUrl = await buildQrDataUrl(invoice, company);
+  const qrDataUrl = await buildQrDataUrl(invoice, company, arcaQr);
   const invoiceType = extractInvoiceType(invoice.voucherType);
   const voucherTypeLabel =
     VOUCHER_TYPE_LABELS[invoice.voucherType as keyof typeof VOUCHER_TYPE_LABELS] ||
@@ -206,6 +222,7 @@ export async function mapInvoiceDataForPDF(
       cae: invoice.cae || undefined,
       caeExpiryDate: invoice.caeExpiryDate || undefined,
       qrDataUrl,
+      arcaHomologation: isHomologation(invoice),
     },
 
     customer: {

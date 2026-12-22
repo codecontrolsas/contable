@@ -68,8 +68,10 @@ function getArcaBadge(invoice: Invoice) {
     status: invoice.status,
     cae: invoice.cae,
     afipEnabled: invoice.pointOfSale.afipEnabled,
+    arcaEnvironment: invoice.arcaEnvironment,
   });
   if (arcaStatus === 'AUTHORIZED') return <Badge variant="success">Autorizada</Badge>;
+  if (arcaStatus === 'HOMOLOGATION') return <Badge variant="warning">Homologación</Badge>;
   if (arcaStatus === 'DRAFT') return <Badge variant="outline">Borrador</Badge>;
   return <span className="text-muted-foreground">—</span>;
 }

@@ -9,6 +9,12 @@ describe('getArcaStatus', () => {
     expect(getArcaStatus({ status: 'CANCELLED', cae: '123', afipEnabled: true })).toBe('AUTHORIZED');
   });
 
+  it('CAE obtenido en homologación → HOMOLOGATION (sin validez fiscal)', () => {
+    expect(getArcaStatus({ status: 'CONFIRMED', cae: '123', afipEnabled: true, arcaEnvironment: 'HOMOLOGACION' })).toBe('HOMOLOGATION');
+    expect(getArcaStatus({ status: 'CONFIRMED', cae: '123', afipEnabled: true, arcaEnvironment: 'PRODUCCION' })).toBe('AUTHORIZED');
+    expect(getArcaStatus({ status: 'CONFIRMED', cae: '123', afipEnabled: true, arcaEnvironment: null })).toBe('AUTHORIZED');
+  });
+
   it('sin CAE en punto electrónico es borrador solo si sigue en borrador', () => {
     expect(getArcaStatus({ status: 'DRAFT', cae: null, afipEnabled: true })).toBe('DRAFT');
     expect(getArcaStatus({ status: 'CONFIRMED', cae: null, afipEnabled: true })).toBeNull();

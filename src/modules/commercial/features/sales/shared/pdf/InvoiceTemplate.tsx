@@ -299,7 +299,9 @@ export function InvoiceTemplate({ data }: InvoiceTemplateProps) {
             )}
             <View style={{ flex: 1 }}>
               <Text style={[styles.bold, { marginBottom: 5 }]}>
-                Comprobante autorizado por ARCA
+                {invoice.arcaHomologation
+                  ? 'HOMOLOGACIÓN — sin validez fiscal'
+                  : 'Comprobante autorizado por ARCA'}
               </Text>
               <View style={styles.caeRow}>
                 <Text style={styles.caeLabel}>CAE:</Text>

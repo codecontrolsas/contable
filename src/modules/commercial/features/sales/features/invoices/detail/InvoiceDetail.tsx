@@ -158,9 +158,15 @@ export async function InvoiceDetail({ id }: InvoiceDetailProps) {
                   <span className="text-sm text-muted-foreground">CAE:</span>
                   <p className="flex flex-wrap items-center gap-2 font-mono">
                     {invoice.cae}
-                    <Badge variant="success" className="font-sans" data-testid="invoice-arca-badge">
-                      Autorizada por ARCA
-                    </Badge>
+                    {invoice.arcaEnvironment === 'HOMOLOGACION' ? (
+                      <Badge variant="warning" className="font-sans" data-testid="invoice-arca-badge">
+                        Homologación — sin validez fiscal
+                      </Badge>
+                    ) : (
+                      <Badge variant="success" className="font-sans" data-testid="invoice-arca-badge">
+                        Autorizada por ARCA
+                      </Badge>
+                    )}
                   </p>
                 </div>
                 <div>

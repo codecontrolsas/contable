@@ -36,8 +36,10 @@ export interface InvoicePDFData {
     dueDate?: Date;
     cae?: string;
     caeExpiryDate?: Date;
-    /** Data URL del QR de ARCA (RG 4892); solo si hay CAE y número */
+    /** Data URL del QR de ARCA (RG 4892); solo si hay CAE y número, y no es de homologación */
     qrDataUrl?: string;
+    /** CAE obtenido en homologación: sin QR y con la leyenda "sin validez fiscal" */
+    arcaHomologation?: boolean;
   };
 
   // Datos del cliente
