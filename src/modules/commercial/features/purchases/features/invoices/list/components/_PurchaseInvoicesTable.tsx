@@ -69,6 +69,10 @@ export function _PurchaseInvoicesTable({ data, totalRows, searchParams, facetCou
     try {
       setLoading(invoice.id);
       const result = await confirmPurchaseInvoice(invoice.id);
+      if (!result.success) {
+        toast.error(result.error);
+        return;
+      }
       toast.success('Factura confirmada correctamente');
       router.refresh();
 

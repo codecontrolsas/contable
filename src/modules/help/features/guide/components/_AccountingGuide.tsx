@@ -178,7 +178,12 @@ export function _AccountingGuide() {
                 <li>Caja y Banco</li>
                 <li>Gastos</li>
                 <li>Retenciones (IVA, Ganancias, IIBB, SUSS - emitidas y sufridas)</li>
+                <li>Percepciones (IVA e IIBB - percibidas en ventas y sufridas en compras)</li>
               </ul>
+              <p className="mt-2">
+                Sin la cuenta de percepciones sufridas de IVA o de IIBB, una factura de compra con
+                esa percepción no se puede confirmar: el sistema avisa y la deja en borrador.
+              </p>
             </li>
             <li>
               Una vez configurado, cada factura, recibo u orden de pago confirmado genera su asiento

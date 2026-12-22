@@ -6,6 +6,7 @@ import { prisma } from '@/shared/lib/prisma';
 import { logger } from '@/shared/lib/logger';
 import { checkPermission } from '@/shared/lib/permissions';
 import { revalidateAccountingRoutes } from '../../shared/utils';
+import type { CommercialIntegrationValues } from './integration-schema';
 
 /**
  * Obtiene la configuración contable de una empresa
@@ -35,30 +36,7 @@ export async function saveAccountingSettings(
   input: {
     fiscalYearStart: Date;
     fiscalYearEnd: Date;
-    salesAccountId?: string | null;
-    purchasesAccountId?: string | null;
-    receivablesAccountId?: string | null;
-    payablesAccountId?: string | null;
-    vatDebitAccountId?: string | null;
-    vatCreditAccountId?: string | null;
-    defaultCashAccountId?: string | null;
-    defaultBankAccountId?: string | null;
-    expensesAccountId?: string | null;
-    resultAccountId?: string | null;
-    withholdingIvaEmittedAccountId?: string | null;
-    withholdingGananciasEmittedAccountId?: string | null;
-    withholdingIibbEmittedAccountId?: string | null;
-    withholdingSussEmittedAccountId?: string | null;
-    withholdingIvaSufferedAccountId?: string | null;
-    withholdingGananciasSufferedAccountId?: string | null;
-    withholdingIibbSufferedAccountId?: string | null;
-    withholdingSussSufferedAccountId?: string | null;
-    // Cuentas de Activos Fijos
-    fixedAssetAccountId?: string | null;
-    accumulatedDepreciationAccountId?: string | null;
-    depreciationExpenseAccountId?: string | null;
-    assetDisposalGainLossAccountId?: string | null;
-  }
+  } & Partial<CommercialIntegrationValues>
 ) {
   const userId = await getCurrentUserId();
   if (!userId) throw new Error('No autenticado');

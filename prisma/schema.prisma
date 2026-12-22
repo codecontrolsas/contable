@@ -2966,7 +2966,7 @@ model PurchaseInvoice {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  @@unique([companyId, supplierId, fullNumber])
+  @@unique([companyId, supplierId, voucherType, fullNumber])
   @@index([purchaseOrderId])
   @@map("purchase_invoices")
 }

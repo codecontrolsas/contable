@@ -15,7 +15,14 @@ import {
   stateToPrismaParams,
 } from '@/shared/components/common/DataTable/helpers';
 import type { Prisma } from '@/generated/prisma/client';
-import type { PurchaseInvoiceFormInput } from '../shared/validators';
+import { normalizePointOfSale } from '@/shared/utils/point-of-sale';
+import {
+  purchaseInvoiceFormSchema,
+  type PurchaseInvoiceFormInput,
+} from '../shared/validators';
+import { computePurchaseAmounts } from '../shared/amounts';
+import { toActionResult, UserFacingError, type ActionResult } from '@/shared/utils/action-result';
+import { describeError } from '@/shared/utils/describe-error';
 import type { VoucherType } from '@/generated/prisma/enums';
 import { checkPermission } from '@/shared/lib/permissions';
 import {
@@ -276,6 +283,7 @@ export async function getPurchaseInvoiceById(id: string) {
             },
           },
         },
+        perceptions: true,
         company: {
           select: {
             name: true,
@@ -429,10 +437,19 @@ export async function getPurchaseInvoiceById(id: string) {
     return {
       ...invoice,
       subtotal: Number(invoice.subtotal),
+      netTaxed: Number(invoice.netTaxed),
+      netNonTaxed: Number(invoice.netNonTaxed),
+      netExempt: Number(invoice.netExempt),
       vatAmount: Number(invoice.vatAmount),
       otherTaxes: Number(invoice.otherTaxes),
       total: Number(invoice.total),
       receptionStatus,
+      perceptions: invoice.perceptions.map((p) => ({
+        ...p,
+        rate: Number(p.rate),
+        baseAmount: Number(p.baseAmount),
+        amount: Number(p.amount),
+      })),
       lines: invoice.lines.map((line) => ({
         ...line,
         quantity: Number(line.quantity),
@@ -797,9 +814,64 @@ export async function getPurchaseOrderLinesForInvoicing(orderId: string) {
 }
 
 /**
+ * Valida el input y arma los datos persistibles (importes calculados con la
+ * función única de cálculo, líneas, percepciones y número completo).
+ */
+async function buildPurchaseInvoiceData(input: PurchaseInvoiceFormInput, companyId: string) {
+  const parsed = purchaseInvoiceFormSchema.parse(input);
+
+  // El proveedor debe ser de la empresa activa
+  const supplier = await prisma.supplier.findFirst({
+    where: { id: parsed.supplierId, companyId },
+    select: { id: true },
+  });
+  if (!supplier) throw new UserFacingError('Proveedor no encontrado');
+
+  const pointOfSale = normalizePointOfSale(parsed.pointOfSale);
+  const fullNumber = `${pointOfSale}-${parsed.number}`;
+
+  const amounts = computePurchaseAmounts({
+    lines: parsed.lines.map((line) => ({
+      quantity: parseFloat(line.quantity),
+      unitCost: parseFloat(line.unitCost),
+      vatRate: parseFloat(line.vatRate),
+      lineType: line.lineType,
+      printedSubtotal: line.printedSubtotal ? parseFloat(line.printedSubtotal) : null,
+      printedVatAmount: line.printedVatAmount ? parseFloat(line.printedVatAmount) : null,
+    })),
+    perceptions: parsed.perceptions.map((p) => ({ amount: parseFloat(p.amount) })),
+    untypedTaxes: parsed.untypedTaxes ? parseFloat(parsed.untypedTaxes) : 0,
+    printedTotal: parsed.printedTotal ? parseFloat(parsed.printedTotal) : null,
+  });
+
+  const linesData = parsed.lines.map((line, i) => ({
+    productId: line.productId || null,
+    description: line.description,
+    quantity: parseFloat(line.quantity),
+    unitCost: parseFloat(line.unitCost),
+    lineType: line.lineType,
+    vatRate: parseFloat(line.vatRate),
+    vatAmount: amounts.lines[i].vatAmount,
+    subtotal: amounts.lines[i].subtotal,
+    total: amounts.lines[i].total,
+    purchaseOrderLineId: line.purchaseOrderLineId || null,
+  }));
+
+  const perceptionsData = parsed.perceptions.map((p) => ({
+    type: p.type,
+    jurisdiction: p.jurisdiction || null,
+    rate: parseFloat(p.rate),
+    baseAmount: parseFloat(p.baseAmount),
+    amount: parseFloat(p.amount),
+  }));
+
+  return { parsed, pointOfSale, fullNumber, amounts, linesData, perceptionsData };
+}
+
+/**
  * Crea una nueva factura de compra en estado DRAFT
  */
-export async function createPurchaseInvoice(input: PurchaseInvoiceFormInput) {
+export async function createPurchaseInvoice(input: PurchaseInvoiceFormInput): Promise<ActionResult<{ id: string }>> {
   await checkPermission('commercial.purchases', 'create', { redirect: true });
   const userId = await getCurrentUserId();
   if (!userId) throw new Error('No autenticado');
@@ -807,50 +879,22 @@ export async function createPurchaseInvoice(input: PurchaseInvoiceFormInput) {
   const companyId = await getActiveCompanyId();
   if (!companyId) throw new Error('No hay empresa activa');
 
-  try {
-    // Calcular totales
-    let subtotal = 0;
-    let vatAmount = 0;
-
-    const linesData = input.lines.map((line) => {
-      const qty = parseFloat(line.quantity);
-      const cost = parseFloat(line.unitCost);
-      const vat = parseFloat(line.vatRate);
-
-      const lineSubtotal = qty * cost;
-      const lineVat = lineSubtotal * (vat / 100);
-      const lineTotal = lineSubtotal + lineVat;
-
-      subtotal += lineSubtotal;
-      vatAmount += lineVat;
-
-      return {
-        productId: line.productId || null,
-        description: line.description,
-        quantity: qty,
-        unitCost: cost,
-        vatRate: vat,
-        vatAmount: lineVat,
-        subtotal: lineSubtotal,
-        total: lineTotal,
-        purchaseOrderLineId: line.purchaseOrderLineId || null,
-      };
-    });
-
-    const total = subtotal + vatAmount;
+  return toActionResult(async () => {
+    const { parsed, pointOfSale, fullNumber, amounts, linesData, perceptionsData } =
+      await buildPurchaseInvoiceData(input, companyId);
 
     // Verificar que no exista factura duplicada
-    const fullNumber = `${input.pointOfSale}-${input.number}`;
     const existing = await prisma.purchaseInvoice.findFirst({
       where: {
         companyId,
-        supplierId: input.supplierId,
+        supplierId: parsed.supplierId,
+        voucherType: parsed.voucherType as VoucherType,
         fullNumber,
       },
     });
 
     if (existing) {
-      throw new Error(
+      throw new UserFacingError(
         `Ya existe una factura de este proveedor con el número ${fullNumber}`
       );
     }
@@ -859,29 +903,32 @@ export async function createPurchaseInvoice(input: PurchaseInvoiceFormInput) {
     const invoice = await prisma.purchaseInvoice.create({
       data: {
         companyId,
-        supplierId: input.supplierId,
-        voucherType: input.voucherType as VoucherType,
-        pointOfSale: input.pointOfSale,
-        number: input.number,
+        supplierId: parsed.supplierId,
+        voucherType: parsed.voucherType as VoucherType,
+        pointOfSale,
+        number: parsed.number,
         fullNumber,
-        issueDate: input.issueDate,
-        dueDate: input.dueDate || null,
-        cae: input.cae || null,
-        originalInvoiceId: input.originalInvoiceId || null,
-        purchaseOrderId: input.purchaseOrderId || null,
+        issueDate: parsed.issueDate,
+        dueDate: parsed.dueDate || null,
+        cae: parsed.cae || null,
+        originalInvoiceId: parsed.originalInvoiceId || null,
+        purchaseOrderId: parsed.purchaseOrderId || null,
         validated: false,
-        subtotal,
-        netTaxed: subtotal,
-        netNonTaxed: 0,
-        netExempt: 0,
-        vatAmount,
-        otherTaxes: 0,
-        total,
-        notes: input.notes || null,
+        subtotal: amounts.subtotal,
+        netTaxed: amounts.netTaxed,
+        netNonTaxed: amounts.netNonTaxed,
+        netExempt: amounts.netExempt,
+        vatAmount: amounts.vatAmount,
+        otherTaxes: amounts.otherTaxes,
+        total: amounts.total,
+        notes: parsed.notes || null,
         status: 'DRAFT',
         createdBy: userId,
         lines: {
           create: linesData,
+        },
+        perceptions: {
+          create: perceptionsData,
         },
       },
       include: {
@@ -898,27 +945,26 @@ export async function createPurchaseInvoice(input: PurchaseInvoiceFormInput) {
       data: {
         invoiceId: invoice.id,
         fullNumber: invoice.fullNumber,
-        supplierId: input.supplierId,
-        total,
+        supplierId: parsed.supplierId,
+        total: amounts.total,
         companyId,
         userId,
       },
     });
 
     revalidatePath('/dashboard/commercial/purchases');
-    return { success: true, id: invoice.id };
-  } catch (error) {
+    return { id: invoice.id };
+  }, 'Error al crear la factura', (error) =>
     logger.error('Error al crear factura de compra', {
-      data: { error, input, companyId, userId },
-    });
-    throw error;
-  }
+      data: { companyId, error: describeError(error) },
+    })
+  );
 }
 
 /**
  * Actualiza una factura de compra (solo si está en estado DRAFT)
  */
-export async function updatePurchaseInvoice(id: string, input: PurchaseInvoiceFormInput) {
+export async function updatePurchaseInvoice(id: string, input: PurchaseInvoiceFormInput): Promise<ActionResult<{ id: string }>> {
   await checkPermission('commercial.purchases', 'update', { redirect: true });
   const userId = await getCurrentUserId();
   if (!userId) throw new Error('No autenticado');
@@ -926,7 +972,7 @@ export async function updatePurchaseInvoice(id: string, input: PurchaseInvoiceFo
   const companyId = await getActiveCompanyId();
   if (!companyId) throw new Error('No hay empresa activa');
 
-  try {
+  return toActionResult(async () => {
     // Verificar que la factura existe
     const existingInvoice = await prisma.purchaseInvoice.findUnique({
       where: { id },
@@ -936,64 +982,36 @@ export async function updatePurchaseInvoice(id: string, input: PurchaseInvoiceFo
     });
 
     if (!existingInvoice) {
-      throw new Error('Factura de compra no encontrada');
+      throw new UserFacingError('Factura de compra no encontrada');
     }
 
     if (existingInvoice.companyId !== companyId) {
-      throw new Error('No tienes permiso para editar esta factura');
+      throw new UserFacingError('No tienes permiso para editar esta factura');
     }
 
     // VALIDACIÓN CRÍTICA: Solo permitir edición si está en estado DRAFT
     if (existingInvoice.status !== 'DRAFT') {
-      throw new Error(
+      throw new UserFacingError(
         'No se puede editar una factura confirmada. Solo se pueden editar facturas en estado borrador.'
       );
     }
 
-    // Calcular totales
-    let subtotal = 0;
-    let vatAmount = 0;
-
-    const linesData = input.lines.map((line) => {
-      const qty = parseFloat(line.quantity);
-      const cost = parseFloat(line.unitCost);
-      const vat = parseFloat(line.vatRate);
-
-      const lineSubtotal = qty * cost;
-      const lineVat = lineSubtotal * (vat / 100);
-      const lineTotal = lineSubtotal + lineVat;
-
-      subtotal += lineSubtotal;
-      vatAmount += lineVat;
-
-      return {
-        productId: line.productId || null,
-        description: line.description,
-        quantity: qty,
-        unitCost: cost,
-        vatRate: vat,
-        vatAmount: lineVat,
-        subtotal: lineSubtotal,
-        total: lineTotal,
-        purchaseOrderLineId: line.purchaseOrderLineId || null,
-      };
-    });
-
-    const total = subtotal + vatAmount;
+    const { parsed, pointOfSale, fullNumber, amounts, linesData, perceptionsData } =
+      await buildPurchaseInvoiceData(input, companyId);
 
     // Verificar que no exista otra factura con el mismo número
-    const fullNumber = `${input.pointOfSale}-${input.number}`;
     const duplicate = await prisma.purchaseInvoice.findFirst({
       where: {
         companyId,
-        supplierId: input.supplierId,
+        supplierId: parsed.supplierId,
+        voucherType: parsed.voucherType as VoucherType,
         fullNumber,
         id: { not: id }, // Excluir la factura actual
       },
     });
 
     if (duplicate) {
-      throw new Error(
+      throw new UserFacingError(
         `Ya existe otra factura de este proveedor con el número ${fullNumber}`
       );
     }
@@ -1005,29 +1023,37 @@ export async function updatePurchaseInvoice(id: string, input: PurchaseInvoiceFo
         where: { invoiceId: id },
       });
 
-      // Actualizar factura con nuevas líneas
+      // Eliminar percepciones existentes
+      await tx.purchaseInvoicePerception.deleteMany({
+        where: { invoiceId: id },
+      });
+
+      // Actualizar factura con nuevas líneas y percepciones
       return await tx.purchaseInvoice.update({
         where: { id },
         data: {
-          supplierId: input.supplierId,
-          voucherType: input.voucherType as VoucherType,
-          pointOfSale: input.pointOfSale,
-          number: input.number,
+          supplierId: parsed.supplierId,
+          voucherType: parsed.voucherType as VoucherType,
+          pointOfSale,
+          number: parsed.number,
           fullNumber,
-          issueDate: input.issueDate,
-          dueDate: input.dueDate || null,
-          cae: input.cae || null,
-          purchaseOrderId: input.purchaseOrderId || null,
-          subtotal,
-          netTaxed: subtotal,
-          netNonTaxed: 0,
-          netExempt: 0,
-          vatAmount,
-          otherTaxes: 0,
-          total,
-          notes: input.notes || null,
+          issueDate: parsed.issueDate,
+          dueDate: parsed.dueDate || null,
+          cae: parsed.cae || null,
+          purchaseOrderId: parsed.purchaseOrderId || null,
+          subtotal: amounts.subtotal,
+          netTaxed: amounts.netTaxed,
+          netNonTaxed: amounts.netNonTaxed,
+          netExempt: amounts.netExempt,
+          vatAmount: amounts.vatAmount,
+          otherTaxes: amounts.otherTaxes,
+          total: amounts.total,
+          notes: parsed.notes || null,
           lines: {
             create: linesData,
+          },
+          perceptions: {
+            create: perceptionsData,
           },
         },
         include: {
@@ -1045,8 +1071,8 @@ export async function updatePurchaseInvoice(id: string, input: PurchaseInvoiceFo
       data: {
         invoiceId: id,
         fullNumber: invoice.fullNumber,
-        supplierId: input.supplierId,
-        total,
+        supplierId: parsed.supplierId,
+        total: amounts.total,
         companyId,
         userId,
       },
@@ -1054,19 +1080,22 @@ export async function updatePurchaseInvoice(id: string, input: PurchaseInvoiceFo
 
     revalidatePath('/dashboard/commercial/purchases');
     revalidatePath(`/dashboard/commercial/purchases/${id}`);
-    return { success: true, id: invoice.id };
-  } catch (error) {
+    return { id: invoice.id };
+  }, 'Error al actualizar la factura', (error) =>
     logger.error('Error al actualizar factura de compra', {
-      data: { error, id, input, companyId, userId },
-    });
-    throw error;
-  }
+      data: { companyId, error: describeError(error) },
+    })
+  );
 }
 
 /**
  * Confirma una factura de compra y actualiza el stock
  */
-export async function confirmPurchaseInvoice(id: string) {
+export type ConfirmPurchaseInvoiceResult =
+  | { success: true; id: string; needsReceivingNote: boolean; supplierId: string }
+  | { success: false; error: string };
+
+export async function confirmPurchaseInvoice(id: string): Promise<ConfirmPurchaseInvoiceResult> {
   await checkPermission('commercial.purchases', 'approve', { redirect: true });
   const userId = await getCurrentUserId();
   if (!userId) throw new Error('No autenticado');
@@ -1220,8 +1249,12 @@ export async function confirmPurchaseInvoice(id: string) {
           });
         }
       } catch (error) {
-        // Re-lanzar errores de período bloqueado (el usuario debe saberlo)
-        if (error instanceof Error && error.message.includes('período está cerrado')) {
+        // Re-lanzar errores que el usuario debe saber: período cerrado o cuenta
+        // de percepciones sin configurar (la transacción hace rollback)
+        if (
+          error instanceof UserFacingError ||
+          (error instanceof Error && error.message.includes('período está cerrado'))
+        ) {
           throw error;
         }
         logger.warn('No se pudo generar asiento contable para factura de compra', {
@@ -1271,12 +1304,17 @@ export async function confirmPurchaseInvoice(id: string) {
     }
 
     return {
-      success: true,
+      success: true as const,
       id: result.id,
       needsReceivingNote,
       supplierId: invoice.supplierId,
     };
   } catch (error) {
+    // En producción Next oculta el mensaje de los errores lanzados: se devuelve
+    if (error instanceof UserFacingError) {
+      logger.warn('No se confirmó la factura de compra', { data: { id, companyId, error: error.message } });
+      return { success: false, error: error.message };
+    }
     logger.error('Error al confirmar factura de compra', {
       data: { error, id, companyId, userId },
     });

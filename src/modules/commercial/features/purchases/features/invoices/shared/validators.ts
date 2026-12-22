@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import type { VoucherType, PurchaseInvoiceStatus } from '@/generated/prisma/enums';
+import type {
+  InvoiceLineType,
+  PerceptionType,
+  PurchaseInvoiceStatus,
+  VoucherType,
+} from '@/generated/prisma/enums';
 
 // ============================================
 // CONSTANTES - Etiquetas para UI
@@ -25,6 +30,18 @@ export const VOUCHER_TYPE_LABELS: Partial<Record<VoucherType, string>> = {
   NOTA_DEBITO_C: 'Nota de Débito C',
 };
 
+export const LINE_TYPE_LABELS: Record<InvoiceLineType, string> = {
+  TAXED: 'Gravado',
+  NON_TAXED: 'No gravado',
+  EXEMPT: 'Exento',
+};
+
+export const PERCEPTION_TYPE_LABELS: Record<PerceptionType, string> = {
+  IVA: 'IVA',
+  IIBB: 'IIBB',
+  MUNICIPAL: 'Municipal',
+};
+
 // ============================================
 // SCHEMAS ZOD
 // ============================================
@@ -36,14 +53,29 @@ export const purchaseInvoiceLineSchema = z.object({
   quantity: z.string().regex(/^\d+(\.\d{1,3})?$/, 'Cantidad inválida'),
   unitCost: z.string().regex(/^\d+(\.\d{1,2})?$/, 'Costo unitario inválido'),
   vatRate: z.string().regex(/^\d+(\.\d{1,2})?$/, 'Alícuota de IVA inválida'),
+  lineType: z.enum(['TAXED', 'NON_TAXED', 'EXEMPT']),
+  printedSubtotal: z.string().regex(/^\d+(\.\d{1,2})?$/, 'Importe impreso inválido').optional(),
+  printedVatAmount: z.string().regex(/^\d+(\.\d{1,2})?$/, 'IVA impreso inválido').optional(),
   purchaseOrderLineId: z.string().uuid().optional().or(z.literal('')),
+});
+
+// Schema para una percepción sufrida en la factura
+export const purchaseInvoicePerceptionSchema = z.object({
+  type: z.enum(['IVA', 'IIBB', 'MUNICIPAL']),
+  jurisdiction: z.string().optional(),
+  rate: z.string().regex(/^\d+(\.\d{1,3})?$/, 'Alícuota inválida'),
+  baseAmount: z.string().regex(/^\d+(\.\d{1,2})?$/, 'Base imponible inválida'),
+  amount: z
+    .string()
+    .regex(/^\d+(\.\d{1,2})?$/, 'Importe inválido')
+    .refine((v) => parseFloat(v) > 0, 'El importe debe ser mayor a 0'),
 });
 
 // Schema para crear/editar factura de compra
 export const purchaseInvoiceFormSchema = z.object({
   supplierId: z.string().uuid('Selecciona un proveedor'),
   voucherType: z.string().min(1, 'Selecciona un tipo de comprobante'),
-  pointOfSale: z.string().regex(/^\d{4}$/, 'Punto de venta debe ser 4 dígitos (ej: 0001)'),
+  pointOfSale: z.string().regex(/^\d{4,5}$/, 'Punto de venta debe ser de 4 o 5 dígitos (ej: 0001)'),
   number: z.string().regex(/^\d{8}$/, 'Número debe ser 8 dígitos (ej: 00000123)'),
   originalInvoiceId: z.string().uuid().optional().or(z.literal('')),
   purchaseOrderId: z.string().uuid().optional().or(z.literal('')),
@@ -54,7 +86,11 @@ export const purchaseInvoiceFormSchema = z.object({
   lines: z
     .array(purchaseInvoiceLineSchema)
     .min(1, 'Debe agregar al menos una línea'),
+  perceptions: z.array(purchaseInvoicePerceptionSchema),
+  printedTotal: z.string().regex(/^\d+(\.\d{1,2})?$/, 'Total impreso inválido').optional(),
+  untypedTaxes: z.string().regex(/^\d+(\.\d{1,2})?$/, 'Importe inválido').optional().or(z.literal('')),
 });
 
 export type PurchaseInvoiceFormInput = z.infer<typeof purchaseInvoiceFormSchema>;
+export type PurchaseInvoicePerceptionInput = z.infer<typeof purchaseInvoicePerceptionSchema>;
 export type PurchaseInvoiceLineInput = z.infer<typeof purchaseInvoiceLineSchema>;

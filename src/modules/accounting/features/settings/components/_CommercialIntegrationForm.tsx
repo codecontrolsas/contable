@@ -5,7 +5,6 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
-import { z } from 'zod';
 
 import { Button } from '@/shared/components/ui/button';
 import { Label } from '@/shared/components/ui/label';
@@ -18,37 +17,15 @@ import {
 } from '@/shared/components/ui/select';
 
 import { saveAccountingSettings, getAccountingSettings } from '../actions.server';
+import {
+  commercialIntegrationSchema,
+  type CommercialIntegrationValues,
+} from '../integration-schema';
+import { _PerceptionAccountsFields } from './_PerceptionAccountsFields';
 import { useState } from 'react';
 import { usePermissions } from '@/shared/hooks/usePermissions';
 
-// Esquema de validación con transformación de "__clear__" a null
-const commercialIntegrationSchema = z.object({
-  salesAccountId: z.string().nullable().transform((val) => val === '__clear__' ? null : val),
-  purchasesAccountId: z.string().nullable().transform((val) => val === '__clear__' ? null : val),
-  receivablesAccountId: z.string().nullable().transform((val) => val === '__clear__' ? null : val),
-  payablesAccountId: z.string().nullable().transform((val) => val === '__clear__' ? null : val),
-  vatDebitAccountId: z.string().nullable().transform((val) => val === '__clear__' ? null : val),
-  vatCreditAccountId: z.string().nullable().transform((val) => val === '__clear__' ? null : val),
-  defaultCashAccountId: z.string().nullable().transform((val) => val === '__clear__' ? null : val),
-  defaultBankAccountId: z.string().nullable().transform((val) => val === '__clear__' ? null : val),
-  expensesAccountId: z.string().nullable().transform((val) => val === '__clear__' ? null : val),
-  resultAccountId: z.string().nullable().transform((val) => val === '__clear__' ? null : val),
-  withholdingIvaEmittedAccountId: z.string().nullable().transform((val) => val === '__clear__' ? null : val),
-  withholdingGananciasEmittedAccountId: z.string().nullable().transform((val) => val === '__clear__' ? null : val),
-  withholdingIibbEmittedAccountId: z.string().nullable().transform((val) => val === '__clear__' ? null : val),
-  withholdingSussEmittedAccountId: z.string().nullable().transform((val) => val === '__clear__' ? null : val),
-  withholdingIvaSufferedAccountId: z.string().nullable().transform((val) => val === '__clear__' ? null : val),
-  withholdingGananciasSufferedAccountId: z.string().nullable().transform((val) => val === '__clear__' ? null : val),
-  withholdingIibbSufferedAccountId: z.string().nullable().transform((val) => val === '__clear__' ? null : val),
-  withholdingSussSufferedAccountId: z.string().nullable().transform((val) => val === '__clear__' ? null : val),
-  // Cuentas de Activos Fijos
-  fixedAssetAccountId: z.string().nullable().transform((val) => val === '__clear__' ? null : val),
-  accumulatedDepreciationAccountId: z.string().nullable().transform((val) => val === '__clear__' ? null : val),
-  depreciationExpenseAccountId: z.string().nullable().transform((val) => val === '__clear__' ? null : val),
-  assetDisposalGainLossAccountId: z.string().nullable().transform((val) => val === '__clear__' ? null : val),
-});
-
-type FormValues = z.infer<typeof commercialIntegrationSchema>;
+type FormValues = CommercialIntegrationValues;
 
 interface CommercialIntegrationFormProps {
   companyId: string;
@@ -611,6 +588,8 @@ export function _CommercialIntegrationForm({
           </div>
         </div>
       </div>
+
+      <_PerceptionAccountsFields form={form} accounts={accounts} disabled={isLoading} />
 
       {/* Cuentas de Activos Fijos (Equipos) */}
       <div className="space-y-4">

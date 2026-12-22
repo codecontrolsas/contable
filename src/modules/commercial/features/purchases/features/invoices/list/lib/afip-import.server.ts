@@ -8,6 +8,7 @@ import { checkPermission } from '@/shared/lib/permissions';
 import { revalidatePath } from 'next/cache';
 import ExcelJS from 'exceljs';
 import { parseImportedDate } from '@/shared/utils/import-dates';
+import { normalizePointOfSale } from '@/shared/utils/point-of-sale';
 import type { VoucherType, SupplierTaxCondition, InvoiceLineType } from '@/generated/prisma/enums';
 
 // Mapeo de códigos AFIP a VoucherType del sistema
@@ -139,10 +140,10 @@ export async function importPurchaseInvoicesFromAFIP(
     // Cachear facturas existentes para detectar duplicados
     const existingInvoices = await prisma.purchaseInvoice.findMany({
       where: { companyId },
-      select: { supplierId: true, fullNumber: true },
+      select: { supplierId: true, voucherType: true, fullNumber: true },
     });
     const existingInvoiceKeys = new Set(
-      existingInvoices.map((inv) => `${inv.supplierId}|${inv.fullNumber}`)
+      existingInvoices.map((inv) => `${inv.supplierId}|${inv.voucherType}|${inv.fullNumber}`)
     );
 
     const errors: Array<{ row: number; error: string }> = [];
@@ -213,7 +214,7 @@ export async function importPurchaseInvoicesFromAFIP(
         return;
       }
 
-      const pointOfSale = pointOfSaleRaw.padStart(4, '0');
+      const pointOfSale = normalizePointOfSale(pointOfSaleRaw);
       const number = numberRaw.padStart(8, '0');
 
       rows.push({
@@ -285,7 +286,7 @@ export async function importPurchaseInvoicesFromAFIP(
 
         // Verificar duplicado
         const fullNumber = `${rowData.pointOfSale}-${rowData.number}`;
-        const invoiceKey = `${supplierId}|${fullNumber}`;
+        const invoiceKey = `${supplierId}|${rowData.voucherType}|${fullNumber}`;
         if (existingInvoiceKeys.has(invoiceKey)) {
           skipped++;
           continue;

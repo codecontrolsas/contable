@@ -1,5 +1,6 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { getAccountingSettings, getActiveAccounts } from './actions.server';
+import { integrationDefaults } from './integration-schema';
 import { _AccountingSettingsForm } from './components/_AccountingSettingsForm';
 import { _CommercialIntegrationForm } from './components/_CommercialIntegrationForm';
 import { _PeriodLockingForm } from './components/_PeriodLockingForm';
@@ -66,26 +67,7 @@ async function AccountingSettingsContent({ companyId }: { companyId: string }) {
           <_CommercialIntegrationForm
             companyId={companyId}
             accounts={accounts}
-            defaultValues={{
-              salesAccountId: settings?.salesAccountId ?? null,
-              purchasesAccountId: settings?.purchasesAccountId ?? null,
-              receivablesAccountId: settings?.receivablesAccountId ?? null,
-              payablesAccountId: settings?.payablesAccountId ?? null,
-              vatDebitAccountId: settings?.vatDebitAccountId ?? null,
-              vatCreditAccountId: settings?.vatCreditAccountId ?? null,
-              defaultCashAccountId: settings?.defaultCashAccountId ?? null,
-              defaultBankAccountId: settings?.defaultBankAccountId ?? null,
-              expensesAccountId: settings?.expensesAccountId ?? null,
-              resultAccountId: settings?.resultAccountId ?? null,
-              withholdingIvaEmittedAccountId: settings?.withholdingIvaEmittedAccountId ?? null,
-              withholdingGananciasEmittedAccountId: settings?.withholdingGananciasEmittedAccountId ?? null,
-              withholdingIibbEmittedAccountId: settings?.withholdingIibbEmittedAccountId ?? null,
-              withholdingSussEmittedAccountId: settings?.withholdingSussEmittedAccountId ?? null,
-              withholdingIvaSufferedAccountId: settings?.withholdingIvaSufferedAccountId ?? null,
-              withholdingGananciasSufferedAccountId: settings?.withholdingGananciasSufferedAccountId ?? null,
-              withholdingIibbSufferedAccountId: settings?.withholdingIibbSufferedAccountId ?? null,
-              withholdingSussSufferedAccountId: settings?.withholdingSussSufferedAccountId ?? null,
-            }}
+            defaultValues={integrationDefaults(settings)}
           />
         </CardContent>
       </Card>
