@@ -1,0 +1,287 @@
+import moment from 'moment';
+
+import type {
+  CustomerTaxCondition,
+  PerceptionType,
+  ProductType,
+  VoucherType,
+} from '@/generated/prisma/enums';
+import {
+  ARCA_CF_IDENTIFICATION_THRESHOLD,
+  ARCA_DATE_WINDOW_DAYS,
+  ARCA_DOC_TYPE,
+  ARCA_RECEPTOR_IVA_CONDITION,
+  PERCEPTION_TO_ARCA_TRIBUTO,
+  VAT_RATE_TO_ARCA_ID,
+  VOUCHER_TYPE_TO_ARCA_CODE,
+} from './constants';
+
+/** Error de validación previo al envío a ARCA (mensaje apto para mostrar al usuario). */
+export class ArcaValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ArcaValidationError';
+  }
+}
+
+export type ArcaVoucherInput = {
+  voucherType: VoucherType;
+  pointOfSale: number;
+  number: number;
+  issueDate: Date;
+  dueDate: Date | null;
+  customer: { taxId: string | null; taxCondition: CustomerTaxCondition };
+  lines: { vatRate: number; subtotal: number; vatAmount: number; productType: ProductType }[];
+  netNonTaxed: number;
+  netExempt: number;
+  vatAmount: number;
+  total: number;
+  perceptions: {
+    type: PerceptionType;
+    rate: number;
+    base: number;
+    amount: number;
+    jurisdiction: string | null;
+  }[];
+  associated: {
+    voucherType: VoucherType;
+    pointOfSale: number;
+    number: number;
+    issueDate: Date;
+    cuit: string;
+  } | null;
+};
+
+export type WsfeVoucherRequest = {
+  CantReg: number;
+  PtoVta: number;
+  CbteTipo: number;
+  Concepto: 1 | 2 | 3;
+  DocTipo: number;
+  DocNro: number;
+  CbteDesde: number;
+  CbteHasta: number;
+  CbteFch: string;
+  ImpTotal: number;
+  ImpTotConc: number;
+  ImpNeto: number;
+  ImpOpEx: number;
+  ImpIVA: number;
+  ImpTrib: number;
+  FchServDesde?: string;
+  FchServHasta?: string;
+  FchVtoPago?: string;
+  MonId: string;
+  MonCotiz: number;
+  CondicionIVAReceptorId: number;
+  Iva?: { Id: number; BaseImp: number; Importe: number }[];
+  Tributos?: { Id: number; Desc: string; BaseImp: number; Alic: number; Importe: number }[];
+  CbtesAsoc?: { Tipo: number; PtoVta: number; Nro: number; Cuit: string; CbteFch: string }[];
+};
+
+const CLASS_C_CODES = [11, 12, 13];
+const NOTE_TYPES: VoucherType[] = [
+  'NOTA_CREDITO_A',
+  'NOTA_CREDITO_B',
+  'NOTA_CREDITO_C',
+  'NOTA_DEBITO_A',
+  'NOTA_DEBITO_B',
+  'NOTA_DEBITO_C',
+];
+
+/** Redondea a 2 decimales (trabajando en centavos para evitar deriva de punto flotante). */
+function round2(n: number): number {
+  return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
+const toCents = (n: number): number => Math.round((n + Number.EPSILON) * 100);
+const fromCents = (c: number): number => c / 100;
+
+const formatDate = (d: Date): string => moment(d).format('YYYYMMDD');
+
+/** Determina DocTipo/DocNro del receptor a partir de su condición y su documento. */
+export function resolveReceptorDoc(
+  taxCondition: CustomerTaxCondition,
+  taxId: string | null,
+): { docTipo: number; docNro: number } {
+  const digits = (taxId ?? '').replace(/\D/g, '');
+  const isEmpty = !digits || /^0+$/.test(digits);
+
+  if (isEmpty) {
+    if (taxCondition === 'CONSUMIDOR_FINAL') {
+      return { docTipo: ARCA_DOC_TYPE.SIN_IDENTIFICAR, docNro: 0 };
+    }
+    throw new ArcaValidationError(
+      'El cliente requiere CUIT o documento para emitir este comprobante',
+    );
+  }
+  if (digits.length === 11) return { docTipo: ARCA_DOC_TYPE.CUIT, docNro: Number(digits) };
+  if (digits.length >= 7 && digits.length <= 8) {
+    return { docTipo: ARCA_DOC_TYPE.DNI, docNro: Number(digits) };
+  }
+  throw new ArcaValidationError(
+    'El documento del cliente no es válido: debe ser un CUIT de 11 dígitos o un DNI de 7 u 8 dígitos',
+  );
+}
+
+/** Concepto WSFE: 1 productos, 2 servicios, 3 ambos. Los combos cuentan como producto. */
+export function resolveConcept(lines: { productType: ProductType }[]): 1 | 2 | 3 {
+  const hasServices = lines.some((l) => l.productType === 'SERVICE');
+  const hasProducts = lines.some((l) => l.productType !== 'SERVICE');
+  if (hasServices && hasProducts) return 3;
+  if (hasServices) return 2;
+  return 1;
+}
+
+/** Valida que la fecha de emisión esté dentro de la ventana que admite ARCA (por día calendario). */
+export function assertIssueDateInWindow(issueDate: Date, concept: 1 | 2 | 3, today: Date): void {
+  const max = ARCA_DATE_WINDOW_DAYS[concept];
+  const diff = Math.abs(moment(issueDate).startOf('day').diff(moment(today).startOf('day'), 'days'));
+  if (diff > max) {
+    throw new ArcaValidationError(
+      `La fecha de emisión debe estar a no más de ${max} días de hoy para este tipo de comprobante`,
+    );
+  }
+}
+
+/** Arma el request WSFE (FECAESolicitar) de un comprobante. Función pura. */
+export function buildWsfeVoucher(input: ArcaVoucherInput, today: Date): WsfeVoucherRequest {
+  const code = VOUCHER_TYPE_TO_ARCA_CODE[input.voucherType];
+  if (code === null || code === undefined) {
+    throw new ArcaValidationError(
+      `El tipo de comprobante ${input.voucherType} no se emite electrónicamente en ARCA`,
+    );
+  }
+  const isClassC = CLASS_C_CODES.includes(code);
+
+  const concept = resolveConcept(input.lines);
+  assertIssueDateInWindow(input.issueDate, concept, today);
+
+  const { docTipo, docNro } = resolveReceptorDoc(input.customer.taxCondition, input.customer.taxId);
+  if (docTipo === ARCA_DOC_TYPE.SIN_IDENTIFICAR && input.total >= ARCA_CF_IDENTIFICATION_THRESHOLD) {
+    throw new ArcaValidationError(
+      'Es obligatorio identificar al consumidor final cuando el total alcanza el monto establecido por ARCA',
+    );
+  }
+
+  // Comprobantes asociados (obligatorios en notas de crédito/débito)
+  let cbtesAsoc: NonNullable<WsfeVoucherRequest['CbtesAsoc']> | undefined;
+  if (NOTE_TYPES.includes(input.voucherType)) {
+    if (!input.associated) {
+      throw new ArcaValidationError(
+        'La nota requiere la factura original asociada para informarla a ARCA',
+      );
+    }
+    const assocCode = VOUCHER_TYPE_TO_ARCA_CODE[input.associated.voucherType];
+    if (assocCode === null || assocCode === undefined) {
+      throw new ArcaValidationError('El comprobante asociado no es un comprobante electrónico');
+    }
+    cbtesAsoc = [
+      {
+        Tipo: assocCode,
+        PtoVta: input.associated.pointOfSale,
+        Nro: input.associated.number,
+        Cuit: input.associated.cuit.replace(/\D/g, ''),
+        CbteFch: formatDate(input.associated.issueDate),
+      },
+    ];
+  }
+
+  // Tributos (percepciones)
+  const tributos = input.perceptions.map((p) => ({
+    Id: PERCEPTION_TO_ARCA_TRIBUTO[p.type],
+    Desc: `Percepción ${p.type}${p.jurisdiction ? ` ${p.jurisdiction}` : ''}`,
+    BaseImp: round2(p.base),
+    Alic: round2(p.rate),
+    Importe: round2(p.amount),
+  }));
+  const trib = tributos.reduce((acc, t) => acc + toCents(t.Importe), 0);
+
+  let neto: number; // en centavos
+  let ivaCents = 0;
+  let totConc = 0;
+  let opEx = 0;
+  let iva: WsfeVoucherRequest['Iva'];
+
+  if (isClassC) {
+    // Clase C: sin discriminar IVA; todo el importe (menos tributos) va en ImpNeto
+    neto = toCents(input.total) - trib;
+  } else {
+    const byRate = new Map<string, { id: number; base: number; importe: number }>();
+    for (const line of input.lines) {
+      if (line.subtotal <= 0 && line.vatAmount <= 0) continue;
+      const key = String(line.vatRate);
+      const id = VAT_RATE_TO_ARCA_ID[key];
+      if (id === undefined) {
+        throw new ArcaValidationError(`La alícuota de IVA ${key}% no es admitida por ARCA`);
+      }
+      const acc = byRate.get(key) ?? { id, base: 0, importe: 0 };
+      acc.base += toCents(line.subtotal);
+      acc.importe += toCents(line.vatAmount);
+      byRate.set(key, acc);
+    }
+    const groups = [...byRate.values()];
+
+    // Ajuste de redondeo: la suma de IVA debe coincidir con vatAmount del comprobante
+    const diff = toCents(input.vatAmount) - groups.reduce((a, g) => a + g.importe, 0);
+    if (diff !== 0) {
+      if (groups.length === 0 || Math.abs(diff) > groups.length) {
+        throw new ArcaValidationError(
+          'El IVA de las líneas no coincide con el IVA total del comprobante',
+        );
+      }
+      const largest = groups.reduce((m, g) => (g.base > m.base ? g : m));
+      largest.importe += diff;
+    }
+
+    iva = groups.map((g) => ({
+      Id: g.id,
+      BaseImp: fromCents(g.base),
+      Importe: fromCents(g.importe),
+    }));
+    neto = groups.reduce((a, g) => a + g.base, 0);
+    ivaCents = groups.reduce((a, g) => a + g.importe, 0);
+    totConc = toCents(input.netNonTaxed);
+    opEx = toCents(input.netExempt);
+  }
+
+  const totalCents = totConc + neto + opEx + ivaCents + trib;
+  if (Math.abs(totalCents - toCents(input.total)) > 1) {
+    throw new ArcaValidationError('Los importes del comprobante no suman el total');
+  }
+
+  const voucher: WsfeVoucherRequest = {
+    CantReg: 1,
+    PtoVta: input.pointOfSale,
+    CbteTipo: code,
+    Concepto: concept,
+    DocTipo: docTipo,
+    DocNro: docNro,
+    CbteDesde: input.number,
+    CbteHasta: input.number,
+    CbteFch: formatDate(input.issueDate),
+    ImpTotal: fromCents(totalCents),
+    ImpTotConc: fromCents(totConc),
+    ImpNeto: fromCents(neto),
+    ImpOpEx: fromCents(opEx),
+    ImpIVA: fromCents(ivaCents),
+    ImpTrib: fromCents(trib),
+    MonId: 'PES',
+    MonCotiz: 1,
+    CondicionIVAReceptorId: ARCA_RECEPTOR_IVA_CONDITION[input.customer.taxCondition],
+  };
+
+  if (concept !== 1) {
+    // Período del servicio = fecha de emisión; el vencimiento de pago no puede ser anterior
+    const due = input.dueDate && moment(input.dueDate).isSameOrAfter(input.issueDate, 'day')
+      ? input.dueDate
+      : input.issueDate;
+    voucher.FchServDesde = formatDate(input.issueDate);
+    voucher.FchServHasta = formatDate(input.issueDate);
+    voucher.FchVtoPago = formatDate(due);
+  }
+  if (iva && iva.length > 0) voucher.Iva = iva;
+  if (tributos.length > 0) voucher.Tributos = tributos;
+  if (cbtesAsoc) voucher.CbtesAsoc = cbtesAsoc;
+  return voucher;
+}
