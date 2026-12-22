@@ -160,6 +160,8 @@ export async function updateIssuedInvoice(
               originalInvoiceId: input.originalInvoiceId || null,
               cae: input.cae,
               caeExpiryDate: input.caeExpiryDate,
+              // Un CAE corregido a mano no lo dio ARCA desde el sistema: su ambiente es desconocido
+              ...(input.cae !== invoice.cae ? { arcaEnvironment: null } : {}),
             },
           });
           if (updated.count !== 1) {
