@@ -30,11 +30,23 @@ export type ReviewRow = MergedStatementRow & {
   suggestedPartyId: string | null;
 };
 
+/** Movimiento libre entre los que puede elegir el usuario cuando un renglón cruza con varios. */
+export interface AmbiguousOption {
+  movementId: string;
+  label: string;
+  /** YYYY-MM-DD */
+  date: string;
+  /** con signo */
+  amount: number;
+}
+
 export interface StatementReview {
   statement: MergedStatement;
   balance: BalanceCheck;
   accountMismatch: boolean;
   rows: ReviewRow[];
+  /** Por clave de renglón ambiguo: los movimientos libres (sin resumen) entre los que elegir. */
+  ambiguousOptions: Record<string, AmbiguousOption[]>;
 }
 
 /** Movimiento de la cuenta contra el que puede cruzar un renglón. */
@@ -161,6 +173,26 @@ async function lastUsedAccounts(
   return result;
 }
 
+/** Para cada renglón ambiguo, los candidatos que siguen libres (los ya tomados por un resumen no se ofrecen). */
+function buildAmbiguousOptions(
+  rows: MergedStatementRow[],
+  matches: Record<string, RowMatch>,
+  candidates: StatementCandidate[]
+): Record<string, AmbiguousOption[]> {
+  const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
+  const options: Record<string, AmbiguousOption[]> = {};
+  for (const { key } of rows) {
+    const match = matches[key];
+    if (match.kind !== 'AMBIGUOUS') continue;
+    options[key] = match.movementIds.flatMap((id) => {
+      const candidate = byId.get(id);
+      if (!candidate || candidate.statementId) return [];
+      return [{ movementId: id, label: candidate.label, date: candidate.date, amount: candidate.amount }];
+    });
+  }
+  return options;
+}
+
 const isIncomeAmount = (amount: number | null) => (amount ?? 0) >= 0;
 
 /** Une las hojas, controla el saldo, cruza contra la cuenta y sugiere qué hacer con cada renglón. */
@@ -218,6 +250,7 @@ export async function buildStatementReview(companyId: string, input: StatementRe
     statement,
     balance,
     accountMismatch: isAccountMismatch(header, account),
+    ambiguousOptions: buildAmbiguousOptions(rows, matches, candidates),
     rows: proposals.map(({ row, destination, movementType }) => ({
       ...row,
       match: matches[row.key],

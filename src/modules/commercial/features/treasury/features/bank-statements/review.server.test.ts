@@ -196,6 +196,31 @@ describe('buildStatementReview', () => {
     expect(review.statement.rows).toHaveLength(2);
   });
 
+  it('ofrece para cada ambiguo solo los movimientos libres, con su etiqueta', async () => {
+    const movement = (id: string, statementId: string | null) => ({
+      id,
+      type: 'TRANSFER_IN',
+      amount: new Prisma.Decimal(500),
+      date: new Date('2026-11-05T03:00:00Z'),
+      description: 'TRANSF ' + id,
+      reference: null,
+      statementId,
+      createdAt: new Date('2026-11-05T12:00:00Z'),
+      receipt: null,
+      paymentOrder: null,
+      check: null,
+    });
+    movements = [movement('m1', null), movement('m2', null), movement('m3', 'st-1')];
+    const review = await buildStatementReview('c1', {
+      bankAccountId: 'b1',
+      pages: pages([row({ dateText: '05/11/2026', amount: 500, kind: 'TRANSFER_IN' })]),
+    });
+    const key = review.rows[0].key;
+    expect(review.rows[0].match.kind).toBe('AMBIGUOUS');
+    expect(review.ambiguousOptions[key].map((o) => o.movementId).sort()).toEqual(['m1', 'm2']);
+    expect(review.ambiguousOptions[key][0]).toMatchObject({ date: '2026-11-05', amount: 500, label: expect.stringContaining('05/11/2026') });
+  });
+
   it('hojas inválidas: rechaza', async () => {
     await expect(
       buildStatementReview('c1', { bankAccountId: 'b1', pages: [{ page: 1, header: header(), rows: [{ amount: 'x' }] }] as never })
