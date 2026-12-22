@@ -7,7 +7,8 @@ export function _SalesFromFileDetails() {
       <p>
         <strong>Qué se revisa:</strong> debajo de un campo que no se pudo leer bien o quedó vacío
         aparece <strong>«Revisá este dato»</strong>. No impide guardar: es una señal para mirarlo
-        contra la factura. Arriba del formulario se listan todos los datos a revisar.
+        contra la factura. Arriba del formulario se listan todos los datos a revisar. Por ejemplo, si
+        se leyó el CAE pero no su vencimiento, el CAE queda marcado y el vencimiento vacío.
       </p>
 
       <p>
@@ -40,10 +41,13 @@ export function _SalesFromFileDetails() {
       </ul>
 
       <p>
-        <strong>Qué no se puede cargar desde un archivo:</strong> por ahora se bloquea el guardado,
-        con el motivo a la vista, cuando la factura trae <strong>percepciones</strong>,{' '}
-        <strong>importes no gravados o exentos</strong>, es un <strong>recibo</strong> o está en una
-        moneda que no es pesos ni dólares. En esos casos cargala a mano.
+        <strong>Qué todavía no se puede cargar:</strong> por ahora no se pueden cargar facturas de
+        venta que traen <strong>percepciones</strong>, <strong>importes no gravados o exentos</strong>{' '}
+        o están en una moneda que no es pesos ni dólares, ni <strong>recibos</strong> ni facturas de
+        letra <strong>M</strong> o <strong>E</strong>. Si el archivo es uno de esos, el guardado se
+        bloquea con el motivo a la vista. Si el bloqueo salió de un dato que se leyó mal (por ejemplo,
+        la factura no tiene percepciones), tocá <strong>Cargar a mano con el archivo</strong> en el
+        mismo aviso: se abre el formulario vacío, con el archivo a la vista, y se adjunta al guardar.
       </p>
 
       <p>
@@ -52,7 +56,10 @@ export function _SalesFromFileDetails() {
         <strong>Aplicar a las líneas sin producto</strong>. En una <strong>factura B</strong> el precio
         impreso ya incluye IVA; la alícuota sale del producto elegido o, si no hay, es 21 % y la línea
         queda marcada para revisar. Una nota de crédito con importes en negativo se carga en
-        positivo, con aviso. Los descuentos se cargan como descuento general.
+        positivo, con aviso. Los renglones de descuento se cargan como descuento general. Si una
+        línea trae una <strong>bonificación</strong> (cantidad × precio da más que el importe de la
+        línea), la diferencia se carga como descuento de esa línea y la línea queda marcada para
+        revisar.
       </p>
 
       <p>
@@ -70,6 +77,13 @@ export function _SalesFromFileDetails() {
         estas salidas: <strong>Reintentar</strong>, <strong>Cargar a mano</strong> o{' '}
         <strong>Elegir otro archivo</strong>. Con <strong>Cargar a mano</strong> el archivo queda a
         la vista para ir copiando los datos, y se adjunta igual a la factura al guardarla.
+      </p>
+
+      <p>
+        <strong>Cargar a mano sin archivo:</strong> en la pantalla para subir el archivo también está{' '}
+        <strong>Cargar a mano</strong>. Abre el mismo formulario de factura ya emitida, vacío y sin
+        archivo: escribís el número, el CAE y su vencimiento tal como figuran en la factura. No es la
+        carga de una factura nueva: el sistema no le asigna el próximo número.
       </p>
 
       <p>
