@@ -55,7 +55,11 @@ export function _InvoicesTable({ data, totalRows, searchParams, facetCounts }: P
 
     setIsProcessing(true);
     try {
-      await confirmInvoice(selectedInvoice.id);
+      const result = await confirmInvoice(selectedInvoice.id);
+      if (!result.success) {
+        toast.error(result.error);
+        return;
+      }
       toast.success('Factura confirmada y stock descontado correctamente');
       setConfirmDialogOpen(false);
       router.refresh();

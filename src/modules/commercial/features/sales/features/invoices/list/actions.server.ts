@@ -9,6 +9,14 @@ import { createInvoiceSchema } from '../shared/validators';
 import { computeInvoiceAmounts } from '../shared/invoice-calculations';
 import { invoiceAmountsRecord } from '../shared/invoice-record';
 import { resolveDraftNumbering } from '../shared/draft-numbering';
+import {
+  arcaFailure,
+  authorizeReservedInvoice,
+  reserveArcaNumber,
+  type ArcaFailure,
+  type ReservedArcaNumber,
+} from '../shared/arca-authorization.server';
+import { assertIssueDateInWindow, resolveConcept } from '@/shared/lib/arca/voucher-mapping';
 import { generatedDocumentCancelBlocker } from '@/modules/commercial/shared/exchange-difference';
 import { revalidatePath } from 'next/cache';
 import { Prisma } from '@/generated/prisma/client';
@@ -643,8 +651,12 @@ export async function createInvoice(data: unknown) {
   }
 }
 
-// Confirmar factura (cambia estado de DRAFT a CONFIRMED y descuenta stock)
-export async function confirmInvoice(id: string) {
+// Confirmar factura (cambia estado de DRAFT a CONFIRMED y descuenta stock).
+// En un punto de venta electrónico reserva el número de ARCA y obtiene el CAE dentro de la
+// misma transacción; si ARCA no autoriza, todo se revierte y la factura sigue en borrador.
+export async function confirmInvoice(
+  id: string,
+): Promise<{ success: true; id: string; fullNumber: string; cae: string | null } | ({ success: false } & ArcaFailure)> {
   await checkPermission('commercial.invoices', 'approve', { redirect: true });
   const authUserId = await getCurrentUserId();
   if (!authUserId) throw new Error('No autenticado');
@@ -670,10 +682,12 @@ export async function confirmInvoice(id: string) {
                 code: true,
                 name: true,
                 trackStock: true,
+                type: true,
               },
             },
           },
         },
+        pointOfSale: { select: { number: true, afipEnabled: true } },
         deliveryNotes: {
           where: { status: 'INVOICED' },
           select: { lines: { select: { productId: true, quantity: true } } },
@@ -694,7 +708,18 @@ export async function confirmInvoice(id: string) {
       deliveredLines,
     );
 
-    // Confirmar y descontar stock en transacción
+    // PV electrónico: ARCA asigna número y CAE. Un borrador "ya emitido" (con CAE) se confirma sin ARCA.
+    const needsArca = invoice.pointOfSale.afipEnabled && !invoice.cae;
+    if (needsArca) {
+      assertIssueDateInWindow(
+        invoice.issueDate,
+        resolveConcept(invoice.lines.map((line) => ({ productType: line.product.type }))),
+        new Date(),
+      );
+    }
+
+    // Confirmar y descontar stock en transacción. Las llamadas a ARCA ocurren dentro, con el
+    // advisory lock tomado (serializa empresa + punto de venta + tipo): de ahí el timeout amplio.
     const result = await prisma.$transaction(async (tx) => {
       // Actualizar factura (condicional: dos confirmaciones en paralelo no pueden pasar las dos)
       const claimed = await tx.salesInvoice.updateMany({
@@ -702,6 +727,18 @@ export async function confirmInvoice(id: string) {
         data: { status: 'CONFIRMED' },
       });
       if (claimed.count === 0) throw new Error('Factura no encontrada o ya está confirmada');
+
+      let reserved: ReservedArcaNumber | null = null;
+      if (needsArca) {
+        reserved = await reserveArcaNumber(tx, {
+          id,
+          companyId,
+          pointOfSaleId: invoice.pointOfSaleId,
+          pointOfSaleNumber: invoice.pointOfSale.number,
+          voucherType: invoice.voucherType,
+        });
+      }
+      // Se lee después de reservar: las notas de stock y el asiento usan el fullNumber de ARCA
       const updatedInvoice = await tx.salesInvoice.findUniqueOrThrow({ where: { id } });
 
       // ND no afecta stock (ajuste financiero)
@@ -770,7 +807,7 @@ export async function confirmInvoice(id: string) {
                   quantity: quantityToHandle,
                   referenceType: 'sales_invoice',
                   referenceId: invoice.id,
-                  notes: `NC Venta ${invoice.fullNumber}`,
+                  notes: `NC Venta ${updatedInvoice.fullNumber}`,
                   date: new Date(),
                   createdBy: userId,
                 },
@@ -823,7 +860,7 @@ export async function confirmInvoice(id: string) {
                   quantity: quantityToHandle.negated(),
                   referenceType: 'sales_invoice',
                   referenceId: invoice.id,
-                  notes: `Factura ${invoice.fullNumber}`,
+                  notes: `Factura ${updatedInvoice.fullNumber}`,
                   date: new Date(),
                   createdBy: userId,
                 },
@@ -868,13 +905,21 @@ export async function confirmInvoice(id: string) {
         }, companyId);
       }
 
-      return updatedInvoice;
-    });
+      // Último paso: pedir el CAE. Si ARCA rechaza, se revierte todo lo anterior.
+      const authorization = reserved ? await authorizeReservedInvoice(tx, id, reserved) : null;
+
+      return {
+        id: updatedInvoice.id,
+        fullNumber: updatedInvoice.fullNumber,
+        cae: authorization?.cae ?? invoice.cae,
+      };
+    }, { timeout: 60_000, maxWait: 10_000 });
 
     logger.info('Factura confirmada y stock descontado', {
       data: {
         invoiceId: id,
-        fullNumber: invoice.fullNumber,
+        fullNumber: result.fullNumber,
+        cae: result.cae,
         companyId,
         userId,
       },
@@ -883,8 +928,16 @@ export async function confirmInvoice(id: string) {
     revalidatePath('/dashboard/commercial/invoices');
     revalidatePath(`/dashboard/commercial/invoices/${id}`);
     revalidatePath('/dashboard/commercial/stock');
-    return { success: true, id: result.id };
+    return { success: true, id: result.id, fullNumber: result.fullNumber, cae: result.cae };
   } catch (error) {
+    // Errores de ARCA (rechazo, validación, credencial, número tomado): la transacción ya se
+    // revirtió y la factura sigue en borrador sin número; se informan sin tirar.
+    const failure = arcaFailure(error);
+    if (failure) {
+      logger.warn('ARCA no autorizó la factura', { data: { id, companyId, error: failure.error } });
+      return { success: false, ...failure };
+    }
+
     logger.error('Error al confirmar factura', {
       data: { id, companyId, error },
     });
@@ -1060,6 +1113,11 @@ export async function cancelInvoice(id: string) {
 
     const receiptsBlocker = getInvoiceCancellationBlocker(invoice.receiptItems.map((item) => item.receipt.fullNumber));
     if (receiptsBlocker) throw new Error(receiptsBlocker);
+
+    // Autorizado por ARCA: no se anula (un borrador "ya emitido" todavía sin confirmar sí)
+    if (invoice.status !== 'DRAFT' && invoice.cae) {
+      throw new Error('Un comprobante autorizado por ARCA no se anula: emití una nota de crédito');
+    }
 
     const wasConfirmed = invoice.status !== 'DRAFT';
 

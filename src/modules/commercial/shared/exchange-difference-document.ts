@@ -6,6 +6,10 @@ import type { VoucherType } from '@/generated/prisma/enums';
 import { logger } from '@/shared/lib/logger';
 import { createJournalEntryForSalesInvoice } from '@/modules/accounting/features/integrations/commercial';
 import {
+  authorizeReservedInvoice,
+  reserveArcaNumber,
+} from '@/modules/commercial/features/sales/features/invoices/shared/arca-authorization.server';
+import {
   differenceVoucherType,
   exchangeDifferenceDescription,
   roundMoney,
@@ -25,6 +29,8 @@ export interface ExchangeDifferenceDocumentInput {
     voucherType: VoucherType;
     pointOfSaleId: string;
     pointOfSaleNumber: number;
+    /** Punto de venta electrónico: la ND/NC se autoriza en ARCA (ver authorizeExchangeDifferenceDocument) */
+    pointOfSaleAfipEnabled: boolean;
     customerId: string;
     fullNumber: string;
     currency: string;
@@ -53,9 +59,27 @@ async function getDifferenceProductId(tx: TransactionClient, companyId: string, 
   return product.id;
 }
 
+/** Asiento de la ND/NC. Igual que al confirmar una factura: un período cerrado frena todo, otros errores solo se registran */
+async function createDocumentJournalEntry(tx: TransactionClient, companyId: string, documentId: string) {
+  try {
+    const journalEntryId = await createJournalEntryForSalesInvoice(documentId, companyId, tx);
+    if (journalEntryId) {
+      await tx.salesInvoice.update({ where: { id: documentId }, data: { journalEntryId } });
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('período está cerrado')) throw error;
+    logger.warn('No se pudo generar asiento contable para la nota por diferencia de cambio', {
+      data: { documentId, error },
+    });
+  }
+}
+
 /**
- * Crea, confirmada y con su asiento, la ND (diferencia > 0) o NC (diferencia < 0) por diferencia de
- * cambio de una factura cobrada en un recibo. Misma letra y punto de venta que la factura, sin CAE.
+ * Crea, confirmada, la ND (diferencia > 0) o NC (diferencia < 0) por diferencia de cambio de una
+ * factura cobrada en un recibo. Misma letra y punto de venta que la factura.
+ * - Punto de venta manual: se numera con el último + 1 y se genera el asiento (sin CAE).
+ * - Punto de venta electrónico: queda sin número ni asiento (`pendingArcaAuthorization`); quien
+ *   llama debe autorizarla con authorizeExchangeDifferenceDocument como último paso de su transacción.
  * Imputar la ND/NC (ítem de recibo o aplicación de NC) queda a cargo de quien llama.
  */
 export async function createExchangeDifferenceDocument(tx: TransactionClient, p: ExchangeDifferenceDocumentInput) {
@@ -68,13 +92,18 @@ export async function createExchangeDifferenceDocument(tx: TransactionClient, p:
   const vatAmount = roundMoney(parts.reduce((sum, part) => sum + part.vatAmount, 0));
   const total = roundMoney(parts.reduce((sum, part) => sum + part.total, 0));
 
-  const last = await tx.salesInvoice.findFirst({
-    where: { companyId: p.companyId, pointOfSaleId: p.invoice.pointOfSaleId, voucherType },
-    orderBy: { number: { sort: 'desc', nulls: 'last' } },
-    select: { number: true },
-  });
-  const number = (last?.number ?? 0) + 1;
-  const fullNumber = `${String(p.invoice.pointOfSaleNumber).padStart(4, '0')}-${String(number).padStart(8, '0')}`;
+  const posLabel = String(p.invoice.pointOfSaleNumber).padStart(4, '0');
+  let number: number | null = null;
+  let fullNumber = `${posLabel}-BORRADOR`;
+  if (!p.invoice.pointOfSaleAfipEnabled) {
+    const last = await tx.salesInvoice.findFirst({
+      where: { companyId: p.companyId, pointOfSaleId: p.invoice.pointOfSaleId, voucherType },
+      orderBy: { number: { sort: 'desc', nulls: 'last' } },
+      select: { number: true },
+    });
+    number = (last?.number ?? 0) + 1;
+    fullNumber = `${posLabel}-${String(number).padStart(8, '0')}`;
+  }
 
   const productId = await getDifferenceProductId(tx, p.companyId, p.userId);
   const description = exchangeDifferenceDescription({
@@ -120,18 +149,35 @@ export async function createExchangeDifferenceDocument(tx: TransactionClient, p:
     select: { id: true, fullNumber: true, total: true, voucherType: true },
   });
 
-  try {
-    const journalEntryId = await createJournalEntryForSalesInvoice(document.id, p.companyId, tx);
-    if (journalEntryId) {
-      await tx.salesInvoice.update({ where: { id: document.id }, data: { journalEntryId } });
-    }
-  } catch (error) {
-    // Igual que al confirmar una factura: un período cerrado frena todo, otros errores solo se registran
-    if (error instanceof Error && error.message.includes('período está cerrado')) throw error;
-    logger.warn('No se pudo generar asiento contable para la nota por diferencia de cambio', {
-      data: { documentId: document.id, error },
-    });
-  }
+  const pendingArcaAuthorization = p.invoice.pointOfSaleAfipEnabled;
+  if (!pendingArcaAuthorization) await createDocumentJournalEntry(tx, p.companyId, document.id);
 
-  return { id: document.id, fullNumber: document.fullNumber, total, voucherType };
+  return { id: document.id, fullNumber: document.fullNumber, total, voucherType, pendingArcaAuthorization };
+}
+
+/**
+ * Autoriza en ARCA una ND/NC por diferencia de cambio creada en un punto de venta electrónico:
+ * reserva el número (advisory lock), genera el asiento con ese número y pide el CAE. Va al final
+ * de la transacción del recibo, para que nada que pueda fallar después deje un comprobante
+ * autorizado en ARCA que no existe en el sistema. Si ARCA rechaza, tira y el recibo se revierte.
+ * El log de arca_requests no se vincula a la nota: todavía no existe fuera de esta transacción.
+ */
+export async function authorizeExchangeDifferenceDocument(
+  tx: TransactionClient,
+  p: { companyId: string; documentId: string; pointOfSaleId: string; pointOfSaleNumber: number; voucherType: VoucherType },
+) {
+  const reserved = await reserveArcaNumber(tx, {
+    id: p.documentId,
+    companyId: p.companyId,
+    pointOfSaleId: p.pointOfSaleId,
+    pointOfSaleNumber: p.pointOfSaleNumber,
+    voucherType: p.voucherType,
+  });
+  await createDocumentJournalEntry(tx, p.companyId, p.documentId);
+  const { cae } = await authorizeReservedInvoice(tx, p.documentId, reserved, { linkLogToInvoice: false });
+  const { fullNumber } = await tx.salesInvoice.findUniqueOrThrow({
+    where: { id: p.documentId },
+    select: { fullNumber: true },
+  });
+  return { fullNumber, cae };
 }

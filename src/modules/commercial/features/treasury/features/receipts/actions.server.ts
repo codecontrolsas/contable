@@ -18,7 +18,10 @@ import type { CreateReceiptFormData } from '../../shared/validators';
 import { createReceiptSchema, FUNDS_MOVING_PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from '../../shared/validators';
 import { receiptTotal, resolveReceiptItem, type ReceiptInvoiceBalance } from '../../shared/receipt-totals';
 import { pendingForeign, planExchangeDocuments, roundMoney } from '@/modules/commercial/shared/exchange-difference';
-import { createExchangeDifferenceDocument } from '@/modules/commercial/shared/exchange-difference-document';
+import {
+  authorizeExchangeDifferenceDocument,
+  createExchangeDifferenceDocument,
+} from '@/modules/commercial/shared/exchange-difference-document';
 import { computeInvoiceBalance, type InvoiceBalanceInput } from '@/shared/utils/invoice-balance';
 import type { PendingInvoice, ReceiptListItem, ReceiptWithDetails } from '../../shared/types';
 import {
@@ -298,7 +301,7 @@ export async function confirmReceipt(receiptId: string) {
             invoice: {
               include: {
                 lines: { select: { subtotal: true, vatRate: true } },
-                pointOfSale: { select: { number: true } },
+                pointOfSale: { select: { number: true, afipEnabled: true } },
               },
             },
           },
@@ -312,7 +315,8 @@ export async function confirmReceipt(receiptId: string) {
       throw new Error('Recibo no encontrado o ya confirmado');
     }
 
-    // Confirmar recibo y procesar en transacción
+    // Confirmar recibo y procesar en transacción. Si genera ND/NC en un punto de venta electrónico,
+    // se autorizan en ARCA dentro de la transacción (de ahí el timeout amplio).
     await prisma.$transaction(async (tx) => {
       // 1. Confirmar recibo
       await tx.receipt.update({
@@ -327,6 +331,7 @@ export async function confirmReceipt(receiptId: string) {
       // 1b. Diferencia de cambio (facturas en USD): ND si el dólar subió, NC si bajó.
       // La ND se cobra en este mismo recibo; la NC se imputa a la factura. Va antes del paso 2
       // para que el estado de la factura ya cuente la NC aplicada.
+      const pendingArcaDocuments: Parameters<typeof authorizeExchangeDifferenceDocument>[1][] = [];
       const exchangePlan = planExchangeDocuments(
         receipt.items.map((item) => ({
           invoiceId: item.invoiceId,
@@ -349,6 +354,7 @@ export async function confirmReceipt(receiptId: string) {
             voucherType: invoice.voucherType,
             pointOfSaleId: invoice.pointOfSaleId,
             pointOfSaleNumber: invoice.pointOfSale.number,
+            pointOfSaleAfipEnabled: invoice.pointOfSale.afipEnabled,
             customerId: invoice.customerId,
             fullNumber: invoice.fullNumber,
             currency: invoice.currency,
@@ -362,6 +368,15 @@ export async function confirmReceipt(receiptId: string) {
           },
         });
         if (!document) continue;
+        if (document.pendingArcaAuthorization) {
+          pendingArcaDocuments.push({
+            companyId,
+            documentId: document.id,
+            pointOfSaleId: invoice.pointOfSaleId,
+            pointOfSaleNumber: invoice.pointOfSale.number,
+            voucherType: document.voucherType,
+          });
+        }
 
         if (planned.kind === 'ND') {
           await tx.receiptItem.create({
@@ -548,7 +563,17 @@ export async function confirmReceipt(receiptId: string) {
           data: { receiptId, error },
         });
       }
-    });
+
+      // 4. Último paso: ND/NC de puntos de venta electrónicos → número y CAE de ARCA. Va al final
+      // para que ningún paso posterior pueda revertir un comprobante ya autorizado. Si ARCA
+      // rechaza, se revierte todo el recibo y el error llega al usuario.
+      for (const pending of pendingArcaDocuments) {
+        const authorized = await authorizeExchangeDifferenceDocument(tx, pending);
+        logger.info('Nota por diferencia de cambio autorizada en ARCA', {
+          data: { receiptId, documentId: pending.documentId, fullNumber: authorized.fullNumber, cae: authorized.cae },
+        });
+      }
+    }, { timeout: 60_000, maxWait: 10_000 });
 
     logger.info('Recibo de cobro confirmado', {
       data: {

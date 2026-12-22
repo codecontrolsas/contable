@@ -1,0 +1,239 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { Prisma } from '@/generated/prisma/client';
+
+vi.mock('server-only', () => ({}));
+
+const calls = vi.hoisted(() => [] as string[]);
+const mocks = vi.hoisted(() => ({
+  findFirstInvoice: vi.fn(),
+  transaction: vi.fn(),
+  reserveArcaNumber: vi.fn(),
+  authorizeReservedInvoice: vi.fn(),
+  createJournalEntryForSalesInvoice: vi.fn(),
+  reverseJournalEntryForDocument: vi.fn(),
+}));
+const logger = vi.hoisted(() => ({ error: vi.fn(), info: vi.fn(), warn: vi.fn() }));
+
+vi.mock('@/shared/lib/permissions', () => ({ checkPermission: vi.fn() }));
+vi.mock('@/shared/lib/company', () => ({ getActiveCompanyId: vi.fn(async () => 'company-1') }));
+vi.mock('@/shared/lib/current-user', () => ({ getCurrentUserId: vi.fn(async () => 'user-1') }));
+vi.mock('@/shared/lib/logger', () => ({ logger }));
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+vi.mock('@/shared/lib/arca', () => ({
+  ArcaNotConfiguredError: class ArcaNotConfiguredError extends Error {},
+}));
+vi.mock('@/modules/accounting/features/integrations/commercial', () => ({
+  createJournalEntryForSalesInvoice: mocks.createJournalEntryForSalesInvoice,
+  reverseJournalEntryForDocument: mocks.reverseJournalEntryForDocument,
+}));
+vi.mock('@/modules/commercial/shared/quote-invoicing.server', () => ({
+  applyQuoteInvoicing: vi.fn(),
+  assertQuoteLinesInvoiceable: vi.fn(),
+}));
+vi.mock('@/modules/commercial/shared/credit-note-compensation', () => ({ applySalesCreditNote: vi.fn() }));
+vi.mock('../shared/arca-authorization.server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../shared/arca-authorization.server')>()),
+  reserveArcaNumber: mocks.reserveArcaNumber,
+  authorizeReservedInvoice: mocks.authorizeReservedInvoice,
+}));
+
+const tx = {
+  salesInvoice: { updateMany: vi.fn(), findUniqueOrThrow: vi.fn(), update: vi.fn() },
+  warehouse: { findFirst: vi.fn() },
+  warehouseStock: { findUnique: vi.fn(), upsert: vi.fn() },
+  stockMovement: { create: vi.fn(), findMany: vi.fn() },
+  deliveryNote: { updateMany: vi.fn() },
+};
+vi.mock('@/shared/lib/prisma', () => ({
+  prisma: {
+    salesInvoice: { findFirst: mocks.findFirstInvoice },
+    $transaction: mocks.transaction,
+  },
+}));
+
+const { confirmInvoice, cancelInvoice } = await import('./actions.server');
+const { ArcaRejectedError, ArcaNumberConflictError } = await import('../shared/arca-authorization.server');
+const { ArcaNotConfiguredError } = await import('@/shared/lib/arca');
+
+const draft = (overrides: Record<string, unknown> = {}) => ({
+  id: 'inv-1',
+  companyId: 'company-1',
+  customerId: 'cust-1',
+  pointOfSaleId: 'pos-1',
+  voucherType: 'FACTURA_A',
+  number: null,
+  fullNumber: '0002-BORRADOR',
+  status: 'DRAFT',
+  cae: null,
+  currency: 'ARS',
+  issueDate: new Date(),
+  updatedAt: new Date(),
+  journalEntryId: null,
+  pointOfSale: { number: 2, afipEnabled: true },
+  lines: [
+    {
+      productId: 'prod-1',
+      quantity: new Prisma.Decimal(1),
+      product: { id: 'prod-1', code: 'P1', name: 'Producto', trackStock: true, type: 'PRODUCT' },
+    },
+  ],
+  deliveryNotes: [],
+  ...overrides,
+});
+
+const reserved = { afip: {}, number: 8 };
+const caeExpiry = new Date('2027-01-01T03:00:00.000Z');
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  calls.length = 0;
+  mocks.transaction.mockImplementation((cb: (t: typeof tx) => unknown) => cb(tx));
+  mocks.findFirstInvoice.mockResolvedValue(draft());
+  tx.salesInvoice.updateMany.mockImplementation(async () => {
+    calls.push('claim');
+    return { count: 1 };
+  });
+  tx.salesInvoice.findUniqueOrThrow.mockImplementation(async () => {
+    calls.push('read');
+    return {
+      id: 'inv-1',
+      voucherType: 'FACTURA_A',
+      fullNumber: calls.includes('reserve') ? '0002-00000008' : '0002-BORRADOR',
+      total: new Prisma.Decimal(121),
+      customerId: 'cust-1',
+      originalInvoiceId: null,
+    };
+  });
+  tx.warehouse.findFirst.mockResolvedValue({ id: 'wh-1' });
+  tx.warehouseStock.findUnique.mockResolvedValue({ quantity: new Prisma.Decimal(10) });
+  tx.stockMovement.create.mockImplementation(async () => {
+    calls.push('stock');
+  });
+  tx.stockMovement.findMany.mockResolvedValue([]);
+  mocks.createJournalEntryForSalesInvoice.mockImplementation(async () => {
+    calls.push('journal');
+    return null;
+  });
+  mocks.reserveArcaNumber.mockImplementation(async () => {
+    calls.push('reserve');
+    return reserved;
+  });
+  mocks.authorizeReservedInvoice.mockImplementation(async () => {
+    calls.push('authorize');
+    return { cae: '75123456789012', caeExpiry };
+  });
+});
+
+describe('confirmInvoice en punto de venta electrónico', () => {
+  it('reserva el número, usa el fullNumber reservado y autoriza como último paso', async () => {
+    const result = await confirmInvoice('inv-1');
+
+    expect(result).toEqual({ success: true, id: 'inv-1', fullNumber: '0002-00000008', cae: '75123456789012' });
+    expect(calls).toEqual(['claim', 'reserve', 'read', 'stock', 'journal', 'authorize']);
+    expect(mocks.reserveArcaNumber).toHaveBeenCalledWith(tx, {
+      id: 'inv-1',
+      companyId: 'company-1',
+      pointOfSaleId: 'pos-1',
+      pointOfSaleNumber: 2,
+      voucherType: 'FACTURA_A',
+    });
+    expect(mocks.authorizeReservedInvoice).toHaveBeenCalledWith(tx, 'inv-1', reserved);
+    expect(tx.stockMovement.create.mock.calls[0][0].data.notes).toBe('Factura 0002-00000008');
+    expect(mocks.transaction.mock.calls[0][1]).toEqual({ timeout: 60_000, maxWait: 10_000 });
+  });
+
+  it('rechazo de ARCA → success false con el detalle, sin tirar', async () => {
+    mocks.authorizeReservedInvoice.mockRejectedValue(new ArcaRejectedError(['[10016] Fecha inválida'], []));
+
+    const result = await confirmInvoice('inv-1');
+
+    expect(result).toEqual({
+      success: false,
+      error: 'ARCA rechazó el comprobante: [10016] Fecha inválida',
+      arca: { observations: ['[10016] Fecha inválida'], errors: [] },
+    });
+  });
+
+  it('sin credencial ARCA → success false con el mensaje', async () => {
+    mocks.reserveArcaNumber.mockRejectedValue(new ArcaNotConfiguredError('La empresa no tiene una credencial ARCA activa'));
+
+    const result = await confirmInvoice('inv-1');
+
+    expect(result).toEqual({ success: false, error: 'La empresa no tiene una credencial ARCA activa' });
+    expect(mocks.authorizeReservedInvoice).not.toHaveBeenCalled();
+  });
+
+  it('número ya existente → success false con el mensaje', async () => {
+    mocks.reserveArcaNumber.mockRejectedValue(new ArcaNumberConflictError(8));
+
+    const result = await confirmInvoice('inv-1');
+
+    expect(result).toMatchObject({ success: false, error: expect.stringContaining('ARCA asigna el número 8') });
+  });
+
+  it('fecha de emisión fuera de la ventana de ARCA → success false antes de la transacción', async () => {
+    mocks.findFirstInvoice.mockResolvedValue(draft({ issueDate: new Date('2020-01-01T00:00:00.000Z') }));
+
+    const result = await confirmInvoice('inv-1');
+
+    expect(result).toMatchObject({ success: false, error: expect.stringContaining('La fecha de emisión') });
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it('borrador ya emitido (con CAE) → se confirma sin contactar a ARCA', async () => {
+    mocks.findFirstInvoice.mockResolvedValue(draft({ number: 5, fullNumber: '0002-00000005', cae: '70000000000001' }));
+
+    const result = await confirmInvoice('inv-1');
+
+    expect(result).toMatchObject({ success: true, id: 'inv-1' });
+    expect(mocks.reserveArcaNumber).not.toHaveBeenCalled();
+    expect(mocks.authorizeReservedInvoice).not.toHaveBeenCalled();
+  });
+
+  it('un error inesperado (stock) se sigue propagando', async () => {
+    tx.warehouseStock.findUnique.mockResolvedValue({ quantity: new Prisma.Decimal(0) });
+
+    await expect(confirmInvoice('inv-1')).rejects.toThrow('Stock insuficiente');
+    expect(mocks.authorizeReservedInvoice).not.toHaveBeenCalled();
+  });
+});
+
+describe('confirmInvoice en punto de venta manual', () => {
+  it('no contacta a ARCA', async () => {
+    mocks.findFirstInvoice.mockResolvedValue(
+      draft({ number: 4, fullNumber: '0001-00000004', pointOfSale: { number: 1, afipEnabled: false } }),
+    );
+
+    const result = await confirmInvoice('inv-1');
+
+    expect(result).toMatchObject({ success: true, id: 'inv-1' });
+    expect(mocks.reserveArcaNumber).not.toHaveBeenCalled();
+    expect(mocks.authorizeReservedInvoice).not.toHaveBeenCalled();
+  });
+});
+
+describe('cancelInvoice', () => {
+  const issued = (overrides: Record<string, unknown> = {}) => ({
+    ...draft({ number: 8, fullNumber: '0002-00000008', status: 'CONFIRMED', cae: '75123456789012' }),
+    generatedByReceipt: null,
+    receiptItems: [],
+    ...overrides,
+  });
+
+  it('con CAE → no se anula: hay que emitir una nota de crédito', async () => {
+    mocks.findFirstInvoice.mockResolvedValue(issued());
+
+    await expect(cancelInvoice('inv-1')).rejects.toThrow(
+      'Un comprobante autorizado por ARCA no se anula: emití una nota de crédito',
+    );
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it('borrador ya emitido (con CAE, sin confirmar) → se puede anular', async () => {
+    mocks.findFirstInvoice.mockResolvedValue(issued({ status: 'DRAFT' }));
+
+    await expect(cancelInvoice('inv-1')).resolves.toEqual({ success: true, id: 'inv-1' });
+    expect(tx.salesInvoice.updateMany).toHaveBeenCalled();
+  });
+});
