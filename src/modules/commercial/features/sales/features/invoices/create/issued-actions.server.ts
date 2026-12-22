@@ -120,10 +120,14 @@ export async function updateIssuedInvoice(
       });
       if (!invoice) throw new UserFacingError('Factura no encontrada o no está en borrador');
       if (!invoice.cae) {
-        throw new UserFacingError('La factura no es una emitida: editala desde la edición común');
+        throw new UserFacingError('La factura cambió: recargá la página y volvé a editarla');
       }
 
       const { fullNumber, duplicate } = await assertIssuedInvoiceAllowed(companyId, input, id);
+      // Una emitida se corrige, no se le quita el CAE (el punto de venta sin AFIP lo deja opcional al cargarla)
+      if (!input.cae || !input.caeExpiryDate) {
+        throw new UserFacingError('Una factura emitida tiene que tener CAE y su vencimiento');
+      }
 
       const amounts = computeInvoiceAmounts({
         voucherType: input.voucherType,
@@ -139,9 +143,9 @@ export async function updateIssuedInvoice(
 
       try {
         await prisma.$transaction(async (tx) => {
-          await tx.salesInvoiceLine.deleteMany({ where: { invoiceId: id } });
-          await tx.salesInvoice.update({
-            where: { id },
+          // El estado se vuelve a chequear acá: si la confirmaron en otra pestaña, no se toca
+          const updated = await tx.salesInvoice.updateMany({
+            where: { id, companyId, status: 'DRAFT' },
             data: {
               customerId: input.customerId,
               pointOfSaleId: input.pointOfSaleId,
@@ -156,9 +160,14 @@ export async function updateIssuedInvoice(
               originalInvoiceId: input.originalInvoiceId || null,
               cae: input.cae,
               caeExpiryDate: input.caeExpiryDate,
-              lines: { create: lines.map((line) => ({ ...line, quoteLineId: null })) },
             },
-            select: { id: true },
+          });
+          if (updated.count !== 1) {
+            throw new UserFacingError('Factura no encontrada o no está en borrador');
+          }
+          await tx.salesInvoiceLine.deleteMany({ where: { invoiceId: id } });
+          await tx.salesInvoiceLine.createMany({
+            data: lines.map((line) => ({ ...line, quoteLineId: null, invoiceId: id })),
           });
         });
       } catch (error) {

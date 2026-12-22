@@ -9,6 +9,7 @@ const findCustomer = vi.fn();
 const findInvoice = vi.fn();
 const createRow = vi.fn();
 const updateRow = vi.fn();
+const createLines = vi.fn();
 const deleteLines = vi.fn();
 const logger = { error: vi.fn(), info: vi.fn(), warn: vi.fn() };
 
@@ -18,8 +19,8 @@ vi.mock('@/shared/lib/current-user', () => ({ getCurrentUserId: vi.fn(async () =
 vi.mock('@/shared/lib/logger', () => ({ logger }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 const tx = {
-  salesInvoice: { create: createRow, update: updateRow },
-  salesInvoiceLine: { deleteMany: deleteLines },
+  salesInvoice: { create: createRow, updateMany: updateRow },
+  salesInvoiceLine: { deleteMany: deleteLines, createMany: createLines },
 };
 vi.mock('@/shared/lib/prisma', () => ({
   prisma: {
@@ -57,7 +58,7 @@ beforeEach(() => {
   findCustomer.mockResolvedValue({ id: CUSTOMER });
   findInvoice.mockResolvedValue(null);
   createRow.mockResolvedValue({ id: 'inv-1' });
-  updateRow.mockResolvedValue({ id: 'inv-1' });
+  updateRow.mockResolvedValue({ count: 1 });
 });
 
 describe('createIssuedInvoice', () => {
@@ -199,7 +200,7 @@ describe('updateIssuedInvoice', () => {
     expect(result).toEqual({ ok: true, data: { id: 'inv-1' } });
     expect(deleteLines).toHaveBeenCalledWith({ where: { invoiceId: 'inv-1' } });
     const { where, data } = updateRow.mock.calls[0][0];
-    expect(where).toEqual({ id: 'inv-1' });
+    expect(where).toEqual({ id: 'inv-1', companyId: 'company-1', status: 'DRAFT' });
     expect(plain(data)).toMatchObject({
       pointOfSaleId: OTHER_POS,
       voucherType: 'FACTURA_B',
@@ -208,7 +209,10 @@ describe('updateIssuedInvoice', () => {
       cae: '70999999999999',
       caeExpiryDate: '2026-12-11T00:00:00.000Z',
     });
-    expect(data.lines.create[0].quoteLineId).toBeNull();
+    expect(data.lines).toBeUndefined();
+    const lineRows = createLines.mock.calls[0][0].data;
+    expect(lineRows).toHaveLength(1);
+    expect(lineRows[0]).toMatchObject({ invoiceId: 'inv-1', quoteLineId: null, productId: PRODUCT });
     expect(findInvoice.mock.calls[0][0].where).toEqual({ id: 'inv-1', companyId: 'company-1', status: 'DRAFT' });
   });
 
@@ -252,7 +256,10 @@ describe('updateIssuedInvoice', () => {
 
   it('una factura sin CAE se edita por la edición común', async () => {
     draft({ cae: null });
-    expect(await updateIssuedInvoice('inv-1', input())).toMatchObject({ ok: false });
+    expect(await updateIssuedInvoice('inv-1', input())).toEqual({
+      ok: false,
+      error: 'La factura cambió: recargá la página y volvé a editarla',
+    });
     expect(updateRow).not.toHaveBeenCalled();
   });
 
@@ -279,6 +286,37 @@ describe('updateIssuedInvoice', () => {
       ok: false,
       error: 'Los recibos no se cargan como factura',
     });
+  });
+
+  it('conserva el vínculo con la factura original', async () => {
+    const ORIGINAL = '44444444-4444-4444-8444-444444444444';
+    findInvoice.mockImplementation(async ({ where }: { where: Record<string, unknown> }) =>
+      where.id === 'inv-1' || where.id === ORIGINAL ? { id: where.id, cae: '70123456789012', total: 121 } : null
+    );
+    const result = await updateIssuedInvoice(
+      'inv-1',
+      input({ voucherType: 'NOTA_CREDITO_A', originalInvoiceId: ORIGINAL })
+    );
+    expect(result).toEqual({ ok: true, data: { id: 'inv-1' } });
+    expect(updateRow.mock.calls[0][0].data.originalInvoiceId).toBe(ORIGINAL);
+  });
+
+  it('una emitida no puede quedar sin CAE aunque el punto de venta no emita con AFIP', async () => {
+    expect(await updateIssuedInvoice('inv-1', input({ cae: null, caeExpiryDate: null }))).toEqual({
+      ok: false,
+      error: 'Una factura emitida tiene que tener CAE y su vencimiento',
+    });
+    expect(updateRow).not.toHaveBeenCalled();
+  });
+
+  it('si la confirmaron mientras tanto no toca las líneas', async () => {
+    updateRow.mockResolvedValue({ count: 0 });
+    expect(await updateIssuedInvoice('inv-1', input())).toEqual({
+      ok: false,
+      error: 'Factura no encontrada o no está en borrador',
+    });
+    expect(deleteLines).not.toHaveBeenCalled();
+    expect(createLines).not.toHaveBeenCalled();
   });
 
   it('mantiene el total guardado como impreso (absorbe hasta $1)', async () => {

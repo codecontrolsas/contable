@@ -48,6 +48,7 @@ export async function EditInvoice({ id }: EditInvoiceProps) {
     customerId: invoice.customer.id,
     pointOfSaleId: invoice.pointOfSale.id,
     voucherType: invoice.voucherType as any,
+    originalInvoiceId: invoice.originalInvoice?.id ?? '',
     issueDate: new Date(invoice.issueDate),
     dueDate: invoice.dueDate ? new Date(invoice.dueDate) : undefined,
     notes: invoice.notes || '',

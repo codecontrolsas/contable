@@ -142,7 +142,7 @@ describe('updateInvoice', () => {
     findFirstInvoice.mockResolvedValueOnce({ id: 'inv-1', fullNumber: '0001-00000004', status: 'DRAFT', voucherType: 'FACTURA_A', cae: '12345678901234', total: 297.25 });
 
     await expect(updateInvoice('inv-1', input())).rejects.toThrow(
-      'Una factura ya emitida se edita desde la edición de facturas emitidas',
+      'La factura cambió: recargá la página y volvé a editarla',
     );
     expect(updateInvoiceRow).not.toHaveBeenCalled();
   });

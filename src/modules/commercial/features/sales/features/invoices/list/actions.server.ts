@@ -970,7 +970,7 @@ export async function updateInvoice(id: string, data: unknown) {
 
     // Una factura ya emitida (con CAE) se corrige con updateIssuedInvoice (número, CAE y tipo incluidos)
     if (invoice.cae) {
-      throw new Error('Una factura ya emitida se edita desde la edición de facturas emitidas');
+      throw new Error('La factura cambió: recargá la página y volvé a editarla');
     }
 
     // Calcular totales (Factura B: precios con IVA incluido; USD: se convierten a pesos al TC de emisión)
