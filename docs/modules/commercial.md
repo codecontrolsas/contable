@@ -639,16 +639,23 @@ Integración con los web services de ARCA (ex AFIP) para autorizar comprobantes 
 - El certificado y la clave privada se guardan **cifrados con AES-256-GCM** (formato `iv(12) + tag(16) + datos`, `shared/lib/arca/crypto.ts`). La clave sale de la variable de entorno **`ARCA_ENCRYPTION_KEY`**: 64 caracteres hexadecimales. Generarla con `openssl rand -hex 32`. **Debe estar cargada en producción antes de usar la pantalla**; si falta o es inválida, las operaciones fallan con `ArcaEncryptionKeyError`. **Si se pierde, las claves guardadas quedan ilegibles** (hay que volver a generar el CSR y el certificado): resguardarla fuera de la base de datos.
 - Los tickets de acceso (TA) de WSAA se cachean **por fila de credencial**: `token/sign/tokenExpiry` para `wsfe` y `padronToken/padronSign/padronTokenExpiry` para `ws_sr_constancia_inscripcion` (WSAA no permite pedir un TA nuevo mientras hay uno vigente). Un TA que vence en menos de 10 minutos se considera vencido. Los seis campos se ponen en null al reemplazar el certificado.
 - **`afip.ts` está fijado en 3.2.2** (sin `^`). `patches/afip.ts+3.2.2.patch` (aplicado por `patch-package` en `postinstall`) agrega `CondicionIVAReceptorId` (RG 5616) a los WSDL incluidos, en el orden de la secuencia, porque node-soap serializa según el WSDL y ARCA exige ese orden. El `Dockerfile` copia `patches/` **antes** de `npm ci`. Al actualizar `afip.ts` hay que regenerar el patch (`npx patch-package afip.ts`).
+- **`afip.ts` y `soap` van en `serverExternalPackages`** (`next.config.ts`): `afip.ts` arma la ruta de sus WSDL con `path.resolve(__dirname, "wsdl/")`; si Turbopack lo empaqueta, `__dirname` queda como `/ROOT/node_modules/afip.ts/...` y toda llamada a ARCA falla con `ENOENT`. Externos, se cargan desde `node_modules` y el output standalone copia la carpeta `wsdl/` (con el patch).
+- **Zona horaria del servidor**: las fechas fiscales (fecha de emisión, `CbteFch`, PDF, QR) se calculan con moment en hora local. El `Dockerfile` fija `TZ=America/Argentina/Buenos_Aires` (stages builder y runner, con `tzdata`). **Un deploy sin Docker (nixpacks / `next start`) tiene que definir la variable de entorno `TZ=America/Argentina/Buenos_Aires`** en la plataforma: en UTC, lo emitido después de las 21 h quedaría con el día siguiente. Además, la fecha de emisión se guarda siempre al **mediodía local** del día (`toFiscalDate`, `shared/utils/fiscal-date.ts`): `createInvoiceSchema` (crear/editar factura y "ya emitida"), facturar remitos, ND/NC por diferencia de cambio y el valor por defecto del formulario.
 - `client.server.ts` agrega `:!DHE` a `tls.DEFAULT_CIPHERS`: el WSFE de producción negocia DHE con claves de 1024 bits y OpenSSL 3 las rechaza (`dh key too small`) en entornos con nivel de seguridad 2 (Debian/Ubuntu); `afip.ts` no permite pasar opciones TLS, así que se excluye DHE para todo el proceso y ARCA cae a ECDHE.
 
 #### Pantalla `/dashboard/commercial/arca` (permiso `commercial.arca`)
 
-Generar clave privada + CSR (alias ≥ 3 caracteres, por ambiente), subir el `.crt` (se valida contra la clave y se lee el vencimiento), importar un par certificado/clave existente, **Activar** (una activa por empresa), **Probar conexión** (FEDummy + puntos de venta habilitados para web service) y registro de los últimos pedidos (`arca_requests`). Ambientes: `HOMOLOGACION` y `PRODUCCION`. La tarjeta de cada ambiente muestra el vencimiento del certificado y avisa cuando faltan menos de 30 días (`EXPIRY_WARNING_DAYS` en `_ArcaCredentialCard.tsx`).
+Generar clave privada + CSR (alias ≥ 3 caracteres, por ambiente), subir el `.crt` (se valida contra la clave y se lee el vencimiento; **un certificado vencido se rechaza**), importar un par certificado/clave existente (mismo control), **Activar** (una activa por empresa), **Probar conexión** (FEDummy + puntos de venta habilitados para web service) y registro de los últimos pedidos (`arca_requests`). Ambientes: `HOMOLOGACION` y `PRODUCCION`. La tarjeta de cada ambiente muestra el vencimiento del certificado y avisa cuando faltan menos de 30 días (`EXPIRY_WARNING_DAYS` en `_ArcaCredentialCard.tsx`). Su botón dice **Cargar certificado** mientras la credencial espera el `.crt` y **Reemplazar certificado** cuando ya tiene uno. El paso 3 del asistente (cargar el certificado) solo aparece con permiso `update`.
+
+- Los PEM (certificado y clave) tienen un tope de **20.000 caracteres** (`ARCA_PEM_MAX_CHARS`): lo valida el schema en el servidor y el formulario antes de leer el archivo.
+- Los errores de validación de las acciones (`parseInput`) muestran el primer mensaje de Zod, no el JSON de todos los errores.
+- Los últimos 50 pedidos se muestran en una tabla simple (sin paginación ni orden: vienen todos del servidor).
 
 #### Numeración
 
 - En un punto de venta electrónico (`afipEnabled`) el borrador se crea con `number = null` y `fullNumber = 'NNNN-BORRADOR'` (`resolveDraftNumbering`). Los puntos de venta manuales no cambian (último + 1). `SalesInvoice.number` es nullable por esto.
-- `afipEnabled` solo se puede activar con una credencial activa y con certificado, y **no se puede cambiar mientras el punto de venta tenga borradores sin CAE** (cambiaría la numeración).
+- `afipEnabled` solo se puede activar con una credencial activa y con certificado, y **no se puede cambiar mientras el punto de venta tenga borradores sin CAE** (cambiaría la numeración): "Confirmá o anulá los borradores de este punto de venta…" (los borradores de venta se anulan, no se eliminan).
+- Al editar un punto de venta que ya tiene comprobantes numerados (`countNumberedVouchers`), activar la facturación electrónica muestra un aviso: los números los asigna ARCA y, si su secuencia para ese punto de venta no coincide con la local, la confirmación falla (`ArcaNumberConflictError`). Conviene un punto de venta dado de alta solo para factura electrónica.
 
 #### Confirmar = autorizar
 
@@ -659,9 +666,14 @@ Generar clave privada + CSR (alias ≥ 3 caracteres, por ambiente), subir el `.c
 3. El **CAE se pide como último paso de la transacción** (después del stock y el asiento contable): si ARCA rechaza, todo se revierte y la factura queda en `DRAFT`.
 4. El `number` se escribe **junto con el CAE** (`authorizeReservedInvoice`), después de registrar el pedido. Motivo: modificar una columna de un índice único toma un lock `FOR UPDATE` sobre la fila de la factura, y el insert en `arca_requests` (otra conexión, con FK a la factura) quedaría bloqueado esperándolo.
 5. Cada `FECAESolicitar` se registra en `arca_requests` con el cliente Prisma global (**fuera de la transacción**, sobrevive al rollback). Si no hubo respuesta de ARCA, el registro lleva `response.noResponse = true`.
-6. Un rechazo devuelve `{ success: false, error, arca: { observations, errors } }` (no tira). También devuelven `success: false` los errores de validación, de credencial, de número ya tomado y de comunicación (`arcaFailure`). Si la transacción vence esperando a ARCA se informa `ArcaTransactionTimeoutError`.
+6. Un rechazo devuelve `{ success: false, error, arca: { observations, errors } }` (no tira). También devuelven `success: false` los errores de validación, de credencial, de número ya tomado y de comunicación (`arcaFailure`). Si la transacción vence esperando a ARCA se informa `ArcaTransactionTimeoutError` ("Volvé a confirmar sin modificar los datos: si ARCA llegó a autorizar el comprobante, se recupera su CAE…"), que vale para facturas y para las ND/NC por diferencia de cambio.
+7. Con el CAE se guarda **`arcaEnvironment`** (`HOMOLOGACION` | `PRODUCCION`, el ambiente de la credencial con la que se autorizó), también al recuperar y en las notas automáticas. Las facturas "ya emitidas" lo dejan en null. El request guardado en `arca_requests` lleva además `_emisor: { cuit, environment }`.
 
 **Recuperación** (reintento tras un corte): se busca el último `FECAESolicitar` de la factura. Si fue aprobado, o quedó sin respuesta, se consulta en ARCA **el número que esa factura efectivamente envió** (`CbteDesde`), no el último: otra factura pudo autorizarse después. Aprobado → coincide por CAE; sin respuesta → coincide por tipo, receptor, total y fecha. Si coincide y ningún comprobante local tiene ese número, se guarda el CAE recuperado sin pedir otro. Un rechazo no se recupera.
+
+Antes de aceptar la recuperación se compara el pedido que se armaría hoy (`buildWsfeVoucher` con el número enviado, sin la ventana de fechas) con el enviado: **punto de venta, tipo, documento del receptor, total y fecha**. Si difieren, error explícito ("El comprobante cambió después de enviarlo a ARCA (…) y ARCA ya autorizó el número N con los datos anteriores…"): ni se recupera en silencio ni se pide otro número (sería un duplicado fiscal).
+
+Un borrador con un intento recuperable (aprobado o sin respuesta) **no se puede editar ni anular** (`updateInvoice` / `cancelInvoice`: "Este borrador tiene una autorización pendiente en ARCA: confirmalo para recuperarla").
 
 **Borradores "ya emitidos"** (cargados con CAE a mano o desde archivo) se confirman **sin ARCA**.
 
@@ -670,11 +682,15 @@ Generar clave privada + CSR (alias ≥ 3 caracteres, por ambiente), subir el `.c
 - Un comprobante con CAE **no se anula** (`canCancelInvoice`): se corrige con una nota de crédito.
 - Notas de crédito/débito: el comprobante asociado es la factura original, que debe estar numerada y, si es electrónica, tener CAE. Si ARCA asigna un número que ya existe localmente, se rechaza con `ArcaNumberConflictError` (usar un PV solo para factura electrónica).
 - **Diferencia de cambio**: la ND/NC se valida completa antes de autorizar (`validateArcaInvoice`) y se autoriza **al final** de `confirmReceipt`; los errores de ARCA se devuelven como `{ success: false, ... }`.
+  - Solo se autoriza en ARCA si la factura es de un PV electrónico **y la empresa tiene credencial activa**. Sin credencial, la nota se genera como antes de la integración: numeración local, sin CAE (y el recibo muestra "La factura todavía no tiene CAE: la nota por diferencia de cambio también se generará sin CAE.").
+  - **Recuperación**: el log de la nota no se vincula a la factura (se crea en la misma transacción); lleva en el request `_context: { receiptId, originalInvoiceId, voucherType }`. Si la nota 1 se autoriza y la 2 falla, el recibo se revierte; al reintentarlo (mismo recibo), `reserveArcaNumber` busca el último intento por esa clave y recupera el CAE de la nota 1 sin volver a pedirlo.
+  - Timeout de la transacción del recibo: 60 s + 30 s por nota electrónica, con tope de 5 minutos (`receiptTransactionTimeout`).
 - Siempre se informa `MonId = 'PES'` y `MonCotiz = 1` (las facturas en dólares se emiten en pesos; ver "Facturación en Dólares").
 - Concepto (productos / servicios / ambos) según el tipo de los productos de las líneas.
 - Los **importes del encabezado** son la fuente de verdad (neto gravado, no gravado, exento, IVA, total); las líneas solo reparten por alícuota y el IVA nunca se asigna al grupo de alícuota 0%.
-- **QR (RG 4892)** en el PDF cuando la factura tiene CAE y número (`shared/lib/arca/qr.ts`, `InvoiceTemplate.tsx`).
-- Estado ARCA en la lista (columna "ARCA"): `Autorizada` (con CAE), `Borrador` (PV electrónico sin confirmar) o `—` (`getArcaStatus`).
+- **QR (RG 4892)** en el PDF cuando la factura tiene CAE y número (`shared/lib/arca/qr.ts`, `InvoiceTemplate.tsx`). El CUIT emisor sale de la credencial del ambiente que dio el CAE o, si no hay, del `_emisor` del pedido aprobado; el receptor, del `DocTipo`/`DocNro` del pedido aprobado (buscado por CAE, `pdf/qr-source.server.ts`). Sin esos datos (factura "ya emitida") se usan el CUIT de la empresa (11 dígitos) y el documento del cliente (99/0 si no es válido). Así el QR no cambia si después se edita el cliente o la empresa.
+- **CAE de homologación** (`arcaEnvironment = 'HOMOLOGACION'`): el PDF no lleva QR y en lugar de "Comprobante autorizado por ARCA" dice **"HOMOLOGACIÓN — sin validez fiscal"**.
+- Estado ARCA en la lista (columna "ARCA"): `Autorizada` (con CAE), `Homologación` (CAE de homologación), `Borrador` (PV electrónico sin confirmar) o `—` (`getArcaStatus`). El detalle muestra el mismo distintivo junto al CAE.
 
 #### Consulta de padrón
 
@@ -682,11 +698,13 @@ En el alta de clientes, el botón **Consultar en ARCA** completa razón social, 
 
 #### Migraciones
 
-`20260625150000_arca_integration` (tablas), `20261222104800_arca_credentials_v2` (`is_active`, `alias`, vencimiento, `certificate` nullable, `sales_invoices.number` nullable, índice único parcial, CUIT solo dígitos), `20261222111001_arca_padron_ticket` (TA del padrón) y `20261222120000_arca_permissions` (copia `commercial.points-of-sale` → `commercial.arca` en roles y overrides).
+`20260625150000_arca_integration` (tablas), `20261222104800_arca_credentials_v2` (`is_active`, `alias`, vencimiento, `certificate` nullable, `sales_invoices.number` nullable, índice único parcial, CUIT solo dígitos), `20261222111001_arca_padron_ticket` (TA del padrón), `20261222120000_arca_permissions` (copia `commercial.points-of-sale` → `commercial.arca` en roles y overrides) y `20261222200058_sales_invoice_arca_environment` (`sales_invoices.arca_environment`, nullable).
 
 #### Prueba en homologación (checklist)
 
-Pendiente de hacer con el certificado de la empresa:
+Pendiente de hacer con el certificado de la empresa.
+
+**Hacerla en una base local o de prueba, nunca sobre los datos reales de producción.** Los números que asigna homologación son una secuencia aparte: en la base real quedarían facturas numeradas que después chocan con la secuencia de producción del mismo punto de venta (`ArcaNumberConflictError`), y comprobantes con CAE sin validez fiscal mezclados con los reales (aunque quedan marcados como "Homologación").
 
 1. Con `ARCA_ENCRYPTION_KEY` cargada, en **Comercial → ARCA** elegir *Homologación*, generar la solicitud (.csr) y subirla en el sitio de WSASS de ARCA con el CUIT de la empresa; asociar el certificado al servicio `wsfe`.
 2. Descargar el .crt, cargarlo en la tarjeta de Homologación, **Activar** y **Probar conexión**: tiene que dar "Conexión correcta".

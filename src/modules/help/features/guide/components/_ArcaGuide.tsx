@@ -45,10 +45,19 @@ export function _ArcaGuide() {
           </li>
           <li>Descargá el certificado (.crt) que te entrega ARCA.</li>
           <li>
-            Volvé al sistema, tocá <strong>Cargar certificado</strong>, subí el .crt y luego{' '}
-            <strong>Activar</strong>. Con <strong>Probar conexión</strong> verificás que todo funcione.
+            Volvé al sistema, tocá <strong>Cargar certificado</strong> en la tarjeta del ambiente, subí el .crt y
+            luego <strong>Activar</strong>. Con <strong>Probar conexión</strong> verificás que todo funcione. Si la
+            tarjeta ya tiene un certificado, el botón dice <strong>Reemplazar certificado</strong>. No se puede
+            cargar un certificado vencido.
           </li>
         </ol>
+        <p className="text-sm text-muted-foreground">
+          <strong>Probá primero en Homologación, pero en una base de prueba</strong> (una copia local o de
+          pruebas), nunca sobre los datos reales de la empresa: los números que da Homologación no son los de
+          Producción y después chocarían con la numeración real del punto de venta. Las facturas autorizadas en
+          Homologación se ven como <strong>Homologación</strong> y su PDF dice{' '}
+          <strong>HOMOLOGACIÓN — sin validez fiscal</strong>, sin código QR.
+        </p>
         <p className="text-sm text-muted-foreground">
           El certificado vence: la tarjeta muestra la fecha y avisa cuando faltan menos de 30 días. Antes de que venza, generá uno nuevo. Si ya tenés certificado y clave, usá la opción <strong>Ya tengo certificado y clave</strong> en lugar de generar la solicitud.
         </p>
@@ -56,7 +65,11 @@ export function _ArcaGuide() {
         <p>
           <strong>2. Habilitar el punto de venta:</strong> en <strong>Comercial → Puntos de Venta</strong>, activá{' '}
           <strong>Habilitado en AFIP</strong> en el punto de venta que dio de alta ARCA para web services (solo
-          se puede con una credencial activa). Mientras tenga borradores sin CAE no se puede cambiar esta opción.
+          se puede con una credencial activa). Mientras tenga borradores sin CAE no se puede cambiar esta opción:
+          confirmalos o anulalos antes. Si el punto de venta ya tiene comprobantes numerados, el sistema te avisa:
+          desde ese momento los números los asigna ARCA y, si su numeración no coincide con la del sistema, la
+          confirmación va a fallar. Lo más seguro es usar un punto de venta nuevo, dado de alta solo para factura
+          electrónica.
         </p>
 
         <p>
@@ -73,14 +86,26 @@ export function _ArcaGuide() {
           <li>
             Si ARCA <strong>rechaza</strong> (por ejemplo, por una fecha fuera de plazo o un dato del cliente),
             se muestra el motivo y la factura sigue como <strong>borrador</strong>: corregí el dato y volvé a
-            confirmar. Si la conexión se corta, simplemente reintentá: si ARCA llegó a autorizarla, el sistema
-            recupera el CAE sin emitir otra factura.
+            confirmar. Si la conexión se corta o la confirmación tarda demasiado, volvé a confirmar{' '}
+            <strong>sin modificar la factura</strong>: si ARCA llegó a autorizarla, el sistema recupera el CAE sin
+            emitir otra.
+          </li>
+          <li>
+            Mientras tanto, ese borrador <strong>no se puede editar ni anular</strong> (el sistema avisa que tiene
+            una autorización pendiente en ARCA): confirmalo para recuperarla. Si algo cambió desde el envío (por
+            ejemplo, el documento del cliente), el sistema lo indica para que restaures el dato antes de confirmar.
           </li>
           <li>
             La fecha de emisión tiene que estar cerca de hoy: hasta 5 días si vendés productos y hasta 10 si
             incluye servicios.
           </li>
           <li>Las facturas en dólares se emiten en pesos, con la cotización indicada en la factura.</li>
+          <li>
+            Las notas por <strong>diferencia de cambio</strong> que genera un recibo también se autorizan en ARCA
+            al confirmarlo, si la factura es de un punto de venta electrónico y la empresa tiene la conexión con
+            ARCA activa (si no, se generan sin CAE, como siempre). Si una de las notas no se puede autorizar, el
+            recibo no se confirma; al volver a confirmarlo, las notas que ARCA ya había autorizado se recuperan.
+          </li>
         </ul>
 
         <p>
@@ -90,7 +115,8 @@ export function _ArcaGuide() {
 
         <p>
           <strong>5. Dónde ver el estado:</strong> en el listado de facturas, la columna <strong>ARCA</strong>{' '}
-          muestra <strong>Autorizada</strong> (tiene CAE) o <strong>Borrador</strong> (todavía no se envió). El
+          muestra <strong>Autorizada</strong> (tiene CAE), <strong>Homologación</strong> (CAE de pruebas, sin
+          validez fiscal) o <strong>Borrador</strong> (todavía no se envió). El
           PDF de una factura autorizada incluye el <strong>CAE</strong> y un <strong>código QR</strong> que
           abre el comprobante en ARCA. En <strong>Comercial → ARCA</strong> también ves los últimos pedidos
           enviados y sus resultados.

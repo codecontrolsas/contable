@@ -25,6 +25,15 @@ Requisitos:
 
 ---
 
+## Zona horaria (TZ)
+
+Las fechas fiscales (fecha de emision de los comprobantes, `CbteFch` que se informa a ARCA, PDF y QR) se calculan en **hora local** con moment. El servidor tiene que correr en `America/Argentina/Buenos_Aires`:
+
+- **Docker**: el `Dockerfile` ya define `ENV TZ=America/Argentina/Buenos_Aires` en los stages builder y runner (e instala `tzdata`).
+- **Sin Docker (nixpacks / `next start`)**: no hay archivo de configuracion de nixpacks en el repo; definir la variable de entorno `TZ=America/Argentina/Buenos_Aires` en la plataforma del servicio.
+
+Con el contenedor en UTC, una factura emitida despues de las 21 h quedaria con la fecha del dia siguiente.
+
 ## Migracion de facturas de compra (carga desde archivo)
 
 El release que agrega la carga de facturas de compra desde archivo incluye la migracion `20261221140000_purchase_invoice_unique_voucher_type`. Se aplica con el paso normal del deploy (`prisma migrate deploy` del entrypoint), sin pasos manuales. **Cambia el indice unico de `purchase_invoices`** para incluir el tipo de comprobante: pasa de `(company_id, supplier_id, full_number)` a `(company_id, supplier_id, voucher_type, full_number)`. Solo relaja la restriccion, asi que no puede fallar por datos existentes.
