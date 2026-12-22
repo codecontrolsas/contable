@@ -54,7 +54,7 @@ export function _ReadingNotices({
             Esta factura la emitió tu empresa: corresponde a Ventas
           </AlertTitle>
           <AlertDescription>
-            <Link href="/dashboard/commercial/invoices/new" className={LINK_CLASS}>
+            <Link href="/dashboard/commercial/invoices/new?origen=archivo" className={LINK_CLASS}>
               Ir a nueva factura de venta
             </Link>
           </AlertDescription>

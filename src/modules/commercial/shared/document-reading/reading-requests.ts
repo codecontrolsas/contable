@@ -1,4 +1,4 @@
-import type { OfferedAlternative, ReadPurchaseInvoiceResult } from './reading.types';
+import type { OfferedAlternative } from './types';
 
 /** Pedido de lectura de un archivo. */
 export interface ReadingRequest {
@@ -34,16 +34,16 @@ export function createReadingRequests() {
   };
 }
 
-interface SendReadingDeps {
+interface SendReadingDeps<R> {
   prepare: (file: File) => Promise<File>;
-  send: (formData: FormData) => Promise<ReadPurchaseInvoiceResult>;
+  send: (formData: FormData) => Promise<R>;
 }
 
 /** Envía un pedido; si se canceló mientras se preparaba el archivo, lanza sin enviarlo. */
-export async function sendReading(
+export async function sendReading<R>(
   { file, alternative, controller }: ReadingRequest,
-  { prepare, send }: SendReadingDeps
-): Promise<ReadPurchaseInvoiceResult> {
+  { prepare, send }: SendReadingDeps<R>
+): Promise<R> {
   const formData = new FormData();
   formData.set('file', await prepare(file));
   if (alternative) formData.set('alternative', alternative.id);

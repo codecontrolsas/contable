@@ -9,8 +9,8 @@ import { Input } from '@/shared/components/ui/input';
 import { IIBB_JURISDICTIONS } from '@/modules/commercial/shared/iibb-jurisdictions';
 import { perceptionAmount } from '../../shared/form-amounts';
 import { PERCEPTION_TYPE_LABELS, type PurchaseInvoiceFormInput } from '../../shared/validators';
-import { _OptionSelect } from './_OptionSelect';
-import { _ReviewHint } from './_ReviewHint';
+import { _OptionSelect } from '@/modules/commercial/shared/components/document-reading/_OptionSelect';
+import { _ReviewHint } from '@/modules/commercial/shared/components/document-reading/_ReviewHint';
 
 const NUMERIC_FIELDS = [
   { name: 'rate', label: 'Alícuota % *', step: '0.001' },

@@ -5,6 +5,7 @@
  * convierten a pesos con el TC de emisión antes de calcular.
  */
 import { roundMoney, toArs } from '@/modules/commercial/shared/exchange-difference';
+import { PRINTED_TOTAL_TOLERANCE } from '@/modules/commercial/shared/document-reading/types';
 
 // Calcular totales de una línea
 export function calculateLineAmounts(
@@ -146,6 +147,8 @@ export interface InvoiceAmountsInput {
     discountPercent: number | null;
     discountAmount: number | null;
   }>;
+  /** Total impreso en el comprobante (solo ARS): absorbe diferencias de redondeo de hasta PRINTED_TOTAL_TOLERANCE */
+  printedTotal?: number | null;
 }
 
 /** Importes completos de una factura, en pesos. Para USD convierte precios y descuentos en importe. */
@@ -186,11 +189,30 @@ export function computeInvoiceAmounts(input: InvoiceAmountsInput) {
     vatIncluded,
   );
 
-  const total = roundMoney(invoiceSubtotal + invoiceVatAmount);
+  let subtotal = roundMoney(invoiceSubtotal);
+  let total = roundMoney(invoiceSubtotal + invoiceVatAmount);
+
+  // Total impreso: la diferencia de centavos va al neto de la línea de mayor total; el IVA no se toca
+  if (!isForeign && input.printedTotal != null && lines.length > 0) {
+    const difference = roundMoney(input.printedTotal - total);
+    if (difference !== 0 && Math.abs(difference) <= PRINTED_TOTAL_TOLERANCE) {
+      let target = 0;
+      lines.forEach((l, i) => {
+        if (l.total > lines[target].total) target = i;
+      });
+      lines[target] = {
+        ...lines[target],
+        subtotal: roundMoney(lines[target].subtotal + difference),
+        total: roundMoney(lines[target].total + difference),
+      };
+      subtotal = roundMoney(subtotal + difference);
+      total = roundMoney(total + difference);
+    }
+  }
 
   return {
     lines,
-    subtotal: roundMoney(invoiceSubtotal),
+    subtotal,
     vatAmount: roundMoney(invoiceVatAmount),
     total,
     globalDiscountAmount,

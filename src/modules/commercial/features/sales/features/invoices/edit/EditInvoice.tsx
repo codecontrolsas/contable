@@ -30,6 +30,17 @@ export async function EditInvoice({ id }: EditInvoiceProps) {
   const rate = invoice.currency !== 'ARS' && invoice.exchangeRate ? invoice.exchangeRate : null;
   const toFormAmount = (value: number) => (rate ? roundMoney(value / rate) : value).toString();
 
+  // Factura ya emitida (con CAE): mientras sea borrador se corrigen número, punto de venta, tipo y CAE
+  const issued = invoice.cae
+    ? {
+        values: {
+          number: invoice.number.toString(),
+          cae: invoice.cae,
+          caeExpiryDate: invoice.caeExpiryDate ?? undefined,
+        },
+      }
+    : undefined;
+
   // Preparar datos iniciales para el formulario
   const initialData = {
     currency: invoice.currency === 'USD' ? ('USD' as const) : ('ARS' as const),
@@ -37,6 +48,7 @@ export async function EditInvoice({ id }: EditInvoiceProps) {
     customerId: invoice.customer.id,
     pointOfSaleId: invoice.pointOfSale.id,
     voucherType: invoice.voucherType as any,
+    originalInvoiceId: invoice.originalInvoice?.id ?? '',
     issueDate: new Date(invoice.issueDate),
     dueDate: invoice.dueDate ? new Date(invoice.dueDate) : undefined,
     notes: invoice.notes || '',
@@ -74,6 +86,7 @@ export async function EditInvoice({ id }: EditInvoiceProps) {
           mode="edit"
           invoiceId={id}
           initialData={initialData}
+          issued={issued}
         />
       </div>
     </PermissionGuard>

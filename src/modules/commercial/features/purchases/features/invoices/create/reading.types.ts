@@ -1,13 +1,9 @@
 import type { SupplierTaxCondition } from '@/generated/prisma/enums';
-import type { DocumentAiAlternative, ReadInvoice } from '@/shared/lib/document-ai';
+import type { OfferedAlternative } from '@/modules/commercial/shared/document-reading/types';
+import type { ReadInvoice } from '@/shared/lib/document-ai';
 import type { SupplierSelectItem } from '../list/actions.server';
 import type { PurchaseReadingResult } from '../shared/from-reading';
 
-/** Alternativa que se le ofrece al usuario; la pantalla la manda de vuelta solo si la autoriza. */
-export interface OfferedAlternative {
-  id: DocumentAiAlternative;
-  label: string;
-}
 
 export type ReadPurchaseInvoiceResult =
   | {

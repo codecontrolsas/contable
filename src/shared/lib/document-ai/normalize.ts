@@ -6,6 +6,11 @@ import type { RawInvoice, ReviewField } from './invoice-schema';
 /** Factura leída: `null` = no se leyó o no es válido. Las fechas van en YYYY-MM-DD. */
 export interface ReadInvoice {
   voucherType: VoucherType | null;
+  /**
+   * Letra del recuadro central. Hace falta aparte del tipo: una M o una E no tienen tipo de
+   * comprobante y quedan con `voucherType` en null. Opcional en lecturas armadas a mano.
+   */
+  letter?: 'A' | 'B' | 'C' | 'M' | 'E' | null;
   pointOfSale: string | null;
   number: string | null;
   issueDate: string | null;
@@ -19,7 +24,11 @@ export interface ReadInvoice {
     taxId: string | null;
     taxCondition: SupplierTaxCondition | null;
   };
-  recipient: { name: string | null; taxId: string | null };
+  recipient: {
+    name: string | null;
+    taxId: string | null;
+    taxCondition: SupplierTaxCondition | null;
+  };
   lines: {
     code: string | null;
     description: string;
@@ -159,6 +168,11 @@ export function normalizeCuit(raw: string): string | null {
   return checkDigit === Number(digits[10]) ? digits : null;
 }
 
+/** Un DNI (7 u 8 dígitos) no es un CUIT: se descarta sin dudar. */
+function isDni(raw: string): boolean {
+  return /^\d{7,8}$/.test(raw.replace(/\D/g, ''));
+}
+
 /** Completa con ceros a la izquierda: ('00003', 4, 5) → '0003'. */
 function padDigits(raw: string, minLength: number, maxLength: number): string | null {
   const text = raw.trim();
@@ -231,8 +245,8 @@ function isEmptyLine(line: RawInvoice['lines'][number]): boolean {
 
 /**
  * Pasa la lectura del modelo a datos validados. Lo que no se leyó queda en `null`; lo que se leyó
- * pero no es válido (fecha inexistente, CUIT del emisor mal, importe ambiguo) también, y se marca en
- * `doubtful`. Excepción: un CUIT inválido del receptor queda en `null` sin marcar.
+ * pero no es válido (fecha inexistente, CUIT del emisor o del receptor mal, importe ambiguo) también,
+ * y se marca en `doubtful`. Excepción: un DNI del receptor queda en `null` sin marcar.
  */
 export function normalizeInvoice(raw: RawInvoice): ReadInvoice {
   const doubtful = new Set<ReviewField>(raw.doubtful);
@@ -244,6 +258,7 @@ export function normalizeInvoice(raw: RawInvoice): ReadInvoice {
 
   const invoice: Omit<ReadInvoice, 'doubtful'> = {
     voucherType: normalizeVoucherType(raw),
+    letter: raw.letter === 'OTHER' ? null : raw.letter,
     pointOfSale: read('number', raw.pointOfSale, (text) => padDigits(text, 4, 5)),
     number: read('number', raw.number, (text) => padDigits(text, 8, 8)),
     issueDate: read('issueDate', raw.issueDate, normalizeDate),
@@ -259,7 +274,10 @@ export function normalizeInvoice(raw: RawInvoice): ReadInvoice {
     },
     recipient: {
       name: textOrNull(raw.recipient.name),
-      taxId: normalizeCuit(raw.recipient.taxId),
+      taxId: isDni(raw.recipient.taxId)
+        ? null
+        : read('customer', raw.recipient.taxId, normalizeCuit),
+      taxCondition: raw.recipient.taxCondition === 'UNKNOWN' ? null : raw.recipient.taxCondition,
     },
     lines: raw.lines.filter((line) => !isEmptyLine(line)).map(normalizeLine),
     perceptions: raw.perceptions.map((perception) => ({

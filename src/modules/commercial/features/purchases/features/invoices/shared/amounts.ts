@@ -1,4 +1,5 @@
 import type { InvoiceLineType } from '@/generated/prisma/enums';
+import { PRINTED_TOTAL_TOLERANCE } from '@/modules/commercial/shared/document-reading/types';
 
 export interface PurchaseAmountLine {
   quantity: number;
@@ -19,9 +20,6 @@ export interface PurchaseAmounts {
   otherTaxes: number;
   total: number;
 }
-
-/** Diferencia máxima (en pesos) entre un total o un IVA impreso y el calculado que se acepta. */
-export const TOTAL_TOLERANCE = 1;
 
 /** Pesos a centavos enteros, sin arrastrar errores de coma flotante. */
 const toCents = (value: number): number => Math.round(Number((value * 100).toPrecision(12)));
@@ -48,7 +46,7 @@ export function computePurchaseAmounts(input: {
 
     const calculatedVat = Math.round((subtotal * l.vatRate) / 100);
     const printedVat = l.printedVatAmount != null ? toCents(l.printedVatAmount) : calculatedVat;
-    const usePrintedVat = Math.abs(printedVat - calculatedVat) <= toCents(TOTAL_TOLERANCE);
+    const usePrintedVat = Math.abs(printedVat - calculatedVat) <= toCents(PRINTED_TOTAL_TOLERANCE);
     return { type: l.lineType, subtotal, vatAmount: usePrintedVat ? printedVat : calculatedVat };
   });
 
@@ -61,7 +59,7 @@ export function computePurchaseAmounts(input: {
   // Ajuste de centavos hacia el total impreso, sin recalcular el IVA de la línea.
   if (input.printedTotal != null && rows.length > 0) {
     const diff = toCents(input.printedTotal) - calculatedTotal;
-    if (diff !== 0 && Math.abs(diff) <= toCents(TOTAL_TOLERANCE)) {
+    if (diff !== 0 && Math.abs(diff) <= toCents(PRINTED_TOTAL_TOLERANCE)) {
       const largest = rows.reduce((best, r) => (r.subtotal > best.subtotal ? r : best), rows[0]);
       largest.subtotal += diff;
     }

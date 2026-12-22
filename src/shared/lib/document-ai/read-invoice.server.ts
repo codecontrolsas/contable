@@ -4,7 +4,7 @@ import { getDocumentAiConfig } from './config.server';
 import { DocumentAiError } from './errors';
 import { extractStructured } from './extract.server';
 import { INVOICE_INSTRUCTIONS } from './invoice-prompt';
-import { rawInvoiceSchema } from './invoice-schema';
+import { fillMissingRawInvoiceFields, rawInvoiceSchema } from './invoice-schema';
 import { normalizeInvoice, type ReadInvoice } from './normalize';
 import { prepareFile } from './prepare-file.server';
 import type { DocumentAiAlternative } from './types';
@@ -29,6 +29,7 @@ export async function readInvoice(
     schema: rawInvoiceSchema,
     instructions: INVOICE_INSTRUCTIONS,
     maxTokens: MAX_TOKENS,
+    fillMissing: fillMissingRawInvoiceFields,
   });
   const invoice = normalizeInvoice(raw);
 

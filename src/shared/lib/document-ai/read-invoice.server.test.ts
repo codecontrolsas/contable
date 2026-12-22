@@ -70,6 +70,21 @@ describe('readInvoice', () => {
     expect(parse).not.toHaveBeenCalled();
   });
 
+  it('con MiniMax, una respuesta sin condición fiscal del receptor se lee igual', async () => {
+    vi.stubEnv('DOCUMENT_AI_PROVIDER', 'minimax');
+    const recipient = { name: validRaw.recipient.name, taxId: validRaw.recipient.taxId };
+    create.mockResolvedValue({
+      content: [{ type: 'tool_use', id: 't', name: 'entregar_datos', input: { ...validRaw, recipient } }],
+      stop_reason: 'tool_use',
+      usage,
+    } as never);
+    await expect(readInvoice(textPdf)).resolves.toMatchObject({
+      number: '00001234',
+      recipient: { taxId: '30222222229', taxCondition: null },
+    });
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
   it('un rechazo no prueba otro modelo; la alternativa autorizada sí lo usa', async () => {
     parse.mockResolvedValue({ stop_reason: 'refusal', parsed_output: null, usage } as never);
     const error = await readInvoice(textPdf).catch((e) => e);
