@@ -491,15 +491,17 @@ interface InvoiceFormProps {
     file: File;
     duplicate?: { id: string; fullNumber: string } | null;
   };
+  /** Original que se adjunta al guardar la factura emitida, también al cargarla a mano */
+  file?: File;
 }
 
-export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create', invoiceId, initialData, fromQuoteId, issued, reading }: InvoiceFormProps) {
+export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create', invoiceId, initialData, fromQuoteId, issued, reading, file }: InvoiceFormProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const isEdit = mode === 'edit';
   const isIssuedCreate = !!issued && !isEdit;
   const isBlocked = (reading?.result.blockers.length ?? 0) > 0;
-  const issuedSave = useSaveIssuedInvoice({ file: reading?.file });
+  const issuedSave = useSaveIssuedInvoice({ file: reading?.file ?? file });
   const [totals, setTotals] = useState({
     subtotalBeforeDiscount: 0,
     lineDiscounts: 0,

@@ -28,7 +28,7 @@ export async function CreateInvoice({ fromQuoteId: quoteId, fromFile = false }: 
   const providerLabel = provider && (provider === 'minimax' ? 'MiniMax' : 'Claude');
   const isFromFile = fromFile && !!providerLabel;
   // La carga desde archivo no se combina con un presupuesto.
-  const fromQuoteId = fromFile ? undefined : quoteId;
+  const fromQuoteId = isFromFile ? undefined : quoteId;
 
   return (
     <PermissionGuard module="commercial.invoices" action="create" redirect>
@@ -44,7 +44,7 @@ export async function CreateInvoice({ fromQuoteId: quoteId, fromFile = false }: 
                   : 'Completa los datos para emitir una nueva factura'}
             </p>
           </div>
-          {!fromFile && !fromQuoteId && providerLabel && (
+          {!isFromFile && !fromQuoteId && providerLabel && (
             <Button asChild variant="outline">
               <Link href="/dashboard/commercial/invoices/new?origen=archivo">
                 <FileUp className="mr-2 h-4 w-4" />

@@ -48,11 +48,12 @@ export function _SalesInvoiceFromFile({
         },
       })}
       manual={(file): SalesFileReading => ({ file, reading: null })}
-      renderForm={({ reading }) => (
+      renderForm={({ file, reading }) => (
         <InvoiceForm
           {...formProps}
           issued={{ values: reading?.result.issued ?? EMPTY_ISSUED, readOnly: false }}
           reading={reading ?? undefined}
+          file={file}
         />
       )}
     />
