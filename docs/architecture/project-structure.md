@@ -193,6 +193,7 @@ src/shared/
 │   ├── company.ts                 # Multi-tenancy (getActiveCompanyId)
 │   ├── logger.ts                  # Logger (reemplaza console.*)
 │   ├── storage.ts                 # S3 presigned URLs
+│   ├── document-ai/               # Lectura de comprobantes con IA (Claude / MiniMax): config, archivo, extracción, factura de compra
 │   ├── attachments.server.ts      # Lectura/validación de FormData y borrado seguro de adjuntos
 │   ├── utils.ts                   # cn() y utilidades generales
 │   ├── email.ts                   # Servicio Resend
@@ -207,6 +208,7 @@ src/shared/
 │   ├── attachments.ts             # validateAttachmentFile, tipos y tamaño máximo de adjuntos
 │   ├── mappers.ts                 # Labels y badges para enums
 │   ├── documentPaths.ts           # Path builders para storage
+│   ├── point-of-sale.ts           # normalizePointOfSale: '3', '0003' y '00003' son el mismo punto de venta
 │   └── slugify.ts                 # Slugificacion de strings
 │
 ├── config/

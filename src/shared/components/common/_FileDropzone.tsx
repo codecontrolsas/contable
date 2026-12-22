@@ -26,6 +26,10 @@ export interface FileDropzoneProps {
   allowedTypes?: string[];
   /** Tamaño máximo en bytes (default: 10MB) */
   maxSize?: number;
+  /** Tipos para el atributo accept (default: todas las extensiones permitidas) */
+  accept?: string;
+  /** Validación propia, en lugar de allowedTypes y maxSize: devuelve el error o null */
+  validate?: (file: File) => string | null;
   /** Texto de ayuda personalizado */
   helpText?: string;
   /** Si está deshabilitado */
@@ -64,6 +68,8 @@ export function _FileDropzone({
   selectedFile,
   allowedTypes,
   maxSize,
+  accept,
+  validate,
   helpText,
   disabled = false,
   className,
@@ -77,19 +83,27 @@ export function _FileDropzone({
       setError(null);
 
       // Validar archivo
-      const validation = validateFile(
-        { size: file.size, type: file.type, name: file.name },
-        { maxSize, allowedTypes }
-      );
+      if (validate) {
+        const customError = validate(file);
+        if (customError) {
+          setError(customError);
+          return;
+        }
+      } else {
+        const validation = validateFile(
+          { size: file.size, type: file.type, name: file.name },
+          { maxSize, allowedTypes }
+        );
 
-      if (!validation.valid) {
-        setError(validation.error || 'Archivo no válido');
-        return;
+        if (!validation.valid) {
+          setError(validation.error || 'Archivo no válido');
+          return;
+        }
       }
 
       onFileSelect(file);
     },
-    [onFileSelect, maxSize, allowedTypes]
+    [onFileSelect, maxSize, allowedTypes, validate]
   );
 
   const handleDrop = useCallback(
@@ -143,7 +157,7 @@ export function _FileDropzone({
   }, [onFileRemove]);
 
   // Generar accept string para input
-  const acceptString = ALLOWED_EXTENSIONS.map((ext) => `.${ext}`).join(',');
+  const acceptString = accept ?? ALLOWED_EXTENSIONS.map((ext) => `.${ext}`).join(',');
 
   // Si hay archivo seleccionado, mostrar preview
   if (selectedFile) {

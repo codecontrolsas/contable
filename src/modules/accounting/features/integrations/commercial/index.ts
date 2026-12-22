@@ -32,6 +32,7 @@ import { Prisma } from '@/generated/prisma/client';
 import { BudgetStatus, AccountNature } from '@/generated/prisma/enums';
 import { prisma } from '@/shared/lib/prisma';
 import { logger } from '@/shared/lib/logger';
+import { UserFacingError } from '@/shared/utils/action-result';
 import { isCreditNote } from '@/modules/commercial/shared/voucher-utils';
 import { resolveReceiptPaymentAccountId } from './payment-accounts';
 import { buildReversalLines } from './reversal';
@@ -412,6 +413,7 @@ export async function createJournalEntryForPurchaseInvoice(
         issueDate: true,
         subtotal: true,
         vatAmount: true,
+        otherTaxes: true,
         total: true,
         supplier: { select: { businessName: true } },
         lines: { select: { lineType: true, vatRate: true, vatAmount: true, subtotal: true } },
@@ -471,23 +473,49 @@ export async function createJournalEntryForPurchaseInvoice(
       });
     }
 
-    // Percepciones sufridas (activo, crédito fiscal)
+    // Percepciones sufridas. IVA e IIBB tienen cuenta propia (activo, crédito fiscal);
+    // las municipales y los tributos sin detalle se imputan a Compras (mayor costo).
+    let perceptionsTotal = 0;
     for (const perc of invoice.perceptions) {
       const percAmount = parseFloat(perc.amount.toString());
       if (percAmount <= 0) continue;
-      const accountId = getPerceptionAccountId(settings, perc.type, 'suffered');
-      if (!accountId) {
-        logger.warn('No se encontró cuenta de percepción sufrida', {
-          data: { invoiceId, type: perc.type },
+      perceptionsTotal += percAmount;
+      const jurisdLabel = perc.jurisdiction ? ` ${perc.jurisdiction}` : '';
+
+      if (perc.type === 'MUNICIPAL') {
+        lines.push({
+          accountId: settings.purchasesAccountId,
+          debit: isNC ? 0 : percAmount,
+          credit: isNC ? percAmount : 0,
+          description: `Perc. municipal${jurisdLabel} - ${invoice.fullNumber}`,
         });
         continue;
       }
-      const jurisdLabel = perc.jurisdiction ? ` ${perc.jurisdiction}` : '';
+
+      const accountId = getPerceptionAccountId(settings, perc.type, 'suffered');
+      if (!accountId) {
+        // UserFacingError: la confirmación debe frenarse y mostrarle el mensaje al usuario
+        throw new UserFacingError(
+          `Configurá la cuenta de percepciones de ${perc.type} sufridas antes de confirmar esta factura`
+        );
+      }
       lines.push({
         accountId,
         debit: isNC ? 0 : percAmount,
         credit: isNC ? percAmount : 0,
         description: `Perc. ${perc.type}${jurisdLabel} - ${invoice.fullNumber}`,
+      });
+    }
+
+    // Tributos sin percepción detallada (p. ej. importados de AFIP): resto de otherTaxes
+    const untypedTaxes =
+      Math.round((parseFloat(invoice.otherTaxes.toString()) - perceptionsTotal) * 100) / 100;
+    if (untypedTaxes > 0) {
+      lines.push({
+        accountId: settings.purchasesAccountId,
+        debit: isNC ? 0 : untypedTaxes,
+        credit: isNC ? untypedTaxes : 0,
+        description: `Otros tributos - ${invoice.fullNumber}`,
       });
     }
 

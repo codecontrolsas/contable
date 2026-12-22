@@ -226,6 +226,8 @@ Resolucion: Owner/Developer → acceso total. Otros → rol base + overrides ind
 | `PurchaseInvoiceLine` | Linea de compra | productId, quantity, unitPrice |
 | `PurchaseCreditNoteApplication` | Aplicacion de NC | creditNoteId, invoiceId, amount |
 
+**Restricciones:** `PurchaseInvoice` tiene `@@unique([companyId, supplierId, voucherType, fullNumber])`. Antes no incluía `voucherType`; ahora una nota de crédito puede repetir el número de una factura del mismo proveedor. Migración `20261221140000_purchase_invoice_unique_voucher_type` (reemplaza el índice; solo relaja la restricción, no puede fallar por datos existentes).
+
 **Enums:**
 - `PurchaseInvoiceStatus`: DRAFT, CONFIRMED, CANCELLED
 

@@ -4,6 +4,7 @@ import {
   getPurchaseInvoiceById,
 } from '../list/actions.server';
 import { _PurchaseInvoiceForm } from '../create/components/_PurchaseInvoiceForm';
+import { savedInvoiceToFormAmounts } from '../shared/form-amounts';
 import { redirect } from 'next/navigation';
 import { Alert, AlertDescription } from '@/shared/components/ui/alert';
 import { AlertCircle } from 'lucide-react';
@@ -54,13 +55,7 @@ export async function EditPurchaseInvoice({ invoiceId }: EditPurchaseInvoiceProp
     dueDate: invoice.dueDate ? new Date(invoice.dueDate) : undefined,
     cae: invoice.cae || '',
     notes: invoice.notes || '',
-    lines: invoice.lines.map((line) => ({
-      productId: line.productId || undefined,
-      description: line.description,
-      quantity: line.quantity.toString(),
-      unitCost: line.unitCost.toString(),
-      vatRate: line.vatRate.toString(),
-    })),
+    ...savedInvoiceToFormAmounts(invoice),
   };
 
   return (

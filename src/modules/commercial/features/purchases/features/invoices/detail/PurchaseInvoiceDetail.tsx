@@ -8,7 +8,13 @@ import { Alert, AlertDescription } from '@/shared/components/ui/alert';
 import { PackageCheck, PackageMinus, PackageSearch } from 'lucide-react';
 import { BackButton } from '@/shared/components/common/BackButton';
 import moment from 'moment';
-import { PURCHASE_INVOICE_STATUS_LABELS, VOUCHER_TYPE_LABELS } from '../shared/validators';
+import {
+  LINE_TYPE_LABELS,
+  PERCEPTION_TYPE_LABELS,
+  PURCHASE_INVOICE_STATUS_LABELS,
+  VOUCHER_TYPE_LABELS,
+} from '../shared/validators';
+import { untypedTaxesOf } from '../shared/form-amounts';
 import type { PurchaseInvoiceStatus } from '@/generated/prisma/enums';
 import { Separator } from '@/shared/components/ui/separator';
 import { cn } from '@/shared/lib/utils';
@@ -33,6 +39,9 @@ export async function PurchaseInvoiceDetail({ invoiceId }: Props) {
     creditNoteApplicationsReceived: invoice.creditNoteApplicationsReceived,
     creditDebitNotes: invoice.creditDebitNotes,
   });
+
+  // Tributos que no están detallados como percepción
+  const untypedTaxes = untypedTaxesOf(invoice.otherTaxes, invoice.perceptions);
 
   const canPay =
     (invoice.status === 'CONFIRMED' || invoice.status === 'PARTIAL_PAID') &&
@@ -218,7 +227,9 @@ export async function PurchaseInvoiceDetail({ invoiceId }: Props) {
                           ${Number(line.unitCost).toFixed(2)}
                         </td>
                         <td className="py-3 text-right">
-                          {Number(line.vatRate).toFixed(2)}%
+                          {line.lineType === 'TAXED'
+                            ? `${Number(line.vatRate).toFixed(2)}%`
+                            : LINE_TYPE_LABELS[line.lineType]}
                         </td>
                         <td className="py-3 text-right font-mono">
                           ${Number(line.subtotal).toFixed(2)}
@@ -400,12 +411,21 @@ export async function PurchaseInvoiceDetail({ invoiceId }: Props) {
                 <span className="text-sm text-muted-foreground">IVA</span>
                 <span className="font-mono">${Number(invoice.vatAmount).toFixed(2)}</span>
               </div>
-              {Number(invoice.otherTaxes) > 0 && (
-                <div className="flex justify-between">
-                  <span className="text-sm text-muted-foreground">Otros Impuestos</span>
-                  <span className="font-mono">
-                    ${Number(invoice.otherTaxes).toFixed(2)}
+              {invoice.perceptions.map((perception) => (
+                <div key={perception.id} className="flex justify-between gap-4">
+                  <span className="text-sm text-muted-foreground">
+                    Percepción {PERCEPTION_TYPE_LABELS[perception.type]}
+                    {perception.jurisdiction && ` ${perception.jurisdiction}`}
                   </span>
+                  <span className="font-mono">${perception.amount.toFixed(2)}</span>
+                </div>
+              ))}
+              {untypedTaxes > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-sm text-muted-foreground">
+                    {invoice.perceptions.length > 0 ? 'Otros tributos' : 'Otros Impuestos'}
+                  </span>
+                  <span className="font-mono">${untypedTaxes.toFixed(2)}</span>
                 </div>
               )}
               <Separator />

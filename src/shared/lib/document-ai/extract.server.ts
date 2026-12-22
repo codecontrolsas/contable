@@ -1,0 +1,224 @@
+import 'server-only';
+
+import { logger } from '@/shared/lib/logger';
+import Anthropic from '@anthropic-ai/sdk';
+import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
+import { z } from 'zod';
+import { DocumentAiError } from './errors';
+import type { DocumentAiConfig, DocumentInput } from './types';
+
+const MINIMAX_BASE_URL = 'https://api.minimax.io/anthropic';
+const ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
+const TOOL_NAME = 'entregar_datos';
+const MAX_ATTEMPTS = 2;
+/** Tiempo máximo de toda la lectura: intentos, reintentos del SDK y sus esperas. */
+const DEADLINE_MS = 120_000;
+/** Con menos tiempo que esto no se empieza otro intento. */
+const MIN_ATTEMPT_MS = 20_000;
+const CLIENT_OPTIONS = {
+  timeout: DEADLINE_MS,
+  maxRetries: 1,
+  // El SDK, con ANTHROPIC_LOG=debug, escribe en consola el contenido de los pedidos.
+  logLevel: 'off',
+} as const;
+
+interface ExtractArgs<T extends z.ZodType> {
+  config: DocumentAiConfig;
+  input: DocumentInput;
+  schema: T;
+  instructions: string;
+  maxTokens: number;
+}
+
+/** `data` es `null` si la respuesta no cumple el esquema. */
+interface Reply<T extends z.ZodType> {
+  message: Pick<Anthropic.Message, 'stop_reason' | 'usage'>;
+  data: z.infer<T> | null;
+}
+
+function userContent(input: DocumentInput): Anthropic.ContentBlockParam[] {
+  const request = { type: 'text' as const, text: 'Extraé los datos de este documento.' };
+  switch (input.kind) {
+    case 'pdf':
+      return [
+        {
+          type: 'document',
+          source: { type: 'base64', media_type: 'application/pdf', data: input.base64 },
+        },
+        request,
+      ];
+    case 'image':
+      return [
+        {
+          type: 'image',
+          source: { type: 'base64', media_type: input.mediaType, data: input.base64 },
+        },
+        request,
+      ];
+    case 'text':
+      return [{ type: 'text', text: `<documento>\n${input.text}\n</documento>` }, request];
+  }
+}
+
+async function askClaude<T extends z.ZodType>(
+  args: ExtractArgs<T>,
+  signal: AbortSignal
+): Promise<Reply<T>> {
+  const client = new Anthropic({
+    ...CLIENT_OPTIONS,
+    apiKey: args.config.apiKey,
+    // En producción las facturas van solo a la API oficial: un ANTHROPIC_BASE_URL suelto en el
+    // entorno no las puede desviar. Fuera de producción se respeta (pruebas y stub local).
+    ...(process.env.NODE_ENV === 'production' && { baseURL: ANTHROPIC_BASE_URL }),
+  });
+  const format = zodOutputFormat(args.schema);
+  const message = await client.messages.parse(
+    {
+      model: args.config.model,
+      max_tokens: args.maxTokens,
+      thinking: { type: 'adaptive' },
+      output_config: {
+        effort: 'medium',
+        format: {
+          ...format,
+          // El parse del SDK lanza con texto inválido y taparía un rechazo o una respuesta cortada.
+          parse: (content: string): z.infer<T> | null => {
+            try {
+              return format.parse(content);
+            } catch {
+              return null;
+            }
+          },
+        },
+      },
+      system: args.instructions,
+      messages: [{ role: 'user', content: userContent(args.input) }],
+    },
+    { signal }
+  );
+  return { message, data: message.parsed_output };
+}
+
+async function askMiniMax<T extends z.ZodType>(
+  args: ExtractArgs<T>,
+  signal: AbortSignal
+): Promise<Reply<T>> {
+  const client = new Anthropic({
+    ...CLIENT_OPTIONS,
+    baseURL: MINIMAX_BASE_URL,
+    authToken: args.config.apiKey,
+    // Que nunca viaje a MiniMax una clave de Anthropic del entorno: ni ANTHROPIC_API_KEY ni la que
+    // pueda traer ANTHROPIC_CUSTOM_HEADERS, que el SDK agrega solo y estos encabezados pisan.
+    apiKey: null,
+    defaultHeaders: { Authorization: `Bearer ${args.config.apiKey}`, 'X-Api-Key': null },
+  });
+  const message = await client.messages.create(
+    {
+      model: args.config.model,
+      max_tokens: args.maxTokens,
+      // Solo acepta tool_choice 'auto': la herramienta se pide en las instrucciones.
+      system: `${args.instructions}\n\nEntregá el resultado llamando una sola vez a la herramienta ${TOOL_NAME}, sin responder con texto.`,
+      messages: [{ role: 'user', content: userContent(args.input) }],
+      tools: [
+        {
+          name: TOOL_NAME,
+          description: 'Entrega los datos leídos del documento.',
+          input_schema: { ...z.toJSONSchema(args.schema), type: 'object' },
+        },
+      ],
+      tool_choice: { type: 'auto' },
+    },
+    { signal }
+  );
+  const call = message.content.find(
+    (block): block is Anthropic.ToolUseBlock =>
+      block.type === 'tool_use' && block.name === TOOL_NAME
+  );
+  const parsed = args.schema.safeParse(call?.input);
+  return { message, data: parsed.success ? parsed.data : null };
+}
+
+function resultOf(reply: Reply<z.ZodType>): 'OK' | 'INVALID_OUTPUT' | 'REFUSED' | 'TOO_LONG' {
+  const { stop_reason } = reply.message;
+  if (stop_reason === 'refusal') return 'REFUSED';
+  // Respuesta cortada: aunque valide, puede faltarle una parte. Reintentar daría lo mismo.
+  if (stop_reason === 'max_tokens' || stop_reason === 'model_context_window_exceeded') {
+    return 'TOO_LONG';
+  }
+  return reply.data === null ? 'INVALID_OUTPUT' : 'OK';
+}
+
+/** Nombre del error para el log, sin su mensaje. */
+function errorTypeOf(error: unknown, deadline: AbortSignal): string {
+  const answered = error instanceof Anthropic.APIError && error.status !== undefined;
+  if (deadline.aborted && !answered) return 'DeadlineExceeded';
+  return error instanceof Error ? error.name : 'desconocido';
+}
+
+/** Un pedido al proveedor; `null` si la salida no cumple el esquema. */
+async function attempt<T extends z.ZodType>(
+  args: ExtractArgs<T>,
+  deadline: AbortSignal
+): Promise<z.infer<T> | null> {
+  const { provider, model } = args.config;
+  const startedAt = Date.now();
+  let reply: Reply<T>;
+  try {
+    reply = await (provider === 'anthropic'
+      ? askClaude(args, deadline)
+      : askMiniMax(args, deadline));
+  } catch (error) {
+    // 400: puede ser el archivo o la configuración, y reintentar más tarde no sirve.
+    const code =
+      error instanceof Anthropic.BadRequestError ? 'FILE_NOT_ACCEPTED' : 'PROVIDER_ERROR';
+    // El mensaje del proveedor no se registra: puede citar el documento.
+    logger.error('Falló la lectura del documento con IA', {
+      data: {
+        provider,
+        model,
+        durationMs: Date.now() - startedAt,
+        result: code,
+        errorType: errorTypeOf(error, deadline),
+        ...(error instanceof Anthropic.APIError && {
+          status: error.status,
+          apiErrorType: error.type,
+          requestId: error.requestID,
+        }),
+      },
+    });
+    throw new DocumentAiError(code);
+  }
+
+  const result = resultOf(reply);
+  logger.info('Lectura de documento con IA', {
+    data: {
+      provider,
+      model,
+      inputTokens: reply.message.usage?.input_tokens,
+      outputTokens: reply.message.usage?.output_tokens,
+      durationMs: Date.now() - startedAt,
+      result,
+    },
+  });
+  if (result === 'REFUSED' || result === 'TOO_LONG') throw new DocumentAiError(result);
+  return reply.data;
+}
+
+/**
+ * Le pide al proveedor los datos del documento y los valida con el esquema. Si la salida no valida,
+ * reintenta una vez con el mismo modelo, si queda tiempo: todo junto tarda 120 s como máximo. Nunca prueba con otro modelo ni proveedor: eso requiere
+ * autorización expresa del usuario.
+ */
+export async function extractStructured<T extends z.ZodType>(
+  args: ExtractArgs<T>
+): Promise<z.infer<T>> {
+  const startedAt = Date.now();
+  const deadline = AbortSignal.timeout(DEADLINE_MS);
+  for (let i = 0; i < MAX_ATTEMPTS; i++) {
+    const remaining = DEADLINE_MS - (Date.now() - startedAt);
+    if (i > 0 && remaining < MIN_ATTEMPT_MS) break;
+    const data = await attempt(args, deadline);
+    if (data !== null) return data;
+  }
+  throw new DocumentAiError('NOT_READABLE');
+}

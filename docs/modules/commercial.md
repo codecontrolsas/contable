@@ -531,6 +531,51 @@ La factura se emite **en pesos** (a ARCA siempre `PES`, cotización 1) con una m
   `finalizeQuote` pasa un `ACCEPTED` a `COMPLETED` con `closedManually = true`. `getQuoteVersions` arma el historial.
 - Futuro: precios con vigencia por fecha (desde/hasta la próxima actualización).
 
+### Carga de Facturas de Compra desde Archivo (lectura con IA)
+
+Permite crear una factura de compra **en borrador** subiendo un PDF o una foto. Ruta: `/dashboard/commercial/purchases/new?origen=archivo` (botón "Cargar desde archivo" en el listado y en "Nueva Factura"). Solo está implementada para **facturas de compra**: la carga de facturas de venta y de extractos bancarios no existe todavía.
+
+**Disponibilidad:** el botón y la pantalla aparecen solo si `getDocumentAiConfig()` devuelve configuración (hay clave del proveedor elegido). Sin clave se muestra el formulario manual de siempre. Variables en `docs/infrastructure/setup.md`.
+
+**Flujo:**
+
+```
+Archivo (cliente: valida tipo/tamaño, reduce imágenes grandes)
+   → readPurchaseInvoiceFile(formData)        [create/reading-actions.server.ts]
+        checkPermission('commercial.purchases','create') → empresa activa → valida archivo
+        → readInvoice() [shared/lib/document-ai] → busca duplicado
+   → buildReading() [shared/reading-form.ts + from-reading.ts]  arma valores del formulario + marcas de revisión
+   → _PurchaseInvoiceForm (archivo a la vista, avisos, "Revisá este dato")
+   → createPurchaseInvoice (DRAFT) → attachPurchaseInvoiceFile (adjunta el original)
+```
+
+**Archivos:** PDF, JPG, PNG, WEBP, hasta 10 MB (`limits.ts`). El tipo se detecta por los primeros bytes en el servidor, no por la extensión.
+
+**Qué recibe cada proveedor** (`prepare-file.server.ts`):
+
+| Proveedor | Imagen | PDF con texto | PDF escaneado |
+|-----------|--------|---------------|---------------|
+| Claude (`anthropic`) | Sí, en base64 | Sí, el PDF completo | Sí |
+| MiniMax (`minimax`) | Sí, en base64 | Se le envía el texto extraído con `unpdf` | **No**: error `SCANNED_PDF` (menos de 40 caracteres de texto) |
+
+Un PDF dañado o con contraseña da `UNREADABLE_PDF`. Con Claude, una imagen de más de 10 MB en base64 (unos 7,5 MB de archivo) da `IMAGE_TOO_LARGE` sin enviarse. El archivo se envía a un servicio externo (Anthropic o MiniMax).
+
+**Lectura (`extract.server.ts`):** salida estructurada validada con Zod; si no valida, un segundo intento con el mismo modelo; tope total de 120 s y 32.000 tokens de salida (razonamiento adaptativo incluido). Una respuesta cortada por largo (`max_tokens` o ventana de contexto) da `TOO_LONG`, sin reintentar. En producción Claude se llama siempre en `https://api.anthropic.com` (se ignora `ANTHROPIC_BASE_URL`). Nunca se prueba otro modelo o proveedor por cuenta propia: tras ciertos fallos (`SCANNED_PDF` con MiniMax, `REFUSED`) la action devuelve `alternative` y la pantalla pide **autorización expresa en un diálogo, cada vez**; recién ahí se reenvía con `alternative` (`anthropic` o `anthropic-backup`). Los logs guardan proveedor, modelo, tokens, duración y resultado; nunca el contenido del archivo ni las claves.
+
+**Reglas al armar el formulario (`shared/from-reading.ts`):**
+- Un dato no leído queda vacío y marcado ("Revisá este dato"); no bloquea el guardado.
+- Proveedor: se busca por CUIT entre los activos; si no está, aviso y alta opcional (`supplier-actions.server.ts`, requiere `commercial.suppliers` create). Si el CUIT existe inactivo o bloqueado, se informa.
+- `wrongCompany`: `ISSUED_BY_US` (corresponde a Ventas) u `OTHER_RECIPIENT` (otro CUIT).
+- Duplicado: mismo CUIT del emisor + tipo + número en la empresa activa → aviso con enlace. El guardado se rechaza por el índice único. El punto de venta se normaliza con `normalizePointOfSale` (`shared/utils/point-of-sale.ts`) en todas las entradas (alta manual, lectura, importación de AFIP y saldos de apertura): `3`, `0003` y `00003` son la misma factura.
+- Moneda extranjera: los importes se convierten a pesos con el tipo de cambio (leído o ingresado); sin tipo de cambio no hay líneas ni guardado. Al cambiarlo se reconstruyen líneas y percepciones.
+- Percepciones IVA/IIBB/municipales → sección Percepciones; otros tributos → línea `NON_TAXED`; descuentos repartidos entre líneas gravadas (o todas en B/C).
+- Jurisdicción de IIBB: se busca en `IIBB_JURISDICTIONS` sin importar acentos, mayúsculas ni prefijos como "Provincia de" (`matchIibbJurisdiction`); si no coincide, queda el texto leído.
+- Nota de crédito con **todas** las líneas en negativo: líneas, percepciones y total se cargan en valor absoluto, con aviso. Con líneas positivas y negativas, las negativas son descuentos, como en una factura.
+- Total: si el total calculado difiere del impreso en más de $1 (`total-check.ts`), diálogo de confirmación antes de guardar.
+- Adjunto: si el guardado funciona pero falla el adjunto, la factura queda creada y se avisa que puede subirse desde el detalle.
+
+**Precisión y costos:** todavía no se midieron con facturas reales (queda pendiente la prueba con claves y comprobantes reales): no se asumen cifras.
+
 ### Facturación Parcial de OC
 
 ```
@@ -806,7 +851,7 @@ Tanto Recibos como Órdenes de Pago soportan retenciones impositivas:
 - Mínimo 2 cuotas si se usan
 
 ### Factura de Compra
-- No duplicar fullNumber por proveedor
+- No duplicar fullNumber por proveedor **y tipo de comprobante** (índice único `companyId, supplierId, voucherType, fullNumber`: una NC puede repetir el número de una factura)
 - Solo editar si DRAFT
 - No cancelar si PAID o PARTIAL_PAID
 - Si tiene remitos confirmados, stock ya manejado
@@ -888,6 +933,8 @@ Tanto Recibos como Órdenes de Pago soportan retenciones impositivas:
 | Feature | Path |
 |---------|------|
 | Facturas Compra | `modules/commercial/features/purchases/features/invoices/shared/validators.ts` |
+| Lectura de facturas con IA (lógica) | `shared/lib/document-ai/` (`config.server.ts`, `prepare-file.server.ts`, `extract.server.ts`, `read-invoice.server.ts`, `invoice-schema.ts`) |
+| Carga de factura de compra desde archivo | `modules/commercial/features/purchases/features/invoices/create/` (`reading-actions.server.ts`, `supplier-actions.server.ts`, `components/_PurchaseInvoiceFromFile.tsx`) y `invoices/shared/` (`from-reading.ts`, `reading-form.ts`, `reading-review.ts`, `total-check.ts`) |
 | Facturas Venta | `modules/commercial/features/sales/features/invoices/shared/validators.ts` |
 | OC | `modules/commercial/features/purchases/features/purchase-orders/shared/validators.ts` |
 | Tesorería | `modules/commercial/features/treasury/shared/validators.ts` |

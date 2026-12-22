@@ -19,7 +19,7 @@ import { createReceiptSchema, FUNDS_MOVING_PAYMENT_METHODS, PAYMENT_METHOD_LABEL
 import { receiptTotal, resolveReceiptItem, type ReceiptInvoiceBalance } from '../../shared/receipt-totals';
 import { pendingForeign, planExchangeDocuments, roundMoney } from '@/modules/commercial/shared/exchange-difference';
 import { createExchangeDifferenceDocument } from '@/modules/commercial/shared/exchange-difference-document';
-import { computeInvoiceBalance, type InvoiceBalanceInput } from './shared/invoice-balance';
+import { computeInvoiceBalance, type InvoiceBalanceInput } from '@/shared/utils/invoice-balance';
 import type { PendingInvoice, ReceiptListItem, ReceiptWithDetails } from '../../shared/types';
 import {
   createJournalEntryForReceipt,

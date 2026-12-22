@@ -11,9 +11,13 @@ export interface PieSlice extends ShareItem {
   groupedCount: number;
 }
 
+export function isCreditNoteType(voucherType: string): boolean {
+  return voucherType.startsWith('NOTA_CREDITO');
+}
+
 /** Las notas de crédito se guardan en positivo, pero restan de lo vendido o comprado. */
 export function signedVoucherAmount(voucherType: string, amount: number): number {
-  return voucherType.startsWith('NOTA_CREDITO') ? 0 - amount : amount;
+  return isCreditNoteType(voucherType) ? 0 - amount : amount;
 }
 
 /**
