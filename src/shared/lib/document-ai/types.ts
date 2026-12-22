@@ -1,4 +1,6 @@
-export type DocumentAiProviderName = 'anthropic' | 'minimax';
+import type { DocumentAiProvider } from '@/generated/prisma/enums';
+
+export type DocumentAiProviderName = DocumentAiProvider;
 
 export interface DocumentAiConfig {
   provider: DocumentAiProviderName;

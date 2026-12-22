@@ -33,6 +33,7 @@ import { Separator } from '@/shared/components/ui/separator';
 import { _PurchaseInvoiceFromFileGuide } from './_PurchaseInvoiceFromFileGuide';
 import { _SalesInvoiceFromFileGuide } from './_SalesInvoiceFromFileGuide';
 import { _QuotesGuideSection } from './_QuotesGuideSection';
+import { _ArcaGuide } from './_ArcaGuide';
 
 export function _CommercialGuide() {
   return (
@@ -365,6 +366,8 @@ export function _CommercialGuide() {
       </Card>
 
       <_SalesInvoiceFromFileGuide />
+
+      <_ArcaGuide />
 
       {/* Facturas de Compra */}
       <Card>

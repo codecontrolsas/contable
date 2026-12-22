@@ -8,8 +8,9 @@ import { getCurrentUserId } from '@/shared/lib/current-user';
 import {
   DOCUMENT_AI_MESSAGES,
   DocumentAiError,
-  getDocumentAiConfig,
+  loadDocumentAiSettings,
   readInvoice,
+  resolveDocumentAiConfig,
   type DocumentAiAlternative,
   type ReadInvoice,
 } from '@/shared/lib/document-ai';
@@ -72,7 +73,9 @@ export async function readDocumentFile(formData: FormData, parts: ReadDocumentPa
       return { ok: false, error: 'No se pudo preparar la lectura. Probá de nuevo.', alternative: null };
     }
 
-    const config = getDocumentAiConfig(alternative);
+    const settings = await loadDocumentAiSettings(companyId);
+    const resolve = (chosen?: DocumentAiAlternative) => resolveDocumentAiConfig(settings, chosen);
+    const config = resolve(alternative);
     const logContext = {
       userId,
       companyId,
@@ -81,13 +84,18 @@ export async function readDocumentFile(formData: FormData, parts: ReadDocumentPa
       alternativeAuthorized: alternative ?? null,
     };
 
+    if (!config) {
+      logger.warn(`Lectura de ${parts.noun} con IA sin configuración`, { data: { ...logContext, result: 'NOT_CONFIGURED' } });
+      return { ok: false, error: DOCUMENT_AI_MESSAGES.NOT_CONFIGURED, alternative: null };
+    }
+
     let reading: ReadInvoice;
     try {
-      reading = await readInvoice(buffer, alternative);
+      reading = await readInvoice(buffer, config);
     } catch (error) {
       if (!(error instanceof DocumentAiError)) throw error;
       logger.warn(`Lectura de ${parts.noun} con IA fallida`, { data: { ...logContext, result: error.code } });
-      return { ok: false, error: error.message, alternative: offerAlternative(error.code, alternative) };
+      return { ok: false, error: error.message, alternative: offerAlternative(error.code, alternative, resolve) };
     }
 
     let duplicate: DuplicateMatch | null = null;

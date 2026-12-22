@@ -66,6 +66,16 @@ Los permisos se agrupan en la UI por:
 
 ---
 
+## Lectura con IA
+
+**Ruta:** `/dashboard/company/document-ai` (Empresa → Administracion → Lectura con IA)
+**Archivos:** `src/modules/companies/features/document-ai/`
+**Permiso:** `company.general.users` (`view` para verla, `update` para guardar y probar la conexion)
+
+Configura por empresa el proveedor (Claude o MiniMax), el modelo y la clave de cada proveedor para la carga de facturas desde archivo. Las claves se guardan cifradas (AES-256-GCM con `ARCA_ENCRYPTION_KEY`) y al navegador solo llegan los ultimos 4 caracteres. No se guarda si el proveedor activo no tiene clave. Sin configuracion, "Cargar desde archivo" aparece deshabilitado en compras y ventas. Modelo `CompanyDocumentAiSettings`.
+
+---
+
 ## Auditoria
 
 **Ruta:** `/company/general/audit`

@@ -1,5 +1,7 @@
 # Carga de facturas de compra desde archivo — Plan de implementación (parte 1 de 3)
 
+> **Reemplazado el 2026-12-22:** la configuración de IA ya no usa variables de entorno (`ANTHROPIC_API_KEY`, `MINIMAX_API_KEY`, `DOCUMENT_AI_PROVIDER`, `DOCUMENT_AI_MODEL`, `getDocumentAiConfig()`): es por empresa, en Empresa → Lectura con IA. Ver `docs/superpowers/specs/2026-12-22-configuracion-ia-por-empresa-design.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Subir un PDF o foto de una factura de compra, que un modelo la lea y que el formulario quede completo para revisar y guardar en borrador.

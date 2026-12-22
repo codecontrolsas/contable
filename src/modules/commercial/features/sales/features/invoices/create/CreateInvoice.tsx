@@ -1,8 +1,8 @@
-import Link from 'next/link';
-import { FileUp } from 'lucide-react';
 import { PermissionGuard } from '@/shared/components/common/PermissionGuard';
-import { Button } from '@/shared/components/ui/button';
-import { getDocumentAiConfig } from '@/shared/lib/document-ai';
+import { getActiveCompanyId } from '@/shared/lib/company';
+import { getCompanyDocumentAiConfig } from '@/shared/lib/document-ai';
+import { DOCUMENT_AI_PROVIDER_LABELS } from '@/shared/lib/document-ai/models';
+import { DocumentFromFileButton } from '@/modules/commercial/shared/components/document-reading/DocumentFromFileButton';
 import { InvoiceForm } from './components/_InvoiceForm';
 import { _SalesInvoiceFromFile } from './components/_SalesInvoiceFromFile';
 import {
@@ -11,6 +11,11 @@ import {
   getActiveProducts,
 } from './helpers.server';
 
+async function getDocumentAiProvider() {
+  const companyId = await getActiveCompanyId();
+  return companyId ? (await getCompanyDocumentAiConfig(companyId))?.provider : undefined;
+}
+
 interface CreateInvoiceProps {
   fromQuoteId?: string;
   /** Carga desde un PDF o foto; sin lector configurado se muestra el formulario normal. */
@@ -18,14 +23,14 @@ interface CreateInvoiceProps {
 }
 
 export async function CreateInvoice({ fromQuoteId: quoteId, fromFile = false }: CreateInvoiceProps) {
-  const [customers, pointsOfSale, products] = await Promise.all([
+  // Al cliente va solo el nombre del proveedor, nunca la configuración ni la clave.
+  const [customers, pointsOfSale, products, provider] = await Promise.all([
     getActiveCustomers(),
     getActivePointsOfSale(),
     getActiveProducts(),
+    getDocumentAiProvider(),
   ]);
-  // Al cliente va solo el nombre del proveedor, nunca la configuración ni la clave.
-  const provider = getDocumentAiConfig()?.provider;
-  const providerLabel = provider && (provider === 'minimax' ? 'MiniMax' : 'Claude');
+  const providerLabel = provider && DOCUMENT_AI_PROVIDER_LABELS[provider];
   const isFromFile = fromFile && !!providerLabel;
   // La carga desde archivo no se combina con un presupuesto.
   const fromQuoteId = isFromFile ? undefined : quoteId;
@@ -44,13 +49,11 @@ export async function CreateInvoice({ fromQuoteId: quoteId, fromFile = false }: 
                   : 'Completa los datos para emitir una nueva factura'}
             </p>
           </div>
-          {!isFromFile && !fromQuoteId && providerLabel && (
-            <Button asChild variant="outline">
-              <Link href="/dashboard/commercial/invoices/new?origen=archivo">
-                <FileUp className="mr-2 h-4 w-4" />
-                Cargar desde archivo
-              </Link>
-            </Button>
+          {!isFromFile && !fromQuoteId && (
+            <DocumentFromFileButton
+              href="/dashboard/commercial/invoices/new?origen=archivo"
+              configured={!!providerLabel}
+            />
           )}
         </div>
 

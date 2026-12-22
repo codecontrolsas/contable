@@ -1,5 +1,7 @@
 # Carga de facturas y resúmenes bancarios leídos por un modelo de IA
 
+> **Reemplazado el 2026-12-22:** la configuración de IA ya no usa variables de entorno (`ANTHROPIC_API_KEY`, `MINIMAX_API_KEY`, `DOCUMENT_AI_PROVIDER`, `DOCUMENT_AI_MODEL`, `getDocumentAiConfig()`): es por empresa, en Empresa → Lectura con IA. Ver `docs/superpowers/specs/2026-12-22-configuracion-ia-por-empresa-design.md`.
+
 **Fecha:** 2026-12-21 · **Tamaño:** proyecto · **Estado:** aprobado el 2026-12-21
 
 ## Intención

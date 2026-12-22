@@ -1,5 +1,7 @@
 // Solo para el servidor. Desde el cliente importar únicamente tipos (`import type`).
-export { getDocumentAiConfig } from './config.server';
+export { resolveDocumentAiConfig, type StoredDocumentAiSettings } from './config';
+export { getCompanyDocumentAiConfig, loadDocumentAiSettings } from './company-config.server';
+export { testDocumentAiConnection } from './connection.server';
 export { DOCUMENT_AI_MESSAGES, DocumentAiError, type DocumentAiErrorCode } from './errors';
 export { extractStructured } from './extract.server';
 export type { ReviewField } from './invoice-schema';

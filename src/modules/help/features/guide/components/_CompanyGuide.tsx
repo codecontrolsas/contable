@@ -7,6 +7,7 @@ import {
   FolderOpen,
   Info,
   KeyRound,
+  ScanText,
   ScrollText,
   Shield,
   UserPlus,
@@ -197,6 +198,48 @@ export function _CompanyGuide() {
           <p className="text-sm text-muted-foreground">
             La auditoría se encuentra en <strong>Empresa → Auditoría</strong> y permite filtrar por
             tipo de acción.
+          </p>
+        </CardContent>
+      </Card>
+
+      {/* Lectura con IA */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <ScanText className="h-5 w-5" />
+            Lectura con IA
+          </CardTitle>
+          <CardDescription>
+            Configurá con qué servicio de IA tu empresa lee facturas desde un archivo
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p>
+            La carga de facturas de compra y de venta desde un PDF o una foto usa un servicio de IA
+            externo. Cada empresa lo configura en{' '}
+            <strong>Empresa → Administración → Lectura con IA</strong> (hace falta el permiso de
+            administración de usuarios).
+          </p>
+          <ol className="list-decimal pl-6 space-y-1 text-muted-foreground">
+            <li>
+              Elegí el <strong>proveedor</strong>: Claude o MiniMax.
+            </li>
+            <li>
+              Elegí el <strong>modelo</strong> (Claude Opus 5.5 es el recomendado).
+            </li>
+            <li>
+              Pegá la <strong>clave</strong> del proveedor. Se guarda cifrada y después solo se ven
+              los últimos 4 caracteres; para cambiarla, cargá una nueva.
+            </li>
+            <li>
+              Tocá <strong>Probar conexión</strong> para verificar la clave y guardá.
+            </li>
+          </ol>
+          <p className="text-sm text-muted-foreground">
+            No se puede guardar con un proveedor activo sin su clave. Si la clave guardada ya no se
+            puede leer, la pantalla te pide volver a cargarla. Mientras no haya configuración, el
+            botón <strong>Cargar desde archivo</strong> de compras y ventas aparece deshabilitado.
+            Los archivos se envían al servicio elegido para leerlos.
           </p>
         </CardContent>
       </Card>

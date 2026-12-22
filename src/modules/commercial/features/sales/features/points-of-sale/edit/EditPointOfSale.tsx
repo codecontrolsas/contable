@@ -1,5 +1,5 @@
 import { PermissionGuard } from '@/shared/components/common/PermissionGuard';
-import { getPointOfSaleById } from '../list/actions.server';
+import { countNumberedVouchers, getPointOfSaleById, hasActiveArcaCredential } from '../list/actions.server';
 import { PointOfSaleForm } from '../create/components/_PointOfSaleForm';
 
 interface EditPointOfSaleProps {
@@ -7,7 +7,11 @@ interface EditPointOfSaleProps {
 }
 
 export async function EditPointOfSale({ id }: EditPointOfSaleProps) {
-  const pointOfSale = await getPointOfSaleById(id);
+  const [pointOfSale, hasArcaCredential, numberedVouchers] = await Promise.all([
+    getPointOfSaleById(id),
+    hasActiveArcaCredential(),
+    countNumberedVouchers(id),
+  ]);
 
   return (
     <PermissionGuard module="commercial.points-of-sale" action="update" redirect>
@@ -20,7 +24,11 @@ export async function EditPointOfSale({ id }: EditPointOfSaleProps) {
           </p>
         </div>
 
-        <PointOfSaleForm pointOfSale={pointOfSale} />
+        <PointOfSaleForm
+          pointOfSale={pointOfSale}
+          hasArcaCredential={hasArcaCredential}
+          numberedVouchers={numberedVouchers}
+        />
       </div>
     </PermissionGuard>
   );

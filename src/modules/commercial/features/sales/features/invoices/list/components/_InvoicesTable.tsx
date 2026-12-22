@@ -26,6 +26,8 @@ import {
 import { _DocumentAttachment } from '@/modules/commercial/shared/components/_DocumentAttachment';
 import { confirmInvoice, cancelInvoice, type getInvoices } from '../actions.server';
 import { getColumns } from '../columns';
+import { willAuthorizeWithArca } from '../../shared/arca-status';
+import { _ArcaFailureDialog, type ArcaFailureInfo } from '@/modules/commercial/shared/components/_ArcaFailureDialog';
 
 type Invoice = Awaited<ReturnType<typeof getInvoices>>[number];
 
@@ -49,14 +51,29 @@ export function _InvoicesTable({ data, totalRows, searchParams, facetCounts }: P
   const [attachDialogOpen, setAttachDialogOpen] = useState(false);
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [arcaFailure, setArcaFailure] = useState<ArcaFailureInfo | null>(null);
+  const goesToArca = selectedInvoice
+    ? willAuthorizeWithArca({ cae: selectedInvoice.cae, afipEnabled: selectedInvoice.pointOfSale.afipEnabled })
+    : false;
 
   const handleConfirmInvoice = async () => {
     if (!selectedInvoice) return;
 
     setIsProcessing(true);
     try {
-      await confirmInvoice(selectedInvoice.id);
-      toast.success('Factura confirmada y stock descontado correctamente');
+      const result = await confirmInvoice(selectedInvoice.id);
+      if (!result.success) {
+        setConfirmDialogOpen(false);
+        // Todo lo que viene de ARCA se muestra en un diálogo para poder leerlo
+        if (goesToArca || result.arca) setArcaFailure({ error: result.error, arca: result.arca });
+        else toast.error(result.error);
+        return;
+      }
+      toast.success(
+        goesToArca && result.cae
+          ? `Factura autorizada por ARCA: ${result.fullNumber} · CAE ${result.cae}`
+          : 'Factura confirmada y stock descontado correctamente',
+      );
       setConfirmDialogOpen(false);
       router.refresh();
     } catch (error) {
@@ -180,6 +197,12 @@ export function _InvoicesTable({ data, totalRows, searchParams, facetCounts }: P
               <strong>{selectedInvoice?.fullNumber}</strong> y descontará el stock de los
               productos que no se hayan entregado con remito. Esta acción no se puede deshacer.
             </AlertDialogDescription>
+            {goesToArca && (
+              <p className="text-sm text-muted-foreground" data-testid="confirm-arca-notice">
+                Se va a autorizar en ARCA y recibirá número oficial y CAE. Después no se puede anular: se corrige
+                con nota de crédito.
+              </p>
+            )}
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={isProcessing}>Cancelar</AlertDialogCancel>
@@ -189,6 +212,8 @@ export function _InvoicesTable({ data, totalRows, searchParams, facetCounts }: P
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <_ArcaFailureDialog failure={arcaFailure} onClose={() => setArcaFailure(null)} />
 
       <AlertDialog open={cancelDialogOpen} onOpenChange={setCancelDialogOpen}>
         <AlertDialogContent>

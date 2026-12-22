@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { normalizeCuit } from '@/shared/lib/document-ai/normalize';
+import { toFiscalDate } from '@/shared/utils/fiscal-date';
 
 // Schema para línea de factura
 export const invoiceLineSchema = z.object({
@@ -82,7 +83,8 @@ export const createInvoiceSchema = z.object({
     'RECIBO',
   ]),
   originalInvoiceId: z.string().uuid().optional().or(z.literal('')),
-  issueDate: z.coerce.date(),
+  // Fecha fiscal: mediodía local del día (createInvoice, updateInvoice y facturas ya emitidas)
+  issueDate: z.coerce.date().transform((date) => toFiscalDate(date)),
   dueDate: z.coerce.date().optional(),
   notes: z.string().optional(),
   internalNotes: z.string().optional(),

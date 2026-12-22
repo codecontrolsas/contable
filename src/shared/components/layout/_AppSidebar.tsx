@@ -159,6 +159,11 @@ const navMain: NavItemWithSub[] = [
             module: 'commercial.points-of-sale',
           },
           {
+            title: 'ARCA',
+            href: '/dashboard/commercial/arca',
+            module: 'commercial.arca',
+          },
+          {
             title: 'Remitos de Entrega',
             href: '/dashboard/commercial/delivery-notes',
             module: 'commercial.delivery-notes',
@@ -350,6 +355,11 @@ const getNavConfig = (isSingleMode: boolean, activeCompanyId?: string): NavItemW
           {
             title: 'Módulos',
             href: '/dashboard/company/modules',
+            module: 'company.general.users',
+          },
+          {
+            title: 'Lectura con IA',
+            href: '/dashboard/company/document-ai',
             module: 'company.general.users',
           },
         ],
