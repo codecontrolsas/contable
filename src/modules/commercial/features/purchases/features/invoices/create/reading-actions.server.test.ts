@@ -31,7 +31,12 @@ vi.mock('@/shared/lib/prisma', () => ({
 }));
 vi.mock('@/shared/lib/document-ai', async () => {
   const errors = await import('@/shared/lib/document-ai/errors');
-  return { ...errors, MAX_DOCUMENT_BYTES: 10 * 1024 * 1024, readInvoice, getDocumentAiConfig };
+  return { ...errors, MAX_DOCUMENT_BYTES: 10 * 1024 * 1024,
+    readInvoice,
+    // La configuración guardada de la empresa se simula con un valor opaco; la resolución la da getDocumentAiConfig.
+    loadDocumentAiSettings: vi.fn(async () => ({ stored: true })),
+    resolveDocumentAiConfig: (_settings: unknown, alternative?: string) => getDocumentAiConfig(alternative),
+  };
 });
 
 const { readPurchaseInvoiceFile, attachPurchaseInvoiceFile } = await import('./reading-actions.server');
@@ -133,7 +138,7 @@ describe('readPurchaseInvoiceFile', () => {
 
   it('pasa la alternativa autorizada al lector', async () => {
     await readPurchaseInvoiceFile(form(pdf, { alternative: 'anthropic' }));
-    expect(readInvoice).toHaveBeenCalledWith(expect.any(Buffer), 'anthropic');
+    expect(readInvoice).toHaveBeenCalledWith(expect.any(Buffer), configs.anthropic);
   });
 
   it('SCANNED_PDF ofrece Claude solo si hay clave de Claude', async () => {

@@ -3,8 +3,8 @@ import 'server-only';
 import {
   DOCUMENT_AI_MESSAGES,
   MAX_DOCUMENT_BYTES,
-  getDocumentAiConfig,
   type DocumentAiAlternative,
+  type DocumentAiConfig,
   type DocumentAiError,
 } from '@/shared/lib/document-ai';
 import { UserFacingError } from '@/shared/utils/action-result';
@@ -37,23 +37,24 @@ export function parseAlternative(formData: FormData): DocumentAiAlternative | un
 
 /**
  * Qué alternativa se le ofrece al usuario tras un fallo. Solo se ofrece (nunca se usa sola) y
- * únicamente con clave de Claude configurada.
+ * únicamente con clave de Claude configurada. `resolve` da la configuración de la empresa.
  */
 export function offerAlternative(
   code: DocumentAiError['code'],
-  alternative: DocumentAiAlternative | undefined
+  alternative: DocumentAiAlternative | undefined,
+  resolve: (alternative?: DocumentAiAlternative) => DocumentAiConfig | null
 ): OfferedAlternative | null {
-  const used = getDocumentAiConfig(alternative);
+  const used = resolve(alternative);
   if (!used) return null;
 
   let offered: DocumentAiAlternative | null = null;
   if (code === 'SCANNED_PDF' && used.provider !== 'anthropic') offered = 'anthropic';
   if (code === 'REFUSED') {
-    const backup = getDocumentAiConfig('anthropic-backup');
+    const backup = resolve('anthropic-backup');
     if (backup && !(backup.provider === used.provider && backup.model === used.model)) {
       offered = 'anthropic-backup';
     }
   }
-  if (!offered || !getDocumentAiConfig(offered)) return null;
+  if (!offered || !resolve(offered)) return null;
   return { id: offered, label: ALTERNATIVE_LABELS[offered] };
 }

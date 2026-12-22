@@ -5,7 +5,8 @@ import { _PurchaseInvoiceForm } from './components/_PurchaseInvoiceForm';
 import { _PurchaseInvoiceFromFile } from './components/_PurchaseInvoiceFromFile';
 import { PermissionGuard } from '@/shared/components/common/PermissionGuard';
 import { Button } from '@/shared/components/ui/button';
-import { getDocumentAiConfig } from '@/shared/lib/document-ai';
+import { getActiveCompanyId } from '@/shared/lib/company';
+import { getCompanyDocumentAiConfig } from '@/shared/lib/document-ai';
 
 interface CreatePurchaseInvoiceProps {
   /** Carga desde un PDF o foto; sin lector configurado se muestra el formulario normal. */
@@ -18,7 +19,8 @@ export async function CreatePurchaseInvoice({ fromFile = false }: CreatePurchase
     getProductsForSelect(),
   ]);
   // Al cliente va solo el nombre del proveedor, nunca la configuración ni la clave.
-  const provider = getDocumentAiConfig()?.provider;
+  const companyId = await getActiveCompanyId();
+  const provider = companyId ? (await getCompanyDocumentAiConfig(companyId))?.provider : undefined;
   const providerLabel = provider && (provider === 'minimax' ? 'MiniMax' : 'Claude');
 
   return (

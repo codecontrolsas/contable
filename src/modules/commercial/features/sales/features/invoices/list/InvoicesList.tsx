@@ -2,7 +2,8 @@ import type { DataTableSearchParams } from '@/shared/components/common/DataTable
 import { PermissionGuard } from '@/shared/components/common/PermissionGuard';
 import { _QuickMonthFilter } from '@/shared/components/common/_QuickMonthFilter';
 import { Button } from '@/shared/components/ui/button';
-import { getDocumentAiConfig } from '@/shared/lib/document-ai';
+import { getActiveCompanyId } from '@/shared/lib/company';
+import { getCompanyDocumentAiConfig } from '@/shared/lib/document-ai';
 import { FileUp, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { getInvoicesPaginated, getInvoiceFacetCounts } from './actions.server';
@@ -18,6 +19,9 @@ export async function InvoicesList({ searchParams = {} }: Props) {
     getInvoiceFacetCounts(),
   ]);
 
+  const companyId = await getActiveCompanyId();
+  const canReadFiles = companyId !== null && (await getCompanyDocumentAiConfig(companyId)) !== null;
+
   return (
     <PermissionGuard module="commercial.invoices" action="view" redirect>
       <div className="space-y-4">
@@ -29,7 +33,7 @@ export async function InvoicesList({ searchParams = {} }: Props) {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {getDocumentAiConfig() && (
+            {canReadFiles && (
               <PermissionGuard module="commercial.invoices" action="create">
                 <Button asChild variant="outline">
                   <Link href="/dashboard/commercial/invoices/new?origen=archivo">

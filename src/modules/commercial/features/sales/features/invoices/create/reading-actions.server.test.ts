@@ -32,7 +32,12 @@ vi.mock('@/shared/lib/prisma', () => ({
 }));
 vi.mock('@/shared/lib/document-ai', async () => {
   const errors = await import('@/shared/lib/document-ai/errors');
-  return { ...errors, MAX_DOCUMENT_BYTES: 10 * 1024 * 1024, readInvoice, getDocumentAiConfig };
+  return { ...errors, MAX_DOCUMENT_BYTES: 10 * 1024 * 1024,
+    readInvoice,
+    // La configuración guardada de la empresa se simula con un valor opaco; la resolución la da getDocumentAiConfig.
+    loadDocumentAiSettings: vi.fn(async () => ({ stored: true })),
+    resolveDocumentAiConfig: (_settings: unknown, alternative?: string) => getDocumentAiConfig(alternative),
+  };
 });
 
 const { readSalesInvoiceFile, attachSalesInvoiceFile } = await import('./reading-actions.server');
@@ -162,7 +167,7 @@ describe('readSalesInvoiceFile', () => {
 
   it('pasa la alternativa autorizada al lector', async () => {
     await readSalesInvoiceFile(form(pdf, { alternative: 'anthropic' }));
-    expect(readInvoice).toHaveBeenCalledWith(expect.any(Buffer), 'anthropic');
+    expect(readInvoice).toHaveBeenCalledWith(expect.any(Buffer), configs.anthropic);
   });
 
   it('REFUSED ofrece el modelo de respaldo y lee una sola vez', async () => {

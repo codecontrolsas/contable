@@ -6,7 +6,8 @@ import { _PurchaseInvoicesTable } from './components/_PurchaseInvoicesTable';
 import { _ImportAFIPDialog } from './components/_ImportAFIPDialog';
 import type { DataTableSearchParams } from '@/shared/components/common/DataTable';
 import { PermissionGuard } from '@/shared/components/common/PermissionGuard';
-import { getDocumentAiConfig } from '@/shared/lib/document-ai';
+import { getActiveCompanyId } from '@/shared/lib/company';
+import { getCompanyDocumentAiConfig } from '@/shared/lib/document-ai';
 import { _QuickMonthFilter } from '@/shared/components/common/_QuickMonthFilter';
 
 interface Props {
@@ -18,6 +19,9 @@ export async function PurchaseInvoicesList({ searchParams }: Props) {
     getPurchaseInvoicesPaginated(searchParams),
     getPurchaseInvoiceFacetCounts(),
   ]);
+
+  const companyId = await getActiveCompanyId();
+  const canReadFiles = companyId !== null && (await getCompanyDocumentAiConfig(companyId)) !== null;
 
   return (
     <PermissionGuard module="commercial.purchases" action="view" redirect>
@@ -32,7 +36,7 @@ export async function PurchaseInvoicesList({ searchParams }: Props) {
           <div className="flex flex-wrap items-center gap-2">
             <PermissionGuard module="commercial.purchases" action="create">
               <_ImportAFIPDialog />
-              {getDocumentAiConfig() && (
+              {canReadFiles && (
                 <Button asChild variant="outline">
                   <Link href="/dashboard/commercial/purchases/new?origen=archivo">
                     <FileUp className="mr-2 h-4 w-4" />

@@ -14,7 +14,7 @@ export type DocumentAiErrorCode =
   | 'PROVIDER_ERROR';
 
 export const DOCUMENT_AI_MESSAGES: Record<DocumentAiErrorCode, string> = {
-  NOT_CONFIGURED: 'La lectura de archivos no está configurada.',
+  NOT_CONFIGURED: 'La lectura con IA no está configurada para esta empresa.',
   UNSUPPORTED_FILE: 'Subí un PDF o una foto (JPG, PNG o WEBP).',
   FILE_TOO_LARGE: 'El archivo supera los 10 MB.',
   SCANNED_PDF:

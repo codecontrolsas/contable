@@ -2,7 +2,8 @@ import Link from 'next/link';
 import { FileUp } from 'lucide-react';
 import { PermissionGuard } from '@/shared/components/common/PermissionGuard';
 import { Button } from '@/shared/components/ui/button';
-import { getDocumentAiConfig } from '@/shared/lib/document-ai';
+import { getActiveCompanyId } from '@/shared/lib/company';
+import { getCompanyDocumentAiConfig } from '@/shared/lib/document-ai';
 import { InvoiceForm } from './components/_InvoiceForm';
 import { _SalesInvoiceFromFile } from './components/_SalesInvoiceFromFile';
 import {
@@ -24,7 +25,8 @@ export async function CreateInvoice({ fromQuoteId: quoteId, fromFile = false }: 
     getActiveProducts(),
   ]);
   // Al cliente va solo el nombre del proveedor, nunca la configuración ni la clave.
-  const provider = getDocumentAiConfig()?.provider;
+  const companyId = await getActiveCompanyId();
+  const provider = companyId ? (await getCompanyDocumentAiConfig(companyId))?.provider : undefined;
   const providerLabel = provider && (provider === 'minimax' ? 'MiniMax' : 'Claude');
   const isFromFile = fromFile && !!providerLabel;
   // La carga desde archivo no se combina con un presupuesto.

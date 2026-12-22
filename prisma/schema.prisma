@@ -210,6 +210,9 @@ model Company {
   arcaCredentials ArcaCredential[]
   arcaRequests    ArcaRequest[]
 
+  // Lectura de documentos con IA
+  documentAiSettings CompanyDocumentAiSettings?
+
   @@map("companies")
 }
 
@@ -4393,6 +4396,37 @@ model ArcaCredential {
 
   @@unique([companyId, environment])
   @@map("arca_credentials")
+}
+
+// ============================================
+// LECTURA DE DOCUMENTOS CON IA (por empresa)
+// ============================================
+
+enum DocumentAiProvider {
+  anthropic
+  minimax
+
+  @@map("document_ai_provider")
+}
+
+/// Claves cifradas con AES-256-GCM (ARCA_ENCRYPTION_KEY); nunca se devuelven al cliente, solo los últimos 4.
+model CompanyDocumentAiSettings {
+  id                String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId         String             @unique @map("company_id") @db.Uuid
+  provider          DocumentAiProvider @default(anthropic)
+  model             String
+  anthropicKey      Bytes?             @map("anthropic_key")
+  anthropicKeyLast4 String?            @map("anthropic_key_last4")
+  minimaxKey        Bytes?             @map("minimax_key")
+  minimaxKeyLast4   String?            @map("minimax_key_last4")
+  updatedBy         String?            @map("updated_by")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("company_document_ai_settings")
 }
 
 model ArcaRequest {
