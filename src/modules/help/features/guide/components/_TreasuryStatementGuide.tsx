@@ -34,7 +34,7 @@ export function _TreasuryStatementGuide() {
               tu autorización no se usa. Tu autorización vale para las hojas que faltan de ese resumen.
             </li>
             <li>
-              Revisá los renglones, tildá los que querés cargar y tocá <strong>Aplicar</strong>.
+              Revisá los renglones, tildá los que querés cargar y tocá <strong>Aplicar</strong>. Un renglón con varios movimientos posibles <strong>no se aplica hasta que elijas cuál</strong>, y los renglones cuya fecha o importe no se pudo leer <strong>no se pueden tildar</strong>: se cargan a mano.
             </li>
           </ol>
           <p>
@@ -51,8 +51,8 @@ export function _TreasuryStatementGuide() {
               asiento.
             </li>
             <li>
-              <strong>«{'{n}'} posibles: elegir»:</strong> hay más de un movimiento igual de parecido. Elegí
-              vos cuál corresponde.
+              <strong>«{'{n}'} posibles: elegir»:</strong> hay más de un movimiento igual de parecido. El
+              renglón no se aplica hasta que elijas vos cuál corresponde.
             </li>
             <li>
               <strong>Ya cargado en otro resumen:</strong> se saltea, para no duplicar períodos que se
@@ -64,7 +64,7 @@ export function _TreasuryStatementGuide() {
             </li>
             <li>
               <strong>«No se pudo leer la fecha/el importe: cargalo a mano»:</strong> el renglón no se
-              aplica; registralo como movimiento manual.
+              puede tildar ni se aplica; registralo como movimiento manual.
             </li>
           </ul>
           <Alert>

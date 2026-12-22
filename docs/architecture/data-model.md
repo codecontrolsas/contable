@@ -304,10 +304,11 @@ Resolucion: Owner/Developer → acceso total. Otros → rol base + overrides ind
 - `BankMovementType`: DEBIT, CREDIT
 - `BankMovementPendingDocument`: PAYMENT_ORDER, RECEIPT
 
-La migración `20261222180000_bank_statements_and_movement_usage` vincula los movimientos viejos con sus asientos cuando hay un único candidato.
 - `PaymentMethod`: CASH, TRANSFER, CHECK, CREDIT_CARD, DEBIT_CARD, ECHEQ, OTHER
 - `ReceiptStatus` / `PaymentOrderStatus`: DRAFT, CONFIRMED, CANCELLED
 - `WithholdingTaxType`: IVA, GANANCIAS, IIBB, SUSS
+
+La migración `20261222180000_bank_statements_and_movement_usage` vincula los movimientos viejos con sus asientos cuando hay un único candidato.
 
 ---
 

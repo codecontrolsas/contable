@@ -731,7 +731,7 @@ Es la vía para corregir un recibo confirmado (no hay edición): anular y cargar
 |--------|-----------|---------|
 | Receipt.status | Siempre | Pasa a CANCELLED (queda como rastro) |
 | CashMovement (EXPENSE) | Si el pago tenía caja | Contramovimiento en la sesión **abierta** de la caja, decrementa expectedBalance. Sin sesión abierta → error |
-| BankMovement (WITHDRAWAL) | Por cada DEPOSIT del recibo | Contramovimiento con `receiptId`, decrementa balance bancario |
+| BankMovement (WITHDRAWAL) | Por cada DEPOSIT del recibo | Contramovimiento con `receiptId`, decrementa balance bancario. **Excepción:** un movimiento que el recibo había tomado (`ReceiptPayment.bankMovementId`) se libera sin contramovimiento y vuelve a "Falta recibo" |
 | Check.status | Cheques en PORTFOLIO | Pasan a VOIDED. Si alguno está depositado/endosado/etc. → error, se revierte primero desde Cheques |
 | Asiento Contable | Si tiene `journalEntryId` | DRAFT → se elimina. POSTED → contraasiento fechado hoy (`reverseJournalEntryForDocument`), original queda REVERSED |
 | SalesInvoice.status | Por cada factura del recibo | Recalcula con recibos CONFIRMED + NC aplicadas: PAID / PARTIAL_PAID / CONFIRMED |
