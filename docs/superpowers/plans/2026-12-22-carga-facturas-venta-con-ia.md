@@ -66,7 +66,7 @@ export interface OfferedAlternative { id: DocumentAiAlternative; label: string }
 export interface TotalCheck { calculated: number; printed: number; difference: number; matches: boolean }
 export const PRINTED_TOTAL_TOLERANCE = 1;
 // DR/reading-input.server.ts: las tres funciones que hoy son internas de readPurchaseInvoiceFile, sin cambios
-export function readUploadedFile(formData: FormData): Promise<Buffer>; // misma validación y errores de hoy
+export function readUploadedFile(formData: FormData): File; // misma validación y errores de hoy
 export function parseAlternative(formData: FormData): DocumentAiAlternative | undefined;
 export function offerAlternative(code: DocumentAiErrorCode, used: DocumentAiAlternative | undefined): OfferedAlternative | null;
 // DR/review-marks.ts
@@ -76,7 +76,8 @@ export function makeReviewMarks<H extends string>(table: Record<ReviewField, { k
 };
 export const lineKey: (rowId: string) => `line:${string}`;
 // DR/reading-helpers.ts: movidas tal cual desde P/shared/from-reading.ts
-export { roundTo, toCents, withPositiveCreditNote, applyDiscounts };
+export { roundTo, toCents, withPositiveCreditNote };
+// applyDiscounts/absorbDiscount/draftLine se quedan en compras: trabajan sobre líneas convertidas a pesos
 // DR/reading-requests.ts: genérico en el resultado
 export function sendReading<R>(request, deps: { prepare; send: (formData: FormData) => Promise<R> }): Promise<R>;
 ```
@@ -147,7 +148,7 @@ Decisiones:
 
 ```ts
 // validators.ts
-export const createIssuedInvoiceSchema = createInvoiceSchema.extend({
+export const createIssuedInvoiceSchema = createInvoiceSchema.safeExtend({ // Zod 4: .extend() falla sobre un esquema con refine
   number: z.coerce.number().int().min(1).max(99999999),
   cae: z.string().regex(/^\d{14}$/, 'El CAE tiene 14 dígitos').nullable(),
   caeExpiryDate: z.coerce.date().nullable(),
@@ -239,7 +240,7 @@ export function saleCatalogValues(line, product, isFromReading: boolean, filled)
 ```
 
 Decisiones (cada una con su test):
-- Primero `withPositiveCreditNote` y `applyDiscounts` de `DR`.
+- Primero `withPositiveCreditNote` de `DR`. Líneas con importe negativo en una factura o ND (descuentos): no van como líneas; la suma en positivo va a `globalDiscountAmount` (en la moneda de la factura) y se agrega el aviso "Se cargó un descuento de {importe} como descuento general: revisalo".
 - Cliente: CUIT del receptor contra `customers[].taxId` comparando dígitos. Sin coincidencia → `customerId: ''`, `'customer'` en `review` y `newCustomer` con la condición leída; si no se leyó: A → `RESPONSABLE_INSCRIPTO`, B o C → `null`. `NO_RESPONSABLE` → `null`.
 - Punto de venta: `Number(read.pointOfSale)` entre los activos. Si no está o es mayor a 9999 → `pointOfSaleId: ''`, `missingPointOfSale` con el número leído y marca.
 - `issued.number`: el número sin ceros a la izquierda. `issued.cae` y `caeExpiryDate` tal cual; sin CAE leído y POS con `afipEnabled` → marca `'cae'`.
@@ -251,7 +252,7 @@ Decisiones (cada una con su test):
 - `printedTotal`: `read.total` en positivo.
 - `sale-reading-review.ts`: tabla de `makeReviewMarks` con `customer` → `customerId` ("cliente"), `number` → `pointOfSaleId` y `number`, `cae` → `cae` ("CAE y vencimiento"), `currency` → `currency`, `total` → `printedTotal`, `perceptions` → `[]`.
 
-- [ ] **Step 1: Tests que fallan** con lecturas armadas a mano: Factura A completa → todos los valores, sin bloqueos; Factura B de un producto existente con IVA 10,5 → `vatRate: '10.5'` y la línea marcada; NC con importes negativos → cantidades y precios positivos; cliente guardado `'30-54668997-9'` y leído `'30546689979'` → `customerId` encontrado; cliente inexistente → `newCustomer` con `RESPONSABLE_INSCRIPTO` en una A sin condición leída; POS `'00003'` con POS 3 → encontrado; POS `'10003'` → `missingPointOfSale: '10003'`; percepción IIBB 4.500 → bloqueo con "IIBB"; moneda `OTHER` → bloqueo; receptor = empresa → `'RECEIVED_BY_US'`; dos productos con el mismo nombre → sin producto y línea marcada.
+- [ ] **Step 1: Tests que fallan** con lecturas armadas a mano: Factura A completa → todos los valores, sin bloqueos; Factura B de un producto existente con IVA 10,5 → `vatRate: '10.5'` y la línea marcada; NC con importes negativos → cantidades y precios positivos; cliente guardado `'30-54668997-9'` y leído `'30546689979'` → `customerId` encontrado; cliente inexistente → `newCustomer` con `RESPONSABLE_INSCRIPTO` en una A sin condición leída; POS `'00003'` con POS 3 → encontrado; POS `'10003'` → `missingPointOfSale: '10003'`; percepción IIBB 4.500 → bloqueo con "IIBB"; moneda `OTHER` → bloqueo; receptor = empresa → `'RECEIVED_BY_US'`; dos productos con el mismo nombre → sin producto y línea marcada; Factura A con una línea de \`-1.000\` → 1 línea menos y \`globalDiscountAmount: '1000'\`.
 - [ ] **Step 2: Tests que fallan** (`saleCatalogValues`): línea leída con precio impreso → elegir producto no pisa el precio ni el IVA; línea leída sin precio → toma `salePrice`; línea manual → toma todo del producto.
 - [ ] **Step 3:** → FAIL. **Step 4:** Implementar. **Step 5:** → PASS.
 - [ ] **Step 6:** Commit `feat(sales): de la lectura al formulario de venta`.
