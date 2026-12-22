@@ -23,6 +23,8 @@ import { PaymentOrderDetailModal } from './_PaymentOrderDetailModal';
 import { EditPaymentOrderModal } from './_EditPaymentOrderModal';
 import { CreatePaymentOrderModal } from './_CreatePaymentOrderModal';
 import { _PartnerRepaymentDialog } from '../../../partners/features/detail/components/_PartnerRepaymentDialog';
+import { useConfirmWithMovement } from '../../../../shared/hooks/useConfirmWithMovement';
+import { _MovementChoiceDialog } from '../../../../shared/components/_MovementChoiceDialog';
 import { usePermissions } from '@/shared/hooks/usePermissions';
 import { Button } from '@/shared/components/ui/button';
 import { Undo2 } from 'lucide-react';
@@ -45,26 +47,24 @@ export function _PaymentOrdersTable({ data, totalRows, searchParams, facetCounts
   const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [selectedPaymentOrderId, setSelectedPaymentOrderId] = useState<string | null>(null);
-  const [isConfirming, setIsConfirming] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [repayOpen, setRepayOpen] = useState(false);
   const { hasPermission } = usePermissions();
 
+  const { start: startConfirm, busy: isConfirming, dialogProps: movementDialogProps } = useConfirmWithMovement({
+    kind: 'PAYMENT_ORDER',
+    confirm: confirmPaymentOrder,
+    successMessage: 'Orden de pago confirmada correctamente',
+    errorMessage: 'Error al confirmar orden de pago',
+    onDone: () => router.refresh(),
+  });
+
   const handleConfirm = async () => {
     if (!selectedPaymentOrderId) return;
-
-    setIsConfirming(true);
-    try {
-      await confirmPaymentOrder(selectedPaymentOrderId);
-      toast.success('Orden de pago confirmada correctamente');
-      router.refresh();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Error al confirmar orden de pago');
-    } finally {
-      setIsConfirming(false);
-      setConfirmDialogOpen(false);
-      setSelectedPaymentOrderId(null);
-    }
+    const id = selectedPaymentOrderId;
+    setConfirmDialogOpen(false);
+    setSelectedPaymentOrderId(null);
+    await startConfirm(id);
   };
 
   const handleDelete = async () => {
@@ -198,6 +198,8 @@ export function _PaymentOrdersTable({ data, totalRows, searchParams, facetCounts
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {movementDialogProps.open && <_MovementChoiceDialog {...movementDialogProps} />}
 
       {/* Diálogo de Eliminación */}
       <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>

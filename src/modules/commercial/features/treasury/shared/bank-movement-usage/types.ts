@@ -13,6 +13,13 @@ export interface MovementCandidate {
   ownEntryNumber: number | null;
 }
 
+export interface PaymentMovementOptions {
+  paymentId: string;
+  amount: number;
+  bankLabel: string;
+  candidates: MovementCandidate[];
+}
+
 export interface MovementPrefill {
   movementId: string;
   bankAccountId: string;
