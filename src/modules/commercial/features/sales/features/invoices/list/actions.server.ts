@@ -42,7 +42,7 @@ export async function getInvoices() {
       where: {
         companyId: companyId,
       },
-      orderBy: [{ issueDate: 'desc' }, { number: 'desc' }],
+      orderBy: [{ issueDate: 'desc' }, { number: { sort: 'desc', nulls: 'last' } }],
       select: {
         id: true,
         voucherType: true,
@@ -129,7 +129,7 @@ export async function getInvoicesPaginated(searchParams: DataTableSearchParams) 
 
     const orderBy = prismaOrderBy && Object.keys(prismaOrderBy).length > 0
       ? prismaOrderBy
-      : [{ issueDate: 'desc' as const }, { number: 'desc' as const }];
+      : [{ issueDate: 'desc' as const }, { number: { sort: 'desc' as const, nulls: 'last' as const } }];
 
     const [data, total] = await Promise.all([
       prisma.salesInvoice.findMany({
