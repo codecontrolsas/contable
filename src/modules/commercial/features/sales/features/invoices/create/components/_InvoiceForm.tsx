@@ -41,6 +41,7 @@ import { logger } from '@/shared/lib/logger';
 import { Separator } from '@/shared/components/ui/separator';
 import type { VoucherType } from '@/generated/prisma/enums';
 import { DateInput } from '@/shared/components/common/_DateInput';
+import { toFiscalDate } from '@/shared/utils/fiscal-date';
 import { productPriceForInvoice, quoteLineToInvoicePrice, toArs } from '@/modules/commercial/shared/exchange-difference';
 import { _InvoiceCurrencyFields } from './_InvoiceCurrencyFields';
 import { _QuotePendingPanel } from './_QuotePendingPanel';
@@ -532,7 +533,8 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
     originalInvoiceId: '',
     currency: 'ARS',
     exchangeRate: '',
-    issueDate: new Date(),
+    // Hoy (día argentino) a las 12:00, como DateInput: con la hora actual la fecha se puede correr de día
+    issueDate: toFiscalDate(),
     dueDate: undefined,
     notes: '',
     internalNotes: '',

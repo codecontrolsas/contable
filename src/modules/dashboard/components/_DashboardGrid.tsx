@@ -193,7 +193,7 @@ export function _DashboardGrid({
 
       {/* KPI Cards */}
       {anyKpiVisible && (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-7">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {isWidgetVisible('kpi-sales') && (
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">

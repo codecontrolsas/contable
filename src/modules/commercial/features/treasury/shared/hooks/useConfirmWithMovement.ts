@@ -8,20 +8,31 @@ import type { ActionResult } from '@/shared/utils/action-result';
 import { getConfirmationMovementOptions } from '../bank-movement-usage/actions.server';
 import type { MovementChoices, MovementDocumentKind, PaymentMovementOptions } from '../bank-movement-usage/types';
 
-interface Args {
+type Failure<R> = Extract<R, { ok: false }>;
+
+interface Args<R extends ActionResult<unknown>> {
   kind: MovementDocumentKind;
   /** Confirma el documento; el motivo del rechazo vuelve en el resultado (en producción Next oculta lo que se lanza) */
-  confirm: (documentId: string, choices: MovementChoices) => Promise<ActionResult<unknown>>;
+  confirm: (documentId: string, choices: MovementChoices) => Promise<R>;
   successMessage: string;
   errorMessage: string;
   onDone: () => void;
+  /** Rechazo con detalle propio (p. ej. ARCA): devuelve true si lo mostró, si no se avisa con un toast */
+  onFailure?: (failure: Failure<R>) => boolean;
 }
 
 /**
  * Confirmar un documento ofreciendo antes los movimientos del banco que coinciden.
  * Sin candidatos confirma directo; con candidatos abre el diálogo de elección.
  */
-export function useConfirmWithMovement({ kind, confirm, successMessage, errorMessage, onDone }: Args) {
+export function useConfirmWithMovement<R extends ActionResult<unknown>>({
+  kind,
+  confirm,
+  successMessage,
+  errorMessage,
+  onDone,
+  onFailure,
+}: Args<R>) {
   const [documentId, setDocumentId] = useState<string | null>(null);
   const [options, setOptions] = useState<PaymentMovementOptions[]>([]);
   const [busy, setBusy] = useState(false);
@@ -31,7 +42,7 @@ export function useConfirmWithMovement({ kind, confirm, successMessage, errorMes
     try {
       const result = await confirm(id, choices);
       if (!result.ok) {
-        toast.error(result.error);
+        if (!onFailure?.(result as Failure<R>)) toast.error(result.error);
         return;
       }
       toast.success(successMessage);

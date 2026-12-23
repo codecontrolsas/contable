@@ -3,9 +3,12 @@ import { Prisma } from '@/generated/prisma/client';
 import { UserFacingError } from '@/shared/utils/action-result';
 
 vi.mock('server-only', () => ({}));
-vi.mock('@/modules/commercial/shared/exchange-difference-document', () => ({
+vi.mock('@/modules/commercial/shared/exchange-difference-document', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/modules/commercial/shared/exchange-difference-document')>()),
   createExchangeDifferenceDocument: vi.fn(),
+  authorizeExchangeDifferenceDocuments: vi.fn(async () => []),
 }));
+vi.mock('@/shared/lib/arca/active-credential.server', () => ({ hasActiveArcaCredential: vi.fn(async () => false) }));
 vi.mock('@/shared/lib/current-user', () => ({ getCurrentUserId: async () => 'user' }));
 vi.mock('@/shared/lib/company', () => ({ getActiveCompanyId: async () => 'co' }));
 vi.mock('@/shared/lib/permissions', () => ({ checkPermission: async () => undefined }));

@@ -216,6 +216,16 @@ describe('updateIssuedInvoice', () => {
     expect(findInvoice.mock.calls[0][0].where).toEqual({ id: 'inv-1', companyId: 'company-1', status: 'DRAFT' });
   });
 
+  it('si cambia el CAE, se borra el ambiente de ARCA (el nuevo no lo dio el sistema)', async () => {
+    await updateIssuedInvoice('inv-1', input({ cae: '70999999999999' }));
+    expect(updateRow.mock.calls[0][0].data.arcaEnvironment).toBeNull();
+  });
+
+  it('con el mismo CAE el ambiente de ARCA no se toca', async () => {
+    await updateIssuedInvoice('inv-1', input());
+    expect(updateRow.mock.calls[0][0].data).not.toHaveProperty('arcaEnvironment');
+  });
+
   it('el duplicado excluye a la propia factura', async () => {
     await updateIssuedInvoice('inv-1', input());
     const duplicateWhere = findInvoice.mock.calls[1][0].where;

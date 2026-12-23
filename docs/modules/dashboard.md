@@ -11,10 +11,10 @@ El dashboard muestra 6 tarjetas KPI para el mes seleccionado:
 
 | KPI | Descripcion | Color |
 |-----|-------------|-------|
-| Ventas del Mes | Total facturado + cantidad de facturas (excluye NC) | Verde |
-| Compras del Mes | Total comprado + cantidad de facturas (excluye NC) | Azul |
-| Pendiente de Cobro | Facturas de venta pendientes de pago | Naranja |
-| Pendiente de Pago | Facturas de compra + gastos pendientes | Rojo |
+| Ventas del Mes | Facturas y ND menos NC + cantidad de facturas (sin contar NC) | Verde |
+| Compras del Mes | Facturas y ND menos NC + cantidad de facturas (sin contar NC) | Azul |
+| Pendiente de Cobro | Saldo de las facturas de venta sin cobrar | Naranja |
+| Pendiente de Pago | Saldo de las facturas de compra y gastos sin pagar | Rojo |
 | Stock Critico | Productos debajo del minimo configurado | Amarillo |
 | Saldo Bancario | Saldo consolidado de todas las cuentas bancarias | Verde/Rojo |
 
@@ -23,7 +23,7 @@ El dashboard muestra 6 tarjetas KPI para el mes seleccionado:
 - **Tendencia de Ventas** - Bar chart de los ultimos 6 meses (Recharts)
 - **Tendencia de Compras** - Bar chart de los ultimos 6 meses (Recharts)
 
-Ambos excluyen notas de credito y solo consideran facturas CONFIRMED/PAID/PARTIAL_PAID.
+Ambos **restan** las notas de credito y solo consideran comprobantes CONFIRMED/PAID/PARTIAL_PAID, igual que los reportes comerciales. Lo mismo vale para Rentabilidad, Ventas Semanales y Productos Mas Vendidos (donde tambien se restan las unidades devueltas).
 
 - **Ventas por Cliente** - Torta con el % de ventas de cada cliente
 - **Compras por Proveedor** - Torta con el % de compras de cada proveedor
@@ -34,6 +34,12 @@ Las tortas usan el rango de meses del selector (3M/6M/12M) terminando en el mes 
 
 - **Stock Critico** - Top 10 productos con stock por debajo del minimo, ordenados por % de stock (peor primero). Siempre muestra datos actuales independientemente del periodo.
 - **Alertas** - Hasta 8 alertas: facturas de venta vencidas, facturas de compra vencidas, gastos vencidos.
+
+## Saldos Pendientes
+
+Pendiente de Cobro/Pago, Alertas, Proximos Vencimientos y los Top 10 de deudas muestran el **saldo** del comprobante, no su total: total menos recibos u ordenes de pago confirmados menos notas de credito aplicadas. Un comprobante sin saldo no aparece ni se cuenta. El calculo esta en `src/modules/dashboard/pending-balance.ts`, sobre `shared/utils/invoice-balance.ts` (el mismo que usan los recibos).
+
+El saldo es siempre el actual: en un periodo historico se ven los comprobantes emitidos hasta ese mes con lo que se debe hoy.
 
 ## Filtro de Periodo
 

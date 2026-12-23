@@ -206,6 +206,8 @@ export interface PendingInvoice {
   pendingForeign: number | null;
   hasCae: boolean;
   afipEnabled: boolean;
+  /** La empresa tiene credencial ARCA activa: la ND/NC por diferencia de cambio se autoriza en ARCA */
+  arcaReady: boolean;
 }
 
 // Tipo para recibo con items y pagos
