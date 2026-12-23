@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { createReceiptSchema, paymentOrderPaymentSchema, receiptPaymentSchema } from './validators';
+import {
+  createPaymentOrderSchema,
+  createReceiptSchema,
+  paymentOrderPaymentSchema,
+  receiptPaymentSchema,
+} from './validators';
+import { ROUNDING_TOLERANCE_MESSAGE } from './rounding';
 
 // Helpers para armar pagos válidos según el método, sin repetir campos en cada test
 const basePayment = { amount: '1000.00' };
@@ -185,7 +191,65 @@ describe('createReceiptSchema - total con diferencia de cambio', () => {
 
   it('solo pesos: sigue exigiendo pagos iguales a lo imputado', () => {
     expect(createReceiptSchema.safeParse({ ...base, items: [pesos], payments: [cash('1000')] }).success).toBe(true);
-    expect(createReceiptSchema.safeParse({ ...base, items: [pesos], payments: [cash('999')] }).success).toBe(false);
+    expect(createReceiptSchema.safeParse({ ...base, items: [pesos], payments: [cash('998')] }).success).toBe(false);
+  });
+});
+
+describe('ajuste por redondeo de hasta $1', () => {
+  const ids = {
+    customerId: '11111111-1111-4111-8111-111111111111',
+    supplierId: '44444444-4444-4444-8444-444444444444',
+    invoiceId: '22222222-2222-4222-8222-222222222222',
+  };
+  const date = new Date(2026, 11, 8);
+  const transfer = (amount: string) => ({
+    paymentMethod: 'TRANSFER' as const,
+    amount,
+    bankAccountId: BANK_ACCOUNT_ID,
+  });
+
+  const op = (itemAmount: string, payAmount: string) =>
+    createPaymentOrderSchema.safeParse({
+      supplierId: ids.supplierId,
+      date,
+      items: [{ invoiceId: ids.invoiceId, amount: itemAmount }],
+      payments: [transfer(payAmount)],
+      withholdings: [],
+    });
+
+  const receipt = (itemAmount: string, payAmount: string) =>
+    createReceiptSchema.safeParse({
+      customerId: ids.customerId,
+      date,
+      items: [{ invoiceId: ids.invoiceId, amount: itemAmount }],
+      payments: [transfer(payAmount)],
+      withholdings: [],
+    });
+
+  it('OP: acepta ítem 86024.92 pagado con 86025', () => {
+    expect(op('86024.92', '86025').success).toBe(true);
+  });
+
+  it('OP: rechaza más de $1 de diferencia', () => {
+    const result = op('100', '101.01');
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      const issue = result.error.issues.find((i) => i.message === ROUNDING_TOLERANCE_MESSAGE);
+      expect(issue?.path).toEqual(['payments']);
+    }
+  });
+
+  it('recibo: acepta ítem 86024.92 cobrado con 86025', () => {
+    expect(receipt('86024.92', '86025').success).toBe(true);
+  });
+
+  it('recibo: rechaza más de $1 de diferencia', () => {
+    const result = receipt('100', '101.01');
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      const issue = result.error.issues.find((i) => i.message === ROUNDING_TOLERANCE_MESSAGE);
+      expect(issue?.path).toEqual(['payments']);
+    }
   });
 });
 
