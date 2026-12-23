@@ -827,7 +827,7 @@ Es la vía para corregir un recibo confirmado (no hay edición): anular y cargar
 |--------|-----------|---------|
 | Receipt.status | Siempre | Pasa a CANCELLED (queda como rastro) |
 | CashMovement (EXPENSE) | Si el pago tenía caja | Contramovimiento en la sesión **abierta** de la caja, decrementa expectedBalance. Sin sesión abierta → error |
-| BankMovement (WITHDRAWAL) | Por cada DEPOSIT del recibo | Contramovimiento con `receiptId`, decrementa balance bancario |
+| BankMovement (WITHDRAWAL) | Por cada DEPOSIT del recibo | Contramovimiento con `receiptId`, decrementa balance bancario. **Excepción:** un movimiento que el recibo había tomado (`ReceiptPayment.bankMovementId`) se libera sin contramovimiento y vuelve a "Falta recibo" |
 | Check.status | Cheques en PORTFOLIO | Pasan a VOIDED. Si alguno está depositado/endosado/etc. → error, se revierte primero desde Cheques |
 | Asiento Contable | Si tiene `journalEntryId` | DRAFT → se elimina. POSTED → contraasiento fechado hoy (`reverseJournalEntryForDocument`), original queda REVERSED |
 | SalesInvoice.status | Por cada factura del recibo | Recalcula con recibos CONFIRMED + NC aplicadas: PAID / PARTIAL_PAID / CONFIRMED |
@@ -836,6 +836,23 @@ Es la vía para corregir un recibo confirmado (no hay edición): anular y cargar
 Los cálculos de "cobrado" por factura excluyen recibos `CANCELLED` (pendientes de cobro, cashflow,
 dashboard, detalle y PDF de facturas, PDF de recibo). Al confirmar un recibo, el estado de la factura
 se calcula solo con recibos `CONFIRMED`.
+
+### Resumen Bancario y Pagos/Cobros desde Movimientos (Tesorería)
+
+Spec: `docs/superpowers/specs/2026-12-22-resumen-bancario-y-pagos-desde-movimientos-design.md`. Solo cuentas **ARS**.
+
+- **Cargar resumen** (detalle de cuenta): lee el archivo con la configuración de IA de la empresa, **una hoja por vez** (máx. 8; una imagen = 1), con reintento por hoja. Otro modelo/proveedor solo con autorización en pantalla (vale para las hojas restantes de ese resumen). Se unen las hojas, se controlan los saldos y se cruza contra los movimientos: mismo importe y sentido, ±5 días (`MATCH_WINDOW_DAYS`), uno a uno, gana la fecha más cercana, la referencia desempata, empate → elige el usuario.
+- **Estados del renglón:** Ya registrado (concilia y vincula al resumen, sin cambiar saldo), Nuevo (crea conciliado; con cuenta contable genera asiento propio), `{n} posibles: elegir` (cuenta las opciones libres; sin ninguna se muestra y se trata como "Ya cargado en otro resumen"), Ya cargado en otro resumen (se omite), débito de cheque propio (movimiento `DEBIT`, cheque a `CASHED`, sin asiento nuevo), fecha/importe ilegible (no se aplica). Un renglón cuyos únicos candidatos quedaron retenidos por otro renglón ambiguo también es ambiguo entre esos (no se crea como nuevo: duplicaría el movimiento). El destino "Orden de pago"/"Recibo" se filtra por tipo con la misma regla que valida el servidor (`documentDestinationAllowed` en `bank-statements/lib/destination.ts`). Un error de un renglón al aplicar (período cerrado, cuenta no imputable) lleva la fecha y descripción del renglón.
+- **Aplicar:** una transacción que revalida el cruce; si los movimientos cambiaron → "Los movimientos de la cuenta cambiaron mientras revisabas. Actualizá el resumen." y no aplica nada. El control de saldos se hace en el servidor sobre todo el resumen y pide confirmar solo si no cierran. Aplicar el mismo archivo dos veces se rechaza.
+- **Generar OP / recibo desde un movimiento:** movimiento libre (ARS, sin `paymentOrderId`/`receiptId`, sin cheque, sin reserva de borrador ajeno, que no sea transferencia entre cuentas propias: `internalTransfer`, "Es una transferencia entre cuentas propias"). Egresos `WITHDRAWAL`/`TRANSFER_OUT`/`DEBIT` → OP; ingresos `DEPOSIT`/`TRANSFER_IN` → recibo. El pago es una transferencia con `bankMovementId` (único) en `PaymentOrderPayment`/`ReceiptPayment`.
+- **Al tomar el movimiento** su asiento propio se revierte: contabilizado → contraasiento con la **fecha del movimiento**; borrador → se elimina; período cerrado (`lockedUntilDate` ≥ fecha) → no confirma.
+- **Confirmar normal:** se ofrece un movimiento libre coincidente (misma cuenta e importe, ±5 días), sin opción preseleccionada; "Crear un movimiento nuevo" mantiene el comportamiento anterior.
+- **Asignar cuenta contable:** cualquier movimiento libre en pesos (también comisiones, intereses, débitos); no disponible en cheques, vinculados a documento, reservados por un borrador, transferencias entre cuentas propias o con asiento propio (`journalEntryId`). Las listas de cuentas (movimiento manual, resumen, asignar cuenta) traen solo cuentas activas e imputables (`isLeaf`), y `createJournalEntryForBankMovement` rechaza otra: "La cuenta {código} {nombre} no es imputable". El asiento propio no se crea en período cerrado: "El período está cerrado hasta el DD/MM/YYYY: no se puede generar el asiento del movimiento" (movimiento manual, asignar cuenta o renglón del resumen con cuenta).
+- **Anular recibo:** libera el movimiento tomado (vuelve a "Falta recibo") sin contramovimiento; los movimientos que el recibo creó siguen generando contramovimiento.
+- **Desvincular documento** (`unlinkBankMovementFromDocument`) no se permite en un movimiento tomado por una forma de pago (`bankMovementId`): "Este movimiento lo usa el recibo R-…: anulá el recibo para liberarlo" / "Este movimiento lo usa la orden de pago OP-…: no se puede desvincular". Solo se desvinculan los vinculados a mano.
+- **Confirmar OP / recibo** (`confirmPaymentOrder`, `confirmReceipt`) devuelven `ActionResult` (`{ ok, error }`): en producción Next oculta el mensaje de lo que lanza una server action, y los motivos del rechazo (movimiento tomado, cambiado o con asiento de período cerrado, caja sin sesión, etc.) son `UserFacingError`.
+- **Transferencias entre cuentas propias** (`createBankTransfer`, banco→banco y banco→caja): sus movimientos llevan `internalTransfer = true`; el asiento de la transferencia no se enlaza (es uno para las dos patas). El cruce del resumen sí las encuentra (Ya registrado).
+- **Importar Excel** de movimientos ahora exige permiso `create`.
 
 ### Confirmar Orden de Pago
 

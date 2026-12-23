@@ -380,6 +380,8 @@ const basePaymentFields = {
   checkOwnership: z.enum(['OWN', 'THIRD_PARTY']).optional(),
   // Cheque de tercero (en cartera) a endosar cuando checkOwnership es THIRD_PARTY
   endorsedCheckId: z.string().uuid('Cheque inválido').optional().nullable(),
+  // Movimiento bancario existente que este pago toma en lugar de crear uno nuevo
+  bankMovementId: z.string().uuid('Movimiento inválido').optional().nullable(),
 };
 
 // Validaciones comunes para cheque/e-cheq como medio de pago
@@ -449,11 +451,31 @@ function refineFundsDestination(
   }
 }
 
+// Un pago que toma un movimiento bancario existente tiene que ser una transferencia con cuenta
+function refineMovementPayment(
+  data: { paymentMethod: string; bankMovementId?: string | null; bankAccountId?: string | null },
+  ctx: z.RefinementCtx
+) {
+  if (!data.bankMovementId) return;
+  if (data.paymentMethod !== 'TRANSFER') {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['paymentMethod'],
+      message: 'Un pago con movimiento bancario tiene que ser una transferencia',
+    });
+  }
+  // Para TRANSFER la cuenta ya la exige refineFundsDestination
+  if (data.paymentMethod !== 'TRANSFER' && !data.bankAccountId) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['bankAccountId'], message: 'Debe seleccionar la cuenta bancaria' });
+  }
+}
+
 // Schema para pago de recibo (forma de pago) — el emisor del cheque (cliente o tercero) es requerido
 export const receiptPaymentSchema = z.object(basePaymentFields).superRefine((data, ctx) => {
   refineCheckPayment(data, ctx, { requireDrawer: true });
   // En un cobro, la tarjeta de débito acredita siempre en una cuenta de la empresa
   refineFundsDestination(data, ctx, { requireBankForDebitCard: true });
+  refineMovementPayment(data, ctx);
 });
 
 // Schema para crear recibo
@@ -567,6 +589,7 @@ export const paymentOrderPaymentSchema = z
     // La tarjeta de débito puede ser de un socio (el dinero no sale del banco de la empresa,
     // se genera una cuota a devolverle), por eso acá no se exige cuenta bancaria
     refineFundsDestination(data, ctx, { requireBankForDebitCard: false });
+    refineMovementPayment(data, ctx);
   });
 
 // Schema para crear orden de pago

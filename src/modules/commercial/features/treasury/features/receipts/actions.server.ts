@@ -40,7 +40,16 @@ import {
   resolveInvoiceStatusByPaidAmount,
 } from '@/modules/commercial/shared/sales-invoice-status';
 import { checkPermission } from '@/shared/lib/permissions';
-import { arcaFailure } from '@/modules/commercial/features/sales/features/invoices/shared/arca-authorization.server';
+import { toActionResult, UserFacingError, type ActionResult } from '@/shared/utils/action-result';
+import type { MovementChoices } from '../../shared/bank-movement-usage/types';
+import { claimMovementForDocument } from '../../shared/bank-movement-usage/usage.server';
+import { splitReceiptMovements } from '../../shared/bank-movement-usage/rules';
+import {
+  assertChoicesBelongToDocument,
+  reservePaymentMovements,
+  rethrowMovementTaken,
+} from '../../shared/bank-movement-usage/reserve.server';
+import { arcaFailure, type ArcaFailure } from '@/modules/commercial/features/sales/features/invoices/shared/arca-authorization.server';
 
 // Campos para calcular el saldo de una factura (cobros + NC) y su moneda de referencia
 const INVOICE_BALANCE_SELECT = {
@@ -229,10 +238,14 @@ export async function createReceipt(rawData: CreateReceiptFormData) {
         })),
       });
 
+      // Los movimientos bancarios que los pagos toman quedan reservados por este borrador
+      await reservePaymentMovements(tx, { companyId, kind: 'RECEIPT', ownPaymentIds: [], payments: data.payments });
+
       // Crear pagos
       await tx.receiptPayment.createMany({
         data: data.payments.map((payment) => ({
           receiptId: newReceipt.id,
+          bankMovementId: payment.bankMovementId || null,
           paymentMethod: payment.paymentMethod,
           amount: new Prisma.Decimal(payment.amount),
           cashRegisterId: payment.cashRegisterId || null,
@@ -277,6 +290,7 @@ export async function createReceipt(rawData: CreateReceiptFormData) {
 
     return { success: true, id: receipt.id };
   } catch (error) {
+    rethrowMovementTaken(error);
     logger.error('Error al crear recibo', { data: { error } });
     if (error instanceof Error) {
       throw error;
@@ -285,16 +299,35 @@ export async function createReceipt(rawData: CreateReceiptFormData) {
   }
 }
 
+/** Resultado de confirmar: el rechazo de ARCA trae el detalle para mostrarlo en su diálogo */
+export type ConfirmReceiptResult = ActionResult<null> | { ok: false; error: string; arcaFailure: ArcaFailure };
+
 /**
  * Confirma un recibo de cobro (actualiza facturas y crea movimientos)
  */
-export async function confirmReceipt(receiptId: string) {
+export async function confirmReceipt(
+  receiptId: string,
+  movementChoices: MovementChoices = {}
+): Promise<ConfirmReceiptResult> {
   await checkPermission('commercial.treasury.receipts', 'approve', { redirect: true });
+  // En producción Next oculta el mensaje de lo que se lanza: el motivo del rechazo vuelve en el resultado.
+  let arca: ArcaFailure | null = null;
+  const result = await toActionResult(async () => {
+    const outcome = await confirmReceiptOrThrow(receiptId, movementChoices);
+    if (!outcome.success) arca = outcome.arca ? { error: outcome.error, arca: outcome.arca } : { error: outcome.error };
+    return null;
+  }, 'Error al confirmar recibo');
+  // Falló la autorización de ND/NC por diferencia de cambio en ARCA: no se confirmó nada
+  if (arca) return { ok: false, error: (arca as ArcaFailure).error, arcaFailure: arca };
+  return result;
+}
+
+async function confirmReceiptOrThrow(receiptId: string, movementChoices: MovementChoices) {
   const userId = await getCurrentUserId();
-  if (!userId) throw new Error('No autenticado');
+  if (!userId) throw new UserFacingError('No autenticado');
 
   const companyId = await getActiveCompanyId();
-  if (!companyId) throw new Error('No hay empresa activa');
+  if (!companyId) throw new UserFacingError('No hay empresa activa');
 
   try {
     // Obtener recibo con todos sus datos
@@ -321,8 +354,10 @@ export async function confirmReceipt(receiptId: string) {
     });
 
     if (!receipt) {
-      throw new Error('Recibo no encontrado o ya confirmado');
+      throw new UserFacingError('Recibo no encontrado o ya confirmado');
     }
+
+    assertChoicesBelongToDocument(movementChoices, receipt.payments.map((p) => p.id));
 
     // Diferencia de cambio (facturas en USD): ND si el dólar subió, NC si bajó.
     const exchangePlan = planExchangeDocuments(
@@ -359,7 +394,7 @@ export async function confirmReceipt(receiptId: string) {
         const item = receipt.items.find((i) => i.invoiceId === planned.invoiceId)!;
         const invoice = item.invoice;
         if (invoice.exchangeRate == null || item.exchangeRate == null || item.foreignAmount == null) {
-          throw new Error(`Faltan los datos de tipo de cambio del cobro de la factura ${invoice.fullNumber}`);
+          throw new UserFacingError(`Faltan los datos de tipo de cambio del cobro de la factura ${invoice.fullNumber}`);
         }
 
         const document = await createExchangeDifferenceDocument(tx, {
@@ -451,7 +486,7 @@ export async function confirmReceipt(receiptId: string) {
         // Un pago que mueve fondos debe tener destino. Sin él el recibo se confirmaría sin
         // movimiento de caja/banco y sin asiento contable, desfasando el saldo en silencio.
         if (FUNDS_MOVING_PAYMENT_METHODS.includes(payment.paymentMethod) && !payment.cashRegisterId && !payment.bankAccountId) {
-          throw new Error(
+          throw new UserFacingError(
             `El cobro con ${PAYMENT_METHOD_LABELS[payment.paymentMethod]} no tiene caja ni cuenta bancaria asignada. Corregí la forma de pago antes de confirmar.`
           );
         }
@@ -467,7 +502,7 @@ export async function confirmReceipt(receiptId: string) {
           });
 
           if (!activeSession) {
-            throw new Error('No hay sesión abierta para la caja seleccionada');
+            throw new UserFacingError('No hay sesión abierta para la caja seleccionada');
           }
 
           // Movimiento de caja
@@ -494,6 +529,21 @@ export async function confirmReceipt(receiptId: string) {
               },
             },
           });
+        } else if (
+          payment.bankAccountId &&
+          FUNDS_MOVING_PAYMENT_METHODS.includes(payment.paymentMethod) &&
+          (payment.bankMovementId ?? movementChoices[payment.id])
+        ) {
+          // El cobro toma un movimiento que ya está en el banco (resumen o carga manual):
+          // no se crea otro ni se toca el saldo, que ya lo refleja.
+          await claimMovementForDocument(tx, {
+            companyId,
+            userId,
+            movementId: (payment.bankMovementId ?? movementChoices[payment.id])!,
+            paymentId: payment.id,
+            document: { kind: 'RECEIPT', id: receiptId, fullNumber: receipt.fullNumber },
+            expected: { bankAccountId: payment.bankAccountId, amount: payment.amount },
+          });
         } else if (payment.bankAccountId && FUNDS_MOVING_PAYMENT_METHODS.includes(payment.paymentMethod)) {
           // Movimiento bancario. Sólo para medios que acreditan de inmediato: ni el cheque ni el
           // e-cheq suman saldo al cobrarse, van a cartera y recién impactan el banco al depositarse.
@@ -503,7 +553,7 @@ export async function confirmReceipt(receiptId: string) {
           });
 
           if (!bankAccount) {
-            throw new Error('La cuenta bancaria del cobro no existe. Corregí la forma de pago antes de confirmar.');
+            throw new UserFacingError('La cuenta bancaria del cobro no existe. Corregí la forma de pago antes de confirmar.');
           }
 
           await tx.bankMovement.create({
@@ -576,7 +626,7 @@ export async function confirmReceipt(receiptId: string) {
       } catch (error) {
         // Re-lanzar errores de período bloqueado (el usuario debe saberlo)
         if (error instanceof Error && error.message.includes('período está cerrado')) {
-          throw error;
+          throw error instanceof UserFacingError ? error : new UserFacingError(error.message);
         }
         logger.warn('No se pudo generar asiento contable para recibo', {
           data: { receiptId, error },
@@ -604,6 +654,7 @@ export async function confirmReceipt(receiptId: string) {
 
     return { success: true as const };
   } catch (error) {
+    rethrowMovementTaken(error);
     logger.error('Error al confirmar recibo', { data: { error, receiptId } });
     // Los errores de ARCA se devuelven (en producción Next oculta el mensaje de los que se tiran)
     const failure = arcaFailure(error);
@@ -645,13 +696,15 @@ export async function cancelReceipt(receiptId: string) {
           select: {
             id: true,
             amount: true,
+            paymentMethod: true,
+            bankAccountId: true,
+            bankMovementId: true,
             cashRegisterId: true,
             cashRegister: { select: { name: true } },
           },
         },
         bankMovements: {
-          where: { type: 'DEPOSIT' },
-          select: { id: true, bankAccountId: true, amount: true },
+          select: { id: true, bankAccountId: true, amount: true, type: true },
         },
       },
     });
@@ -716,8 +769,23 @@ export async function cancelReceipt(receiptId: string) {
         });
       }
 
-      // 3. Contramovimientos bancarios de los depósitos que generó el recibo
-      for (const movement of receipt.bankMovements) {
+      // 3. Movimientos bancarios: los depósitos que generó el recibo se contramueven; los que
+      // tomó (de un resumen o vinculados a mano) solo se liberan, sin tocar el saldo
+      const { created, reused } = splitReceiptMovements(
+        receipt.payments.map((p) => ({ ...p, amount: Number(p.amount) })),
+        receipt.bankMovements.map((m) => ({ ...m, amount: Number(m.amount) }))
+      );
+      for (const movementId of reused) {
+        await tx.bankMovement.update({
+          where: { id: movementId },
+          data: { receiptId: null, pendingDocument: 'RECEIPT' },
+        });
+      }
+      await tx.receiptPayment.updateMany({
+        where: { receiptId: receipt.id },
+        data: { bankMovementId: null },
+      });
+      for (const movement of receipt.bankMovements.filter((m) => created.includes(m.id))) {
         await tx.bankMovement.create({
           data: {
             companyId,

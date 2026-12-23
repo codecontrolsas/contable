@@ -151,6 +151,7 @@ model Company {
   cashMovements        CashMovement[]
   bankAccounts         BankAccount[]
   bankMovements        BankMovement[]
+  bankStatements       BankStatement[]
   receipts             Receipt[]
   paymentOrders        PaymentOrder[]
 
@@ -393,6 +394,7 @@ model JournalEntry {
   purchaseInvoices           PurchaseInvoice[]
   receipts                   Receipt[]
   paymentOrders              PaymentOrder[]
+  bankMovements              BankMovement[]
   expenses                   Expense[]
   fiscalYearAsClosingEntry   FiscalYear?        @relation("FiscalYearClosingEntry")
   fiscalYearAsOpeningEntry   FiscalYear?        @relation("FiscalYearOpeningEntry")
@@ -3135,6 +3137,7 @@ model BankAccount {
   company              Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
   account              Account?              @relation(fields: [accountId], references: [id])
   movements            BankMovement[]
+  statements           BankStatement[]
   receiptPayments      ReceiptPayment[]
   paymentOrderPayments PaymentOrderPayment[]
   checks               Check[]
@@ -3175,11 +3178,29 @@ model BankMovement {
   reconciledAt DateTime? @map("reconciled_at")
   reconciledBy String?   @map("reconciled_by")
 
-  bankAccount  BankAccount   @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
-  company      Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  receipt      Receipt?      @relation(fields: [receiptId], references: [id])
-  paymentOrder PaymentOrder? @relation(fields: [paymentOrderId], references: [id])
-  check        Check?
+  // Resumen bancario del que se importó el movimiento
+  statementId String? @map("statement_id") @db.Uuid
+
+  // Asiento contable propio del movimiento (movimientos manuales)
+  journalEntryId String? @unique @map("journal_entry_id") @db.Uuid
+
+  // Documento que falta generar a partir del movimiento y CUIT de la contraparte
+  pendingDocument   BankMovementPendingDocument? @map("pending_document")
+  counterpartyTaxId String?                      @map("counterparty_tax_id")
+
+  // Pata de una transferencia entre cuentas propias (banco→banco o banco→caja): su asiento se
+  // registra con la transferencia, así que no genera OP/recibo ni se le asigna cuenta
+  internalTransfer Boolean @default(false) @map("internal_transfer")
+
+  bankAccount         BankAccount          @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
+  company             Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  receipt             Receipt?             @relation(fields: [receiptId], references: [id])
+  paymentOrder        PaymentOrder?        @relation(fields: [paymentOrderId], references: [id])
+  statement           BankStatement?       @relation(fields: [statementId], references: [id], onDelete: SetNull)
+  journalEntry        JournalEntry?        @relation(fields: [journalEntryId], references: [id], onDelete: SetNull)
+  check               Check?
+  paymentOrderPayment PaymentOrderPayment?
+  receiptPayment      ReceiptPayment?
 
   createdBy String   @map("created_by")
   createdAt DateTime @default(now()) @map("created_at")
@@ -3188,7 +3209,41 @@ model BankMovement {
   @@index([companyId, date])
   @@index([bankAccountId, date])
   @@index([reconciled])
+  @@index([statementId])
   @@map("bank_movements")
+}
+
+enum BankMovementPendingDocument {
+  PAYMENT_ORDER
+  RECEIPT
+
+  @@map("bank_movement_pending_document")
+}
+
+// Resumen bancario leído con IA (cabecera; los movimientos cuelgan de BankMovement.statementId)
+model BankStatement {
+  id            String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId     String @map("company_id") @db.Uuid
+  bankAccountId String @map("bank_account_id") @db.Uuid
+
+  periodFrom       DateTime? @map("period_from")
+  periodTo         DateTime? @map("period_to")
+  openingBalance   Decimal?  @map("opening_balance") @db.Decimal(15, 2)
+  closingBalance   Decimal?  @map("closing_balance") @db.Decimal(15, 2)
+  balanceConfirmed Boolean   @default(false) @map("balance_confirmed")
+
+  fileKey  String @map("file_key")
+  fileName String @map("file_name")
+
+  company     Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  bankAccount BankAccount    @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
+  movements   BankMovement[]
+
+  createdBy String   @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([companyId, bankAccountId])
+  @@map("bank_statements")
 }
 
 // ============================================
@@ -3266,6 +3321,8 @@ model ReceiptPayment {
   // Datos específicos según método
   cashRegisterId String? @map("cash_register_id") @db.Uuid
   bankAccountId  String? @map("bank_account_id") @db.Uuid
+  // Movimiento bancario existente al que se imputa el pago (en vez de crear uno nuevo)
+  bankMovementId String? @unique @map("bank_movement_id") @db.Uuid
   checkNumber    String? @map("check_number")
   cardLast4      String? @map("card_last4")
   reference      String? // Referencia adicional
@@ -3280,6 +3337,7 @@ model ReceiptPayment {
   receipt      Receipt       @relation(fields: [receiptId], references: [id], onDelete: Cascade)
   cashRegister CashRegister? @relation(fields: [cashRegisterId], references: [id])
   bankAccount  BankAccount?  @relation(fields: [bankAccountId], references: [id])
+  bankMovement BankMovement? @relation(fields: [bankMovementId], references: [id], onDelete: SetNull)
   check        Check?
 
   @@map("receipt_payments")
@@ -3361,6 +3419,8 @@ model PaymentOrderPayment {
   // Datos específicos según método
   cashRegisterId String? @map("cash_register_id") @db.Uuid
   bankAccountId  String? @map("bank_account_id") @db.Uuid
+  // Movimiento bancario existente al que se imputa el pago (en vez de crear uno nuevo)
+  bankMovementId String? @unique @map("bank_movement_id") @db.Uuid
   checkNumber    String? @map("check_number")
   cardLast4      String? @map("card_last4")
   reference      String? // Referencia adicional
@@ -3382,6 +3442,7 @@ model PaymentOrderPayment {
   paymentOrder PaymentOrder  @relation(fields: [paymentOrderId], references: [id], onDelete: Cascade)
   cashRegister CashRegister? @relation(fields: [cashRegisterId], references: [id])
   bankAccount  BankAccount?  @relation(fields: [bankAccountId], references: [id])
+  bankMovement BankMovement? @relation(fields: [bankMovementId], references: [id], onDelete: SetNull)
   check        Check?
   card         Card?         @relation(fields: [cardId], references: [id])
 

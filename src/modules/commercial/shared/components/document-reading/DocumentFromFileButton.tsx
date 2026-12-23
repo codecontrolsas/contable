@@ -7,16 +7,18 @@ interface DocumentFromFileButtonProps {
   href: string;
   /** Hay un proveedor de IA configurado y usable para la empresa. */
   configured: boolean;
+  /** Texto del botón. */
+  label?: string;
 }
 
 /** "Cargar desde archivo": habilitado con IA configurada; si no, deshabilitado con la salida a la configuración. */
-export function DocumentFromFileButton({ href, configured }: DocumentFromFileButtonProps) {
+export function DocumentFromFileButton({ href, configured, label = 'Cargar desde archivo' }: DocumentFromFileButtonProps) {
   if (configured) {
     return (
       <Button asChild variant="outline">
         <Link href={href}>
           <FileUp className="mr-2 h-4 w-4" />
-          Cargar desde archivo
+          {label}
         </Link>
       </Button>
     );
@@ -26,7 +28,7 @@ export function DocumentFromFileButton({ href, configured }: DocumentFromFileBut
     <div className="flex flex-col items-start gap-1">
       <Button variant="outline" disabled>
         <FileUp className="mr-2 h-4 w-4" />
-        Cargar desde archivo
+        {label}
       </Button>
       <PermissionGuard
         module="company.general.users"

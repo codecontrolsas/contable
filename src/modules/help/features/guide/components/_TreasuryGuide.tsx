@@ -30,6 +30,8 @@ import {
 } from '@/shared/components/ui/card';
 import { Separator } from '@/shared/components/ui/separator';
 
+import { _TreasuryStatementGuide } from './_TreasuryStatementGuide';
+
 export function _TreasuryGuide() {
   return (
     <div className="space-y-6">
@@ -135,6 +137,9 @@ export function _TreasuryGuide() {
           </ul>
         </CardContent>
       </Card>
+
+      {/* Resumen bancario, pagos/cobros desde movimientos, asignar cuenta */}
+      <_TreasuryStatementGuide />
 
       {/* Exportar Movimientos a Excel */}
       <Card>
@@ -258,7 +263,9 @@ export function _TreasuryGuide() {
           <p className="text-sm text-muted-foreground">
             La transferencia actualiza los saldos de ambas cuentas y genera
             el asiento contable correspondiente si ambas cuentas tienen
-            cuenta contable asociada.
+            cuenta contable asociada. Sus movimientos quedan marcados como
+            transferencia entre cuentas propias: no generan orden de pago ni
+            recibo ni se les asigna otra cuenta contable.
           </p>
         </CardContent>
       </Card>
