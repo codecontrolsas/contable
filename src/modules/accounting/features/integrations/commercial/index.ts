@@ -36,30 +36,15 @@ import { UserFacingError } from '@/shared/utils/action-result';
 import { isCreditNote } from '@/modules/commercial/shared/voucher-utils';
 import { resolveReceiptPaymentAccountId } from './payment-accounts';
 import { buildReversalLines } from './reversal';
-import { IN_BOOKS } from '@/modules/accounting/shared/utils/book-entries';
+import { buildRoundingLine } from './rounding';
+import type { JournalEntryLineInput, PrismaTransactionClient } from './types';
 
-// Tipo para el cliente de transacción de Prisma
-type PrismaTransactionClient = Omit<
-  typeof prisma,
-  '$connect' | '$disconnect' | '$on' | '$transaction' | '$use' | '$extends'
->;
+export { assertRoundingAccountReady, buildRoundingLine, ROUNDING_ACCOUNT_MISSING_MESSAGE } from './rounding';
+import { IN_BOOKS } from '@/modules/accounting/shared/utils/book-entries';
 
 // ============================================
 // TIPOS
 // ============================================
-
-interface JournalEntryLineInput {
-  accountId: string;
-  debit: number;
-  credit: number;
-  description: string;
-  customerId?: string;
-  supplierId?: string;
-  costCenterId?: string;
-  currency?: string;
-  originalAmount?: number;
-  exchangeRate?: number;
-}
 
 interface CreateJournalEntryInput {
   companyId: string;
@@ -575,6 +560,7 @@ export async function createJournalEntryForReceipt(
         fullNumber: true,
         date: true,
         totalAmount: true,
+        roundingAdjustment: true,
         customer: { select: { name: true } },
         payments: {
           select: {
@@ -669,6 +655,26 @@ export async function createJournalEntryForReceipt(
         credit: 0,
         description: `Ret. ${withholding.taxType} sufrida - ${receipt.fullNumber}`,
       });
+    }
+
+    // Ajuste por redondeo (hasta $1): lo valida assertRoundingAccountReady al confirmar
+    const roundingAdjustment = Number(receipt.roundingAdjustment);
+    if (roundingAdjustment !== 0) {
+      const roundingLine = settings.roundingDifferencesAccountId
+        ? buildRoundingLine({
+            kind: 'RECEIPT',
+            adjustment: roundingAdjustment,
+            accountId: settings.roundingDifferencesAccountId,
+            documentNumber: receipt.fullNumber,
+          })
+        : null;
+      if (roundingLine) {
+        lines.push(roundingLine);
+      } else {
+        logger.warn('Recibo con ajuste por redondeo y sin cuenta de Diferencias por redondeo configurada', {
+          data: { receiptId, companyId, roundingAdjustment },
+        });
+      }
     }
 
     if (lines.length < 2) {
@@ -828,6 +834,7 @@ export async function createJournalEntryForPaymentOrder(
         fullNumber: true,
         date: true,
         totalAmount: true,
+        roundingAdjustment: true,
         supplier: {
           select: {
             businessName: true,
@@ -918,6 +925,26 @@ export async function createJournalEntryForPaymentOrder(
         credit: whAmount,
         description: `Ret. ${withholding.taxType} emitida - ${paymentOrder.fullNumber}`,
       });
+    }
+
+    // Ajuste por redondeo (hasta $1): lo valida assertRoundingAccountReady al confirmar
+    const roundingAdjustment = Number(paymentOrder.roundingAdjustment);
+    if (roundingAdjustment !== 0) {
+      const roundingLine = settings.roundingDifferencesAccountId
+        ? buildRoundingLine({
+            kind: 'PAYMENT_ORDER',
+            adjustment: roundingAdjustment,
+            accountId: settings.roundingDifferencesAccountId,
+            documentNumber: paymentOrder.fullNumber,
+          })
+        : null;
+      if (roundingLine) {
+        lines.push(roundingLine);
+      } else {
+        logger.warn('Orden de pago con ajuste por redondeo y sin cuenta de Diferencias por redondeo configurada', {
+          data: { paymentOrderId, companyId, roundingAdjustment },
+        });
+      }
     }
 
     if (lines.length < 2) {
