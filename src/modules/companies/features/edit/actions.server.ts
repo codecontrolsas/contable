@@ -4,6 +4,7 @@ import { getCurrentUserId } from '@/shared/lib/current-user';
 import { prisma } from '@/shared/lib/prisma';
 import { logger } from '@/shared/lib/logger';
 import { revalidateCompanyRoutes } from '@/modules/companies/shared/utils';
+import { normalizeCompanyTaxId } from '@/modules/companies/shared/tax-id';
 import type { CreateCompanyInput } from '../create/actions.server';
 
 export interface UpdateCompanyInput extends Partial<CreateCompanyInput> {
@@ -17,6 +18,10 @@ export interface UpdateCompanyInput extends Partial<CreateCompanyInput> {
 export async function updateCompany(companyId: string, input: UpdateCompanyInput) {
   const userId = await getCurrentUserId();
   if (!userId) throw new Error('No autenticado');
+
+  // Solo se valida si viene el CUIT: una actualización parcial sin taxId no lo toca; '' lo borra
+  const taxId = input.taxId === undefined ? undefined : normalizeCompanyTaxId(input.taxId, input.country);
+  if (taxId && !taxId.ok) throw new Error(taxId.error);
 
   try {
     // Verificar que el usuario es owner
@@ -34,7 +39,7 @@ export async function updateCompany(companyId: string, input: UpdateCompanyInput
       where: { id: companyId },
       data: {
         name: input.name,
-        taxId: input.taxId,
+        taxId: taxId?.ok ? taxId.value : undefined,
         taxStatus: input.taxStatus,
         description: input.description,
         email: input.email,

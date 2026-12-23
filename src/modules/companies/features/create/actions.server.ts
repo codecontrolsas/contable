@@ -4,6 +4,7 @@ import { getCurrentUserId } from '@/shared/lib/current-user';
 import { prisma } from '@/shared/lib/prisma';
 import { logger } from '@/shared/lib/logger';
 import { revalidateCompanyRoutes } from '@/modules/companies/shared/utils';
+import { normalizeCompanyTaxId } from '@/modules/companies/shared/tax-id';
 
 import { TaxStatus } from '@/generated/prisma/enums';
 
@@ -28,6 +29,9 @@ export async function createCompany(input: CreateCompanyInput) {
   const userId = await getCurrentUserId();
   if (!userId) throw new Error('No autenticado');
 
+  const taxId = normalizeCompanyTaxId(input.taxId, input.country);
+  if (!taxId.ok) throw new Error(taxId.error);
+
   try {
     // Generar slug desde el nombre
     const slug = input.name
@@ -51,7 +55,7 @@ export async function createCompany(input: CreateCompanyInput) {
         data: {
           name: input.name,
           slug: finalSlug,
-          taxId: input.taxId,
+          taxId: taxId.value,
           taxStatus: input.taxStatus,
           description: input.description,
           email: input.email,

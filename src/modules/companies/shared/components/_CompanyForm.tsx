@@ -25,22 +25,30 @@ import { Textarea } from '@/shared/components/ui/textarea';
 
 import { useProvinces, useCitiesByProvince } from '@/shared/hooks/useGeography';
 
+import { normalizeCompanyTaxId } from '../tax-id';
+
 import { createCompany } from '../../features/create/actions.server';
 import { updateCompany } from '../../features/edit/actions.server';
 
-const companySchema = z.object({
-  name: z.string().min(2, 'El nombre debe tener al menos 2 caracteres'),
-  taxId: z.string().optional(),
-  taxStatus: z.nativeEnum(TaxStatus).optional(),
-  description: z.string().optional(),
-  email: z.string().email('Email inválido').optional().or(z.literal('')),
-  phone: z.string().optional(),
-  address: z.string().optional(),
-  country: z.string().optional(),
-  industry: z.enum([INDUSTRY_TYPES.GENERAL, INDUSTRY_TYPES.AUTO_PARTS]).optional(),
-  provinceId: z.union([z.coerce.number().int(), z.undefined()]),
-  cityId: z.union([z.coerce.number().int(), z.undefined()]),
-});
+const companySchema = z
+  .object({
+    name: z.string().min(2, 'El nombre debe tener al menos 2 caracteres'),
+    taxId: z.string().optional(),
+    taxStatus: z.nativeEnum(TaxStatus).optional(),
+    description: z.string().optional(),
+    email: z.string().email('Email inválido').optional().or(z.literal('')),
+    phone: z.string().optional(),
+    address: z.string().optional(),
+    country: z.string().optional(),
+    industry: z.enum([INDUSTRY_TYPES.GENERAL, INDUSTRY_TYPES.AUTO_PARTS]).optional(),
+    provinceId: z.union([z.coerce.number().int(), z.undefined()]),
+    cityId: z.union([z.coerce.number().int(), z.undefined()]),
+  })
+  .superRefine((data, ctx) => {
+    // En Argentina el CUIT tiene que ser válido: ARCA lo rechaza si le falta el dígito verificador
+    const taxId = normalizeCompanyTaxId(data.taxId, data.country);
+    if (!taxId.ok) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['taxId'], message: taxId.error });
+  });
 
 type CompanyFormData = z.infer<typeof companySchema>;
 
@@ -78,7 +86,7 @@ export function _CompanyForm({
 
   useEffect(() => {
     if (!provinceId) {
-      form.setValue('cityId', null as any);
+      form.setValue('cityId', undefined);
     }
   }, [provinceId, form.setValue]);
 
@@ -88,7 +96,8 @@ export function _CompanyForm({
     try {
       const input = {
         name: formData.name,
-        taxId: formData.taxId || undefined,
+        // Se manda tal cual: vacío borra el CUIT al editar (undefined = no tocarlo)
+        taxId: formData.taxId ?? '',
         taxStatus: formData.taxStatus as TaxStatus | undefined,
         description: formData.description || undefined,
         email: formData.email || undefined,
@@ -145,9 +154,15 @@ export function _CompanyForm({
           <Input
             id="taxId"
             data-testid="company-taxid-input"
+            placeholder="30-71234567-1"
             {...form.register('taxId')}
             disabled={isLoading}
           />
+          {form.formState.errors.taxId && (
+            <p data-testid="company-taxid-error" className="text-sm text-destructive">
+              {form.formState.errors.taxId.message}
+            </p>
+          )}
         </div>
 
         {/* Tipo de Contribuyente */}
