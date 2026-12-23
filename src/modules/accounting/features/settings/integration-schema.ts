@@ -20,6 +20,7 @@ export const commercialIntegrationSchema = z.object({
   defaultBankAccountId: accountField,
   expensesAccountId: accountField,
   resultAccountId: accountField,
+  roundingDifferencesAccountId: accountField,
   withholdingIvaEmittedAccountId: accountField,
   withholdingGananciasEmittedAccountId: accountField,
   withholdingIibbEmittedAccountId: accountField,

@@ -234,6 +234,7 @@ Receipt (Recibo)
 │   ├── rate
 │   └── amount
 │
+├── roundingAdjustment          # Decimal(15,2), default 0: ajuste por redondeo (±$1)
 └── journalEntryId              # Asiento contable generado
 ```
 
@@ -260,6 +261,7 @@ PaymentOrder (OP)
 │   ├── rate
 │   └── amount
 │
+├── roundingAdjustment          # Decimal(15,2), default 0: ajuste por redondeo (±$1)
 └── journalEntryId
 ```
 
@@ -820,7 +822,7 @@ OC con 3 líneas:
 | CashMovement (INCOME) | Si pago en efectivo | Crea movimiento, incrementa expectedBalance |
 | BankMovement (DEPOSIT) | Si pago por transferencia | Crea movimiento, incrementa balance bancario |
 | Check (THIRD_PARTY) | Si pago con cheque | Crea cheque en estado PORTFOLIO |
-| Asiento Contable | Siempre | Dr: Caja/Banco + Ret. Sufridas → Cr: Ctas por Cobrar |
+| Asiento Contable | Siempre | Dr: Caja/Banco + Ret. Sufridas → Cr: Ctas por Cobrar. Con ajuste por redondeo: ajuste < 0 → Cr Diferencias por redondeo; ajuste > 0 → Dr Diferencias por redondeo |
 | ND por diferencia de cambio | Ítem USD con diferencia > 0 | Crea ND CONFIRMED con asiento, la cobra en el mismo recibo (ReceiptItem), ND → PAID |
 | NC por diferencia de cambio | Ítem USD con diferencia < 0 | Crea NC CONFIRMED con asiento, la imputa a la factura (SalesCreditNoteApplication), NC → PAID |
 
@@ -869,7 +871,17 @@ Spec: `docs/superpowers/specs/2026-12-22-resumen-bancario-y-pagos-desde-movimien
 | CashMovement (EXPENSE) | Si pago en efectivo | Crea movimiento, decrementa expectedBalance |
 | BankMovement (WITHDRAWAL) | Si pago por transferencia | Crea movimiento, decrementa balance bancario |
 | Check (OWN) | Si pago con cheque | Crea cheque propio estado DELIVERED |
-| Asiento Contable | Siempre | Dr: Ctas por Pagar → Cr: Caja/Banco + Ret. Emitidas |
+| Asiento Contable | Siempre | Dr: Ctas por Pagar → Cr: Caja/Banco + Ret. Emitidas. Con ajuste por redondeo: ajuste < 0 → Dr Diferencias por redondeo; ajuste > 0 → Haber |
+
+### Ajuste por Redondeo en OP y Recibos
+
+Spec: `docs/superpowers/specs/2026-12-23-ajuste-por-redondeo-op-recibos-design.md`.
+
+- `roundingAdjustment` (Decimal(15,2), default 0) en `PaymentOrder` y `Receipt` = imputado − (pagos + retenciones). Negativo = se pagó/cobró de más. Se admite hasta **$1 inclusive** en ambos sentidos; más se rechaza: "La diferencia entre facturas y pagos + retenciones supera $1 de redondeo". Las OP de devolución a socios quedan fuera (siempre 0).
+- La factura/gasto se cancela completa (el ítem imputa todo el pendiente). Ejemplo: factura con 86.024,92 pendientes pagada con transferencia de 86.025 → ajuste −0,08 → Dr Proveedores 86.024,92 + Dr Diferencias por redondeo 0,08 = Cr Banco 86.025.
+- Asiento contra `AccountingSettings.roundingDifferencesAccountId` ("Cuenta de Diferencias por Redondeo"). OP: ajuste negativo → Debe, positivo → Haber. Recibo: negativo → Haber, positivo → Debe.
+- Confirmar con ajuste ≠ 0 y sin esa cuenta se bloquea ("Configurá la cuenta de Diferencias por redondeo en Contabilidad → Configuración para confirmar documentos con ajuste por redondeo") **solo si la empresa lleva libros en la app** (hay `AccountingSettings` y la cuenta de Proveedores (OP) / Clientes (recibo) configurada; no depende de que el módulo Contabilidad esté activo, igual que el armado del asiento); si no, confirma sin asiento, como antes.
+- UI: los formularios muestran "Ajuste por redondeo" en ámbar cuando 0 < |diferencia| ≤ $1 y permiten guardar; el detalle y el PDF lo muestran si es ≠ 0. Los recibos no se editan.
 
 ---
 

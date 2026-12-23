@@ -289,11 +289,11 @@ Resolucion: Owner/Developer → acceso total. Otros → rol base + overrides ind
 | `BankAccount` | Cuenta bancaria (type, status, balance) |
 | `BankMovement` | Movimiento bancario (type: DEBIT/CREDIT, amount). Suma `statementId` (resumen de origen), `journalEntryId` (asiento propio, único), `pendingDocument` (`PAYMENT_ORDER`/`RECEIPT`: documento que falta), `counterpartyTaxId` e `internalTransfer` (pata de una transferencia entre cuentas propias: no genera OP/recibo ni se le asigna cuenta; migración `20261222200000` la marca en los existentes por la referencia `TRF-AAAAMMDD-…` o por el asiento "Transferencia bancaria - …"/"Transferencia banco→caja - …") |
 | `BankStatement` | Resumen bancario cargado: empresa, cuenta, período, saldos inicial/final, `balanceConfirmed`, archivo (`fileKey`, `fileName`), usuario y fecha. 1←N `BankMovement` |
-| `Receipt` | Recibo de cobro (clientId, status, total) |
+| `Receipt` | Recibo de cobro (clientId, status, total, `roundingAdjustment` Decimal(15,2) default 0: ajuste por redondeo de hasta $1) |
 | `ReceiptItem` | Facturas aplicadas al recibo; en facturas USD guarda exchangeRate (TC de cobro), foreignAmount y exchangeDifference |
 | `ReceiptPayment` | Medios de pago del recibo; `bankMovementId` (único) cuando el cobro toma un movimiento bancario existente |
 | `ReceiptWithholding` | Retenciones del recibo |
-| `PaymentOrder` | Orden de pago (supplierId, status, total) |
+| `PaymentOrder` | Orden de pago (supplierId, status, total, `roundingAdjustment` Decimal(15,2) default 0: ajuste por redondeo de hasta $1) |
 | `PaymentOrderItem` | Facturas aplicadas a la OP |
 | `PaymentOrderPayment` | Medios de pago de la OP; `bankMovementId` (único) cuando el pago toma un movimiento bancario existente |
 | `PaymentOrderWithholding` | Retenciones de la OP |
@@ -334,7 +334,7 @@ La migración `20261222180000_bank_statements_and_movement_usage` vincula los mo
 | `Account` | Cuenta contable (arbol) | code, name, type, nature, parentId, level |
 | `JournalEntry` | Asiento contable | number, date, description, status, isAutomatic, reversedById |
 | `JournalEntryLine` | Linea de asiento | accountId, debit, credit, description |
-| `AccountingSettings` | Config contable | salesAccountId, purchasesAccountId, vatAccountId, fixedAssetAccountId, depreciationExpenseAccountId, lockedUntilDate, etc. |
+| `AccountingSettings` | Config contable | salesAccountId, purchasesAccountId, vatAccountId, fixedAssetAccountId, depreciationExpenseAccountId, lockedUntilDate, roundingDifferencesAccountId (contrapartida del ajuste por redondeo), etc. |
 | `CompanyDocumentAiSettings` | Lectura con IA por empresa (1:1 con Company; no es contable) | provider (`anthropic`, `minimax`, `xai`, `deepseek`), model, claves cifradas por proveedor (`anthropic_key`, `minimax_key`, `xai_key`, `deepseek_key` y sus `*_last4`; solo se exponen los ultimos 4), companyId unico |
 | `RecurringEntry` | Asiento recurrente | frequency, nextExecution, templateLines |
 | `RecurringEntryLine` | Linea de asiento recurrente | accountId, debitAmount, creditAmount |

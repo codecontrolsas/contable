@@ -51,6 +51,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         fullNumber: true,
         date: true,
         totalAmount: true,
+        roundingAdjustment: true,
         notes: true,
         status: true,
         customer: {

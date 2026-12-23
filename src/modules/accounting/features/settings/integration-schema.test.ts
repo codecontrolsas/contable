@@ -28,6 +28,12 @@ describe('integrationDefaults', () => {
 });
 
 describe('commercialIntegrationSchema', () => {
+  it('incluye la cuenta de diferencias por redondeo', () => {
+    expect(keys).toContain('roundingDifferencesAccountId');
+    expect(integrationDefaults({ roundingDifferencesAccountId: 'abc' }).roundingDifferencesAccountId).toBe('abc');
+    expect(integrationDefaults(null).roundingDifferencesAccountId).toBeNull();
+  });
+
   it('incluye las cuentas de percepciones percibidas y sufridas', () => {
     expect(keys).toEqual(
       expect.arrayContaining([
