@@ -34,14 +34,19 @@ import {
   SelectValue,
 } from '@/shared/components/ui/select';
 
+import { unwrapActionResult } from '@/shared/utils/action-result';
+
 import { generateArcaCsr, type ArcaCredentialRow, type ArcaEnvironment } from '../actions.server';
 import { ARCA_ENVIRONMENT_LABELS } from '../constants';
 import { ArcaCertificateUpload } from './_ArcaCertificateUpload';
+import { ArcaCompanyCuitNotice } from './_ArcaCompanyCuitNotice';
 import { ArcaImportKeyPair } from './_ArcaImportKeyPair';
 
 interface Props {
   credentials: ArcaCredentialRow[];
+  companyId: string;
   companyCuit: string;
+  companyCuitValid: boolean;
 }
 
 function downloadText(filename: string, content: string) {
@@ -54,7 +59,7 @@ function downloadText(filename: string, content: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function ArcaCsrWizard({ credentials, companyCuit }: Props) {
+export function ArcaCsrWizard({ credentials, companyId, companyCuit, companyCuitValid }: Props) {
   const router = useRouter();
   const { hasPermission } = usePermissions();
   const [environment, setEnvironment] = useState<ArcaEnvironment>('HOMOLOGACION');
@@ -66,7 +71,7 @@ export function ArcaCsrWizard({ credentials, companyCuit }: Props) {
   const fileAlias = alias.trim().replace(/\s+/g, '-');
 
   const generate = useMutation({
-    mutationFn: () => generateArcaCsr({ environment, alias }),
+    mutationFn: async () => unwrapActionResult(await generateArcaCsr({ environment, alias })),
     onSuccess: ({ credentialId: id, csrPem }) => {
       downloadText(`arca-${fileAlias}.csr`, csrPem);
       setCredentialId(id);
@@ -85,10 +90,11 @@ export function ArcaCsrWizard({ credentials, companyCuit }: Props) {
       <CardHeader>
         <CardTitle>Configurar un certificado</CardTitle>
         <CardDescription>
-          {companyCuit ? `CUIT de la empresa: ${companyCuit}` : 'La empresa todavía no tiene CUIT cargado.'}
+          {companyCuitValid ? `CUIT de la empresa: ${companyCuit}` : 'Hace falta un CUIT válido en los datos de la empresa.'}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
+        {!companyCuitValid && <ArcaCompanyCuitNotice companyId={companyId} companyCuit={companyCuit} />}
         <section className="space-y-3">
           <h4 className="font-medium">1. Generar la solicitud</h4>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -112,7 +118,10 @@ export function ArcaCsrWizard({ credentials, companyCuit }: Props) {
               <Input id="arca-alias" value={alias} onChange={(e) => setAlias(e.target.value)} maxLength={60} />
             </div>
           </div>
-          <Button onClick={requestGenerate} disabled={generate.isPending || alias.trim().length < 3}>
+          <Button
+            onClick={requestGenerate}
+            disabled={!companyCuitValid || generate.isPending || alias.trim().length < 3}
+          >
             <Download className="mr-2 h-4 w-4" />
             {generate.isPending ? 'Generando...' : 'Generar solicitud (.csr)'}
           </Button>
@@ -153,7 +162,7 @@ export function ArcaCsrWizard({ credentials, companyCuit }: Props) {
             </Button>
           </CollapsibleTrigger>
           <CollapsibleContent className="pt-3">
-            <ArcaImportKeyPair />
+            <ArcaImportKeyPair cuitValid={companyCuitValid} />
           </CollapsibleContent>
         </Collapsible>
       </CardContent>

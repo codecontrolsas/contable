@@ -14,11 +14,11 @@ type Cred = {
 
 const db = vi.hoisted(() => ({
   creds: [] as Cred[],
-  company: { name: 'Empresa SA', taxId: '30-71234567-8' } as { name: string; taxId: string | null },
+  company: { name: 'Empresa SA', taxId: '30-71234567-1' } as { name: string; taxId: string | null },
 }));
 
 const certInfo = vi.hoisted(() => ({
-  cuit: '30712345678',
+  cuit: '30712345671',
   validTo: new Date('2099-01-01T00:00:00Z'),
 }));
 
@@ -86,11 +86,19 @@ vi.mock('@/shared/lib/prisma', () => {
 });
 
 const actions = await import('./actions.server');
+const { prisma } = await import('@/shared/lib/prisma');
+const { ARCA_INVALID_CUIT_MESSAGE } = await import('./constants');
+
+/** Resultado de error de una acción: el mensaje llega tal cual al usuario (no se oculta en producción). */
+const failed = (error: string | RegExp) => ({
+  ok: false,
+  error: typeof error === 'string' ? error : expect.stringMatching(error),
+});
 
 const cred = (over: Partial<Cred>): Cred => ({
   id: 'cred-1',
   companyId: 'company-1',
-  cuit: '30712345678',
+  cuit: '30712345671',
   environment: 'HOMOLOGACION',
   isActive: false,
   certificate: new TextEncoder().encode('enc:CERT'),
@@ -102,24 +110,47 @@ const cred = (over: Partial<Cred>): Cred => ({
 
 beforeEach(() => {
   db.creds = [];
-  db.company = { name: 'Empresa SA', taxId: '30-71234567-8' };
-  certInfo.cuit = '30712345678';
+  db.company = { name: 'Empresa SA', taxId: '30-71234567-1' };
+  certInfo.cuit = '30712345671';
   certInfo.validTo = new Date('2099-01-01T00:00:00Z');
 });
 
 describe('generateArcaCsr', () => {
   it('rechaza si la empresa no tiene CUIT', async () => {
     db.company.taxId = null;
-    await expect(
-      actions.generateArcaCsr({ environment: 'HOMOLOGACION', alias: 'contable' })
-    ).rejects.toThrow('Cargá el CUIT de la empresa');
+    expect(await actions.generateArcaCsr({ environment: 'HOMOLOGACION', alias: 'contable' })).toEqual(
+      failed(ARCA_INVALID_CUIT_MESSAGE)
+    );
+  });
+
+  it('rechaza un CUIT de 10 dígitos (sin dígito verificador)', async () => {
+    db.company.taxId = '3071857848';
+    expect(await actions.generateArcaCsr({ environment: 'HOMOLOGACION', alias: 'contable' })).toEqual(
+      failed(ARCA_INVALID_CUIT_MESSAGE)
+    );
+    expect(db.creds).toHaveLength(0);
+  });
+
+  it('rechaza un CUIT con el dígito verificador incorrecto', async () => {
+    db.company.taxId = '30-71234567-8';
+    expect(await actions.generateArcaCsr({ environment: 'HOMOLOGACION', alias: 'contable' })).toEqual(
+      failed(ARCA_INVALID_CUIT_MESSAGE)
+    );
   });
 
   it('guarda la clave cifrada sin certificado y devuelve solo el CSR', async () => {
     const result = await actions.generateArcaCsr({ environment: 'HOMOLOGACION', alias: 'contable' });
-    expect(result.csrPem).toBe('CSR');
-    expect(db.creds[0]).toMatchObject({ cuit: '30712345678', certificate: null, isActive: false });
-    expect(Object.keys(result)).not.toContain('privateKey');
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.csrPem).toBe('CSR');
+    expect(db.creds[0]).toMatchObject({ cuit: '30712345671', certificate: null, isActive: false });
+    expect(Object.keys(result.data)).not.toContain('privateKey');
+  });
+
+  it('un error inesperado no expone el detalle interno', async () => {
+    vi.mocked(prisma.arcaCredential.upsert).mockRejectedValueOnce(new Error('connection refused'));
+    expect(await actions.generateArcaCsr({ environment: 'HOMOLOGACION', alias: 'contable' })).toEqual(
+      failed('No se pudo generar la solicitud del certificado')
+    );
   });
 });
 
@@ -127,14 +158,17 @@ describe('uploadArcaCertificate', () => {
   it('rechaza un certificado de otro CUIT', async () => {
     db.creds = [cred({ certificate: null })];
     certInfo.cuit = '20111111112';
-    await expect(
-      actions.uploadArcaCertificate({ credentialId: 'cred-1', certificatePem: 'PEM' })
-    ).rejects.toThrow('El certificado es del CUIT 20111111112');
+    expect(await actions.uploadArcaCertificate({ credentialId: 'cred-1', certificatePem: 'PEM' })).toEqual(
+      failed(/^El certificado es del CUIT 20111111112/)
+    );
   });
 
   it('guarda el certificado, el vencimiento y limpia los tickets cacheados', async () => {
     db.creds = [cred({ certificate: null, certificateExpiresAt: null })];
-    await actions.uploadArcaCertificate({ credentialId: 'cred-1', certificatePem: 'PEM' });
+    expect(await actions.uploadArcaCertificate({ credentialId: 'cred-1', certificatePem: 'PEM' })).toEqual({
+      ok: true,
+      data: undefined,
+    });
     expect(db.creds[0].certificate).not.toBeNull();
     expect(db.creds[0].certificateExpiresAt).toEqual(certInfo.validTo);
     expect(db.creds[0].token).toBeNull();
@@ -153,21 +187,21 @@ describe('activateArcaCredential', () => {
 
   it('no activa una credencial sin certificado', async () => {
     db.creds = [cred({ certificate: null })];
-    await expect(actions.activateArcaCredential('cred-1')).rejects.toThrow(
-      'La credencial todavía no tiene certificado'
+    expect(await actions.activateArcaCredential('cred-1')).toEqual(
+      failed('La credencial todavía no tiene certificado')
     );
   });
 
   it('no activa una credencial vencida', async () => {
     db.creds = [cred({ certificateExpiresAt: new Date('2000-01-01T00:00:00Z') })];
-    await expect(actions.activateArcaCredential('cred-1')).rejects.toThrow('vencido');
+    expect(await actions.activateArcaCredential('cred-1')).toEqual(failed(/vencido/));
   });
 });
 
 describe('deleteArcaCredential', () => {
   it('no borra credenciales de otra empresa', async () => {
     db.creds = [cred({ companyId: 'company-2' })];
-    await expect(actions.deleteArcaCredential('cred-1')).rejects.toThrow('Credencial no encontrada');
+    expect(await actions.deleteArcaCredential('cred-1')).toEqual(failed('Credencial no encontrada'));
     expect(db.creds).toHaveLength(1);
   });
 
@@ -180,19 +214,20 @@ describe('deleteArcaCredential', () => {
 
 describe('validación de entradas', () => {
   it('un alias inválido devuelve el mensaje de Zod, no el JSON de los errores', async () => {
-    await expect(actions.generateArcaCsr({ environment: 'HOMOLOGACION', alias: 'x' })).rejects.toThrowError(
-      /^El alias debe tener al menos 3 caracteres$/,
+    expect(await actions.generateArcaCsr({ environment: 'HOMOLOGACION', alias: 'x' })).toEqual(
+      failed('El alias debe tener al menos 3 caracteres')
     );
   });
 
   it('un PEM demasiado grande se rechaza antes de procesarlo', async () => {
     db.creds = [cred({ certificate: null })];
-    await expect(
-      actions.uploadArcaCertificate({ credentialId: 'cred-1', certificatePem: 'A'.repeat(20_001) }),
-    ).rejects.toThrowError(/^El archivo es demasiado grande para ser un certificado o una clave$/);
-    await expect(
-      actions.importArcaKeyPair({ environment: 'HOMOLOGACION', certificatePem: 'PEM', privateKeyPem: 'K'.repeat(20_001) }),
-    ).rejects.toThrowError(/^El archivo es demasiado grande para ser un certificado o una clave$/);
+    const tooBig = failed('El archivo es demasiado grande para ser un certificado o una clave');
+    expect(
+      await actions.uploadArcaCertificate({ credentialId: 'cred-1', certificatePem: 'A'.repeat(20_001) }),
+    ).toEqual(tooBig);
+    expect(
+      await actions.importArcaKeyPair({ environment: 'HOMOLOGACION', certificatePem: 'PEM', privateKeyPem: 'K'.repeat(20_001) }),
+    ).toEqual(tooBig);
   });
 });
 
@@ -203,16 +238,38 @@ describe('certificado vencido', () => {
 
   it('uploadArcaCertificate lo rechaza', async () => {
     db.creds = [cred({ certificate: null, certificateExpiresAt: null })];
-    await expect(
-      actions.uploadArcaCertificate({ credentialId: 'cred-1', certificatePem: 'PEM' }),
-    ).rejects.toThrowError(/^El certificado está vencido$/);
+    expect(await actions.uploadArcaCertificate({ credentialId: 'cred-1', certificatePem: 'PEM' })).toEqual(
+      failed('El certificado está vencido')
+    );
     expect(db.creds[0].certificate).toBeNull();
   });
 
   it('importArcaKeyPair lo rechaza', async () => {
-    await expect(
-      actions.importArcaKeyPair({ environment: 'HOMOLOGACION', certificatePem: 'PEM', privateKeyPem: 'KEY' }),
-    ).rejects.toThrowError(/^El certificado está vencido$/);
+    expect(
+      await actions.importArcaKeyPair({ environment: 'HOMOLOGACION', certificatePem: 'PEM', privateKeyPem: 'KEY' }),
+    ).toEqual(failed('El certificado está vencido'));
     expect(db.creds).toHaveLength(0);
+  });
+});
+
+describe('importArcaKeyPair con CUIT inválido', () => {
+  it('rechaza un CUIT de 10 dígitos antes de mirar el certificado', async () => {
+    db.company.taxId = '3071857848';
+    expect(
+      await actions.importArcaKeyPair({ environment: 'HOMOLOGACION', certificatePem: 'PEM', privateKeyPem: 'KEY' }),
+    ).toEqual(failed(ARCA_INVALID_CUIT_MESSAGE));
+  });
+});
+
+describe('getArcaSettings', () => {
+  it('marca el CUIT de 10 dígitos como inválido', async () => {
+    db.company.taxId = '3071857848';
+    const settings = await actions.getArcaSettings();
+    expect(settings).toMatchObject({ companyId: 'company-1', companyCuit: '3071857848', companyCuitValid: false });
+  });
+
+  it('acepta un CUIT con guiones y dígito verificador correcto', async () => {
+    const settings = await actions.getArcaSettings();
+    expect(settings).toMatchObject({ companyCuit: '30712345671', companyCuitValid: true });
   });
 });

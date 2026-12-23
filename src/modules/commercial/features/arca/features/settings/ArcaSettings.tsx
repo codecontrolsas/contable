@@ -9,7 +9,7 @@ import { ArcaRequestsTable } from './components/_ArcaRequestsTable';
 const ENVIRONMENTS = ['HOMOLOGACION', 'PRODUCCION'] as const;
 
 export async function ArcaSettings() {
-  const { credentials, recentRequests, companyCuit } = await getArcaSettings();
+  const { credentials, recentRequests, companyId, companyCuit, companyCuitValid } = await getArcaSettings();
 
   return (
     <PermissionGuard module="commercial.arca" action="view" redirect>
@@ -33,7 +33,12 @@ export async function ArcaSettings() {
 
         <ArcaConnectionTest hasActive={credentials.some((c) => c.isActive)} />
 
-        <ArcaCsrWizard credentials={credentials} companyCuit={companyCuit} />
+        <ArcaCsrWizard
+          credentials={credentials}
+          companyId={companyId}
+          companyCuit={companyCuit}
+          companyCuitValid={companyCuitValid}
+        />
 
         <section className="space-y-2">
           <h3 className="text-lg font-semibold">Últimos pedidos a ARCA</h3>

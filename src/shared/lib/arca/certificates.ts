@@ -3,6 +3,8 @@ import { X509Certificate, createPrivateKey } from 'node:crypto';
 import forge from 'node-forge';
 import moment from 'moment';
 
+import { UserFacingError } from '@/shared/utils/action-result';
+
 /**
  * Lee un certificado X.509 en PEM emitido por ARCA y extrae el CUIT (campo
  * SERIALNUMBER del subject, con formato "CUIT nnnnnnnnnnn"), el vencimiento y el subject.
@@ -12,12 +14,12 @@ export function parseCertificate(pem: string): { cuit: string; validTo: Date; su
   try {
     cert = new X509Certificate(pem);
   } catch {
-    throw new Error('El archivo no es un certificado válido en formato PEM (.crt)');
+    throw new UserFacingError('El archivo no es un certificado válido en formato PEM (.crt)');
   }
 
   const match = /SERIALNUMBER=CUIT\s*(\d{11})/i.exec(cert.subject);
   if (!match) {
-    throw new Error('El certificado no contiene un CUIT (SERIALNUMBER=CUIT nnnnnnnnnnn) en su subject');
+    throw new UserFacingError('El certificado no contiene un CUIT (SERIALNUMBER=CUIT nnnnnnnnnnn) en su subject');
   }
 
   return {
@@ -34,10 +36,10 @@ export function assertKeyMatchesCertificate(certPem: string, keyPem: string): vo
   try {
     matches = new X509Certificate(certPem).checkPrivateKey(createPrivateKey(keyPem));
   } catch {
-    throw new Error('No se pudo leer el certificado o la clave privada para verificar que se correspondan');
+    throw new UserFacingError('No se pudo leer el certificado o la clave privada para verificar que se correspondan');
   }
   if (!matches) {
-    throw new Error('La clave privada no corresponde al certificado cargado');
+    throw new UserFacingError('La clave privada no corresponde al certificado cargado');
   }
 }
 
