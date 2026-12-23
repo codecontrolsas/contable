@@ -205,11 +205,23 @@ describe('confirmInvoice en punto de venta electrónico', () => {
     expect(mocks.authorizeReservedInvoice).not.toHaveBeenCalled();
   });
 
-  it('un error inesperado (stock) se sigue propagando', async () => {
+  it('stock insuficiente → success false con el mensaje', async () => {
     tx.warehouseStock.findUnique.mockResolvedValue({ quantity: new Prisma.Decimal(0) });
 
-    await expect(confirmInvoice('inv-1')).rejects.toThrow('Stock insuficiente');
+    await expect(confirmInvoice('inv-1')).resolves.toEqual({
+      success: false,
+      error: expect.stringContaining('Stock insuficiente'),
+    });
     expect(mocks.authorizeReservedInvoice).not.toHaveBeenCalled();
+  });
+
+  it('un error inesperado se registra y devuelve el mensaje genérico', async () => {
+    mocks.reserveArcaNumber.mockRejectedValue(new Error('detalle-interno'));
+
+    const result = await confirmInvoice('inv-1');
+
+    expect(result).toEqual({ success: false, error: 'Error al confirmar la factura' });
+    expect(logger.error).toHaveBeenCalledWith('Error al confirmar factura', expect.anything());
   });
 });
 
@@ -254,7 +266,7 @@ describe('updateInvoice', () => {
   ])('borrador con un intento recuperable en ARCA (%s) → no se edita', async (_name, attempt) => {
     mocks.findFirstArcaRequest.mockResolvedValue(attempt);
 
-    await expect(updateInvoice('inv-1', formData)).rejects.toThrow(PENDING_ARCA);
+    await expect(updateInvoice('inv-1', formData)).resolves.toEqual({ ok: false, error: PENDING_ARCA });
     expect(mocks.findFirstArcaRequest).toHaveBeenCalledWith(expect.objectContaining({ where: { invoiceId: 'inv-1', method: 'FECAESolicitar' } }));
     expect(mocks.transaction).not.toHaveBeenCalled();
   });
@@ -262,13 +274,13 @@ describe('updateInvoice', () => {
   it('un intento sin respuesta ya resuelto como no autorizado no bloquea la edición', async () => {
     mocks.findFirstArcaRequest.mockResolvedValue({ result: 'R', cae: null, response: { resolved: 'not-authorized', number: 5 } });
 
-    await expect(updateInvoice('inv-1', formData)).resolves.toEqual({ success: true, id: 'inv-1' });
+    await expect(updateInvoice('inv-1', formData)).resolves.toEqual({ ok: true, data: { id: 'inv-1' } });
   });
 
   it('un rechazo previo de ARCA no bloquea la edición; la fecha de emisión se guarda al mediodía argentino', async () => {
     mocks.findFirstArcaRequest.mockResolvedValue({ result: 'R', cae: null, response: { approved: false } });
 
-    await expect(updateInvoice('inv-1', formData)).resolves.toEqual({ success: true, id: 'inv-1' });
+    await expect(updateInvoice('inv-1', formData)).resolves.toEqual({ ok: true, data: { id: 'inv-1' } });
     const { issueDate } = tx.salesInvoice.update.mock.calls[0][0].data as { issueDate: Date };
     expect(issueDate.toISOString()).toBe('2026-12-22T15:00:00.000Z');
   });
@@ -285,9 +297,10 @@ describe('cancelInvoice', () => {
   it('con CAE → no se anula: hay que emitir una nota de crédito', async () => {
     mocks.findFirstInvoice.mockResolvedValue(issued());
 
-    await expect(cancelInvoice('inv-1')).rejects.toThrow(
-      'Un comprobante autorizado por ARCA no se anula: emití una nota de crédito',
-    );
+    await expect(cancelInvoice('inv-1')).resolves.toEqual({
+      ok: false,
+      error: 'Un comprobante autorizado por ARCA no se anula: emití una nota de crédito',
+    });
     expect(mocks.transaction).not.toHaveBeenCalled();
   });
 
@@ -295,20 +308,20 @@ describe('cancelInvoice', () => {
     mocks.findFirstInvoice.mockResolvedValue({ ...draft(), generatedByReceipt: null, receiptItems: [] });
     mocks.findFirstArcaRequest.mockResolvedValue(noResponseAttempt);
 
-    await expect(cancelInvoice('inv-1')).rejects.toThrow(PENDING_ARCA);
+    await expect(cancelInvoice('inv-1')).resolves.toEqual({ ok: false, error: PENDING_ARCA });
     expect(mocks.transaction).not.toHaveBeenCalled();
   });
 
   it('borrador sin intentos en ARCA → se anula', async () => {
     mocks.findFirstInvoice.mockResolvedValue({ ...draft(), generatedByReceipt: null, receiptItems: [] });
 
-    await expect(cancelInvoice('inv-1')).resolves.toEqual({ success: true, id: 'inv-1' });
+    await expect(cancelInvoice('inv-1')).resolves.toEqual({ ok: true, data: { id: 'inv-1' } });
   });
 
   it('borrador ya emitido (con CAE, sin confirmar) → se puede anular', async () => {
     mocks.findFirstInvoice.mockResolvedValue(issued({ status: 'DRAFT' }));
 
-    await expect(cancelInvoice('inv-1')).resolves.toEqual({ success: true, id: 'inv-1' });
+    await expect(cancelInvoice('inv-1')).resolves.toEqual({ ok: true, data: { id: 'inv-1' } });
     expect(tx.salesInvoice.updateMany).toHaveBeenCalled();
   });
 });
