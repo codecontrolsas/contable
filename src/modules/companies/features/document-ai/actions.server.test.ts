@@ -28,6 +28,12 @@ vi.mock('@/shared/lib/crypto/credentials.server', () => ({
   encryptCredential: (data: Buffer) => Buffer.concat([Buffer.from('enc:'), data]),
 }));
 vi.mock('@/shared/lib/document-ai/company-config.server', () => ({
+  DOCUMENT_AI_KEY_COLUMNS: {
+    anthropic: { key: 'anthropicKey', last4: 'anthropicKeyLast4' },
+    minimax: { key: 'minimaxKey', last4: 'minimaxKeyLast4' },
+    xai: { key: 'xaiKey', last4: 'xaiKeyLast4' },
+    deepseek: { key: 'deepseekKey', last4: 'deepseekKeyLast4' },
+  },
   loadDocumentAiSettings: (id: string) => loadSettings(id),
   loadDocumentAiSettingsWithMeta: (id: string, opts?: unknown) => loadMeta(id, opts),
 }));
@@ -38,6 +44,7 @@ vi.mock('@/shared/lib/document-ai/connection.server', () => ({
 const { getDocumentAiSettings, saveDocumentAiSettings, testDocumentAiSettings } = await import('./actions.server');
 const { revalidatePath } = await import('next/cache');
 
+const { DEFAULT_DOCUMENT_AI_MODEL } = await import('@/shared/lib/document-ai/models');
 const claude = { provider: 'anthropic', model: 'claude-opus-5-5' } as const;
 
 beforeEach(() => {
@@ -71,10 +78,12 @@ describe('getDocumentAiSettings', () => {
     expect(await getDocumentAiSettings()).toEqual({
       provider: 'anthropic',
       model: 'claude-opus-5-5',
-      anthropicKeyLast4: null,
-      minimaxKeyLast4: null,
-      anthropicKeyUnreadable: false,
-      minimaxKeyUnreadable: false,
+      keys: {
+        anthropic: { last4: null, unreadable: false },
+        minimax: { last4: null, unreadable: false },
+        xai: { last4: null, unreadable: false },
+        deepseek: { last4: null, unreadable: false },
+      },
       encryptionReady: true,
     });
   });
@@ -94,8 +103,8 @@ describe('getDocumentAiSettings', () => {
       })
     );
     const view = await getDocumentAiSettings();
-    expect(view.anthropicKeyUnreadable).toBe(true);
-    expect(view.minimaxKeyUnreadable).toBe(false);
+    expect(view.keys.anthropic.unreadable).toBe(true);
+    expect(view.keys.minimax.unreadable).toBe(false);
     expect(JSON.stringify(view)).not.toContain('anthropicKey"');
   });
 
@@ -108,7 +117,7 @@ describe('getDocumentAiSettings', () => {
       })
     );
     const view = await getDocumentAiSettings();
-    expect(view).toMatchObject({ anthropicKeyUnreadable: false, anthropicKeyLast4: '4f2a', encryptionReady: false });
+    expect(view).toMatchObject({ keys: { anthropic: { unreadable: false, last4: '4f2a' } }, encryptionReady: false });
   });
 
   it('clave legible → últimos 4 y no unreadable', async () => {
@@ -120,7 +129,7 @@ describe('getDocumentAiSettings', () => {
       })
     );
     const view = await getDocumentAiSettings();
-    expect(view).toMatchObject({ provider: 'minimax', minimaxKeyLast4: 'abcd', minimaxKeyUnreadable: false });
+    expect(view).toMatchObject({ provider: 'minimax', keys: { minimax: { last4: 'abcd', unreadable: false } } });
   });
 
   it('sin empresa activa lanza', async () => {
@@ -131,7 +140,7 @@ describe('getDocumentAiSettings', () => {
 
 describe('saveDocumentAiSettings', () => {
   it('guarda la clave recortada, cifrada, con sus últimos 4, para la empresa activa', async () => {
-    const result = await saveDocumentAiSettings({ ...claude, anthropicKey: RAW_KEY });
+    const result = await saveDocumentAiSettings({ ...claude, keys: { anthropic: RAW_KEY } });
     expect(result).toEqual({ ok: true, data: null });
     const args = upsert.mock.calls[0][0];
     expect(args.where).toEqual({ companyId: 'company-1' });
@@ -141,14 +150,14 @@ describe('saveDocumentAiSettings', () => {
   });
 
   it('nunca devuelve ni registra la clave', async () => {
-    const result = await saveDocumentAiSettings({ ...claude, anthropicKey: RAW_KEY });
+    const result = await saveDocumentAiSettings({ ...claude, keys: { anthropic: RAW_KEY } });
     expect(JSON.stringify(result)).not.toContain('sk-ant');
     expect(JSON.stringify(logInfo.mock.calls)).not.toContain('sk-ant');
     expect(JSON.stringify(logInfo.mock.calls)).not.toContain('4f2a');
   });
 
   it('revalida la pantalla y los listados de compras y ventas', async () => {
-    await saveDocumentAiSettings({ ...claude, anthropicKey: RAW_KEY });
+    await saveDocumentAiSettings({ ...claude, keys: { anthropic: RAW_KEY } });
     const paths = vi.mocked(revalidatePath).mock.calls.map((c) => c[0]);
     expect(paths).toEqual(
       expect.arrayContaining([
@@ -167,14 +176,14 @@ describe('saveDocumentAiSettings', () => {
 
   it('quitar la clave del proveedor activo → no guarda', async () => {
     loadSettings.mockResolvedValue({ ...claude, keys: keys({ anthropic: TRIMMED, minimax: null }) });
-    const result = await saveDocumentAiSettings({ ...claude, clearAnthropicKey: true });
+    const result = await saveDocumentAiSettings({ ...claude, clearKeys: { anthropic: true } });
     expect(result).toEqual({ ok: false, error: 'Para usar Claude cargá su clave' });
     expect(upsert).not.toHaveBeenCalled();
   });
 
   it('quitar la clave del otro proveedor la deja en null (clave y last4)', async () => {
     loadSettings.mockResolvedValue({ ...claude, keys: keys({ anthropic: TRIMMED, minimax: 'm'.repeat(30) }) });
-    await saveDocumentAiSettings({ ...claude, clearMinimaxKey: true });
+    await saveDocumentAiSettings({ ...claude, clearKeys: { minimax: true } });
     expect(upsert.mock.calls[0][0].update).toMatchObject({ minimaxKey: null, minimaxKeyLast4: null });
   });
 
@@ -185,24 +194,52 @@ describe('saveDocumentAiSettings', () => {
     expect(upsert.mock.calls[0][0].update).not.toHaveProperty('anthropicKey');
   });
 
+  it('Grok sin clave → "Para usar Grok (xAI) cargá su clave"', async () => {
+    const result = await saveDocumentAiSettings({ provider: 'xai', model: DEFAULT_DOCUMENT_AI_MODEL.xai });
+    expect(result).toEqual({ ok: false, error: 'Para usar Grok (xAI) cargá su clave' });
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it('clave de DeepSeek: cifrada en deepseekKey con sus últimos 4 y el log lista keysChanged', async () => {
+    const key = 'sk-deepseek-' + 'x'.repeat(16) + 'wxyz';
+    const result = await saveDocumentAiSettings({
+      provider: 'deepseek',
+      model: DEFAULT_DOCUMENT_AI_MODEL.deepseek,
+      keys: { deepseek: key },
+    });
+    expect(result).toEqual({ ok: true, data: null });
+    const update = upsert.mock.calls[0][0].update;
+    expect(update.deepseekKeyLast4).toBe('wxyz');
+    expect(Buffer.from(update.deepseekKey).toString()).toBe('enc:' + key);
+    expect(update).not.toHaveProperty('anthropicKey');
+    expect(logInfo.mock.calls[0][1].data.keysChanged).toEqual(['deepseek']);
+    expect(JSON.stringify(logInfo.mock.calls)).not.toContain('wxyz');
+  });
+
+  it('quitar la clave de Grok (no activo) la deja en null', async () => {
+    loadSettings.mockResolvedValue({ ...claude, keys: keys({ anthropic: TRIMMED, xai: 'x'.repeat(30) }) });
+    await saveDocumentAiSettings({ ...claude, clearKeys: { xai: true } });
+    expect(upsert.mock.calls[0][0].update).toMatchObject({ xaiKey: null, xaiKeyLast4: null });
+  });
+
   it('modelo de otro proveedor → "Elegí un modelo de la lista"', async () => {
-    const result = await saveDocumentAiSettings({ provider: 'minimax', model: 'claude-opus-5-5', minimaxKey: 'm'.repeat(30) });
+    const result = await saveDocumentAiSettings({ provider: 'minimax', model: 'claude-opus-5-5', keys: { minimax: 'm'.repeat(30) } });
     expect(result).toEqual({ ok: false, error: 'Elegí un modelo de la lista' });
   });
 
   it('clave demasiado corta → "La clave parece incompleta"', async () => {
-    const result = await saveDocumentAiSettings({ ...claude, anthropicKey: 'corta' });
+    const result = await saveDocumentAiSettings({ ...claude, keys: { anthropic: 'corta' } });
     expect(result).toEqual({ ok: false, error: 'La clave parece incompleta' });
   });
 
   it('sin empresa activa lanza', async () => {
     activeCompany.mockResolvedValueOnce(null);
-    await expect(saveDocumentAiSettings({ ...claude, anthropicKey: RAW_KEY })).rejects.toThrow('No hay empresa activa');
+    await expect(saveDocumentAiSettings({ ...claude, keys: { anthropic: RAW_KEY } })).rejects.toThrow('No hay empresa activa');
   });
 
   it('un error inesperado registra el tipo de error y la empresa, nunca el payload', async () => {
     upsert.mockRejectedValue(Object.assign(new TypeError('boom ' + TRIMMED), { code: 'P2002' }));
-    const result = await saveDocumentAiSettings({ ...claude, anthropicKey: RAW_KEY });
+    const result = await saveDocumentAiSettings({ ...claude, keys: { anthropic: RAW_KEY } });
     expect(result.ok).toBe(false);
     const logged = JSON.stringify(logError.mock.calls);
     expect(logged).toContain('TypeError');
@@ -214,7 +251,7 @@ describe('saveDocumentAiSettings', () => {
 
   it('sin cifrado → CREDENTIAL_ENCRYPTION_MISSING', async () => {
     encryptionReady.mockReturnValue(false);
-    const result = await saveDocumentAiSettings({ ...claude, anthropicKey: RAW_KEY });
+    const result = await saveDocumentAiSettings({ ...claude, keys: { anthropic: RAW_KEY } });
     expect(result.ok).toBe(false);
     expect(!result.ok && result.error).toContain(MISSING);
     expect(upsert).not.toHaveBeenCalled();
@@ -222,9 +259,19 @@ describe('saveDocumentAiSettings', () => {
 });
 
 describe('testDocumentAiSettings', () => {
+  it('usa la clave guardada del proveedor elegido (Grok)', async () => {
+    loadSettings.mockResolvedValue({ ...claude, keys: keys({ anthropic: TRIMMED, xai: 'grok'.repeat(8) }) });
+    await testDocumentAiSettings({ provider: 'xai', model: DEFAULT_DOCUMENT_AI_MODEL.xai });
+    expect(testConnection).toHaveBeenCalledWith({
+      provider: 'xai',
+      model: DEFAULT_DOCUMENT_AI_MODEL.xai,
+      apiKey: 'grok'.repeat(8),
+    });
+  });
+
   it('usa la clave escrita (recortada) si la hay', async () => {
     loadSettings.mockResolvedValue({ ...claude, keys: keys({ anthropic: 'guardada'.repeat(4), minimax: null }) });
-    const result = await testDocumentAiSettings({ ...claude, anthropicKey: RAW_KEY });
+    const result = await testDocumentAiSettings({ ...claude, keys: { anthropic: RAW_KEY } });
     expect(result).toEqual({ ok: true, data: null });
     expect(testConnection).toHaveBeenCalledWith({ provider: 'anthropic', model: 'claude-opus-5-5', apiKey: TRIMMED });
   });
@@ -243,20 +290,20 @@ describe('testDocumentAiSettings', () => {
 
   it('clave del proveedor marcada como quitada y sin clave nueva → no usa la guardada', async () => {
     loadSettings.mockResolvedValue({ ...claude, keys: keys({ anthropic: 'guardada'.repeat(4), minimax: null }) });
-    const result = await testDocumentAiSettings({ ...claude, clearAnthropicKey: true });
+    const result = await testDocumentAiSettings({ ...claude, clearKeys: { anthropic: true } });
     expect(result).toEqual({ ok: false, error: 'Cargá la clave de Claude para probarla' });
     expect(testConnection).not.toHaveBeenCalled();
   });
 
   it('marcada como quitada pero con clave nueva escrita → prueba la nueva', async () => {
     loadSettings.mockResolvedValue({ ...claude, keys: keys({ anthropic: 'guardada'.repeat(4), minimax: null }) });
-    await testDocumentAiSettings({ ...claude, clearAnthropicKey: true, anthropicKey: RAW_KEY });
+    await testDocumentAiSettings({ ...claude, clearKeys: { anthropic: true }, keys: { anthropic: RAW_KEY } });
     expect(testConnection).toHaveBeenCalledWith({ provider: 'anthropic', model: 'claude-opus-5-5', apiKey: TRIMMED });
   });
 
   it('error de conexión → mensaje de testDocumentAiConnection', async () => {
     testConnection.mockResolvedValue({ ok: false, error: 'La clave no es válida.' });
-    const result = await testDocumentAiSettings({ ...claude, anthropicKey: RAW_KEY });
+    const result = await testDocumentAiSettings({ ...claude, keys: { anthropic: RAW_KEY } });
     expect(result).toEqual({ ok: false, error: 'La clave no es válida.' });
   });
 });

@@ -21,6 +21,7 @@ import {
   DEFAULT_DOCUMENT_AI_MODEL,
   DOCUMENT_AI_MODELS,
   DOCUMENT_AI_PROVIDER_LABELS,
+  DOCUMENT_AI_PROVIDERS,
   isModelOfProvider,
 } from '@/shared/lib/document-ai/models';
 import type { DocumentAiProviderName } from '@/shared/lib/document-ai/types';
@@ -31,7 +32,6 @@ import { _ApiKeyField } from './_ApiKeyField';
 
 const MISSING_ENCRYPTION =
   'Falta configurar ARCA_ENCRYPTION_KEY en el servidor (64 caracteres hexadecimales).';
-const PROVIDERS: DocumentAiProviderName[] = ['anthropic', 'minimax'];
 const EMPTY_KEYS: Record<DocumentAiProviderName, string> = { anthropic: '', minimax: '', xai: '', deepseek: '' };
 const NOT_CLEARED: Record<DocumentAiProviderName, boolean> = {
   anthropic: false,
@@ -51,28 +51,15 @@ export function _DocumentAiSettingsForm({ initial }: { initial: DocumentAiSettin
   const [cleared, setCleared] = useState<Record<DocumentAiProviderName, boolean>>(NOT_CLEARED);
   const [busy, setBusy] = useState<'save' | 'test' | null>(null);
 
-  // Grok y DeepSeek se agregan a la pantalla en la tarea siguiente.
-  const last4: Record<DocumentAiProviderName, string | null> = {
-    anthropic: initial.anthropicKeyLast4,
-    minimax: initial.minimaxKeyLast4,
-    xai: null,
-    deepseek: null,
-  };
-  const unreadable: Record<DocumentAiProviderName, boolean> = {
-    anthropic: initial.anthropicKeyUnreadable,
-    minimax: initial.minimaxKeyUnreadable,
-    xai: false,
-    deepseek: false,
-  };
   const providerLabel = DOCUMENT_AI_PROVIDER_LABELS[provider];
 
   const payload = () => ({
     provider,
     model,
-    anthropicKey: keys.anthropic,
-    minimaxKey: keys.minimax,
-    clearAnthropicKey: cleared.anthropic && !keys.anthropic.trim(),
-    clearMinimaxKey: cleared.minimax && !keys.minimax.trim(),
+    keys,
+    clearKeys: Object.fromEntries(
+      DOCUMENT_AI_PROVIDERS.map((name) => [name, cleared[name] && !keys[name].trim()])
+    ) as Record<DocumentAiProviderName, boolean>,
   });
 
   const run = async (kind: 'save' | 'test') => {
@@ -114,8 +101,8 @@ export function _DocumentAiSettingsForm({ initial }: { initial: DocumentAiSettin
           <CardDescription>Qué servicio lee las facturas de compras y ventas de tu empresa.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <RadioGroup value={provider} onValueChange={changeProvider} disabled={!canUpdate} className="flex gap-6">
-            {PROVIDERS.map((name) => (
+          <RadioGroup value={provider} onValueChange={changeProvider} disabled={!canUpdate} className="flex flex-wrap gap-x-6 gap-y-2">
+            {DOCUMENT_AI_PROVIDERS.map((name) => (
               <div key={name} className="flex items-center gap-2">
                 <RadioGroupItem value={name} id={`provider-${name}`} />
                 <Label htmlFor={`provider-${name}`}>{DOCUMENT_AI_PROVIDER_LABELS[name]}</Label>
@@ -145,13 +132,13 @@ export function _DocumentAiSettingsForm({ initial }: { initial: DocumentAiSettin
           <CardDescription>Se guardan cifradas y nunca se vuelven a mostrar completas.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
-          {PROVIDERS.map((name) => (
+          {DOCUMENT_AI_PROVIDERS.map((name) => (
             <_ApiKeyField
               // Al guardar cambian los últimos 4: se remonta para salir del modo "cambiando".
-              key={`${name}-${last4[name] ?? 'none'}`}
+              key={`${name}-${initial.keys[name].last4 ?? 'none'}`}
               providerLabel={DOCUMENT_AI_PROVIDER_LABELS[name]}
-              last4={last4[name]}
-              unreadable={unreadable[name]}
+              last4={initial.keys[name].last4}
+              unreadable={initial.keys[name].unreadable}
               value={keys[name]}
               cleared={cleared[name]}
               disabled={!canUpdate || busy !== null}
