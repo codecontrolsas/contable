@@ -18,9 +18,10 @@ export type RoundingDocumentKind = 'PAYMENT_ORDER' | 'RECEIPT';
 /**
  * Línea del asiento para el ajuste por redondeo, o null si no hay ajuste.
  *
- * Convención: roundingAdjustment = (pagado/cobrado + retenciones) - total del documento.
+ * Convención: roundingAdjustment = total imputado − (pagos + retenciones);
+ * negativo = se pagó/cobró de más.
  * - OP: ajuste < 0 (se pagó de más) → Debe; ajuste > 0 (se pagó de menos) → Haber.
- * - Recibo: ajuste < 0 (se cobró de menos) → Haber; ajuste > 0 (se cobró de más) → Debe.
+ * - Recibo: ajuste < 0 (se cobró de más) → Haber; ajuste > 0 (se cobró de menos) → Debe.
  */
 export function buildRoundingLine(args: {
   kind: RoundingDocumentKind;
