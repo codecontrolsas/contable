@@ -222,10 +222,10 @@ export function _CompanyGuide() {
           </p>
           <ol className="list-decimal pl-6 space-y-1 text-muted-foreground">
             <li>
-              Elegí el <strong>proveedor</strong>: Claude o MiniMax.
+              Elegí el <strong>proveedor</strong>: Claude, MiniMax, Grok o DeepSeek.
             </li>
             <li>
-              Elegí el <strong>modelo</strong> (Claude Opus 5.5 es el recomendado).
+              Elegí el <strong>modelo</strong> (el que viene marcado como recomendado es el más conveniente para empezar). Ojo: <strong>DeepSeek V4 Pro no lee fotos</strong>, solo PDF; si vas a subir fotos, elegí DeepSeek Flash u otro proveedor.
             </li>
             <li>
               Pegá la <strong>clave</strong> del proveedor. Se guarda cifrada y después solo se ven
@@ -239,13 +239,16 @@ export function _CompanyGuide() {
             No se puede guardar con un proveedor activo sin su clave. Si la clave guardada ya no se
             puede leer, la pantalla te pide volver a cargarla. Mientras no haya configuración, el
             botón <strong>Cargar desde archivo</strong> de compras y ventas aparece deshabilitado.
-            Los archivos se envían al servicio elegido para leerlos.
+            Los archivos se envían al servicio elegido para leerlos. Claude recibe el PDF tal cual;
+            MiniMax, Grok y DeepSeek reciben el texto del PDF, así que un PDF escaneado (una foto
+            adentro de un PDF) no lo pueden leer: el sistema te pide una foto o te ofrece leerlo con
+            Claude, siempre con tu autorización y si tu empresa cargó la clave de Claude.
           </p>
           <p className="text-sm text-muted-foreground">
             <strong>Probar conexión</strong> verifica la clave, pero no el saldo de la cuenta. Si al
             leer un archivo aparece <em>“La cuenta del proveedor de IA no tiene crédito disponible o
             alcanzó su límite de gasto”</em>, cargá crédito o subí el límite de gasto en la consola
-            del proveedor (en Claude: platform.claude.com, sección de facturación).
+            del proveedor (por ejemplo, en Claude: platform.claude.com, sección de facturación). En DeepSeek, este mismo aviso aparece cuando la cuenta se quedó sin saldo.
           </p>
         </CardContent>
       </Card>

@@ -335,7 +335,7 @@ La migración `20261222180000_bank_statements_and_movement_usage` vincula los mo
 | `JournalEntry` | Asiento contable | number, date, description, status, isAutomatic, reversedById |
 | `JournalEntryLine` | Linea de asiento | accountId, debit, credit, description |
 | `AccountingSettings` | Config contable | salesAccountId, purchasesAccountId, vatAccountId, fixedAssetAccountId, depreciationExpenseAccountId, lockedUntilDate, etc. |
-| `CompanyDocumentAiSettings` | Lectura con IA por empresa (1:1 con Company; no es contable) | provider, model, claves cifradas por proveedor (solo se exponen los ultimos 4), companyId unico |
+| `CompanyDocumentAiSettings` | Lectura con IA por empresa (1:1 con Company; no es contable) | provider (`anthropic`, `minimax`, `xai`, `deepseek`), model, claves cifradas por proveedor (`anthropic_key`, `minimax_key`, `xai_key`, `deepseek_key` y sus `*_last4`; solo se exponen los ultimos 4), companyId unico |
 | `RecurringEntry` | Asiento recurrente | frequency, nextExecution, templateLines |
 | `RecurringEntryLine` | Linea de asiento recurrente | accountId, debitAmount, creditAmount |
 
