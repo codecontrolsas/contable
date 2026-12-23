@@ -22,6 +22,7 @@ vi.mock('@/shared/components/common/DataTable/helpers', () => ({
   stateToPrismaParams: vi.fn(),
 }));
 vi.mock('@/modules/accounting/features/integrations/commercial', () => ({
+  assertRoundingAccountReady: vi.fn(async () => undefined),
   createJournalEntryForReceipt: vi.fn(async () => null),
   reverseJournalEntryForDocument: vi.fn(),
 }));

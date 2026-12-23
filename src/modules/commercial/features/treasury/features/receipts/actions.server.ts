@@ -28,9 +28,11 @@ import { hasActiveArcaCredential } from '@/shared/lib/arca/active-credential.ser
 import { computeInvoiceBalance, type InvoiceBalanceInput } from '@/shared/utils/invoice-balance';
 import type { PendingInvoice, ReceiptListItem, ReceiptWithDetails } from '../../shared/types';
 import {
+  assertRoundingAccountReady,
   createJournalEntryForReceipt,
   reverseJournalEntryForDocument,
 } from '@/modules/accounting/features/integrations/commercial';
+import { computeRoundingAdjustmentCents, ROUNDING_TOLERANCE_MESSAGE, toCents } from '../../shared/rounding';
 import {
   getCheckCancellationBlocker,
   getGeneratedDocumentsBlocker,
@@ -83,9 +85,6 @@ function toReceiptInvoiceBalance(
     foreignTotal: invoice.foreignTotal != null ? Number(invoice.foreignTotal) : null,
   };
 }
-
-const formatPesos = (value: number) =>
-  '$' + value.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /**
  * Obtiene las facturas pendientes de cobro de un cliente
@@ -198,16 +197,15 @@ export async function createReceipt(rawData: CreateReceiptFormData) {
     const totalAmount = receiptTotal(
       items.map((item) => ({ amount: String(item.amount), exchangeDifference: item.exchangeDifference })),
     );
-    if (data.payments.length > 0 || data.withholdings.length > 0) {
-      const covered = roundMoney(
-        [...data.payments, ...data.withholdings].reduce((sum, p) => sum + parseFloat(p.amount), 0),
-      );
-      if (covered !== totalAmount) {
-        throw new Error(
-          `Los pagos y retenciones (${formatPesos(covered)}) deben sumar el total a cobrar (${formatPesos(totalAmount)})`,
-        );
-      }
-    }
+    // Ajuste por redondeo (total − pagos − retenciones): se calcula acá, nunca se toma del navegador.
+    // Sin pagos ni retenciones el recibo queda pendiente de vincular y el ajuste es 0.
+    const adjustmentCents = computeRoundingAdjustmentCents({
+      itemsCents: toCents(totalAmount),
+      paymentsCents: data.payments.reduce((sum, p) => sum + toCents(p.amount), 0),
+      withholdingsCents: data.withholdings.reduce((sum, w) => sum + toCents(w.amount), 0),
+    });
+    if (adjustmentCents === null) throw new Error(ROUNDING_TOLERANCE_MESSAGE);
+    const roundingAdjustment = new Prisma.Decimal((adjustmentCents / 100).toFixed(2));
 
     // Crear recibo con items y pagos en transacción
     const receipt = await prisma.$transaction(async (tx) => {
@@ -220,6 +218,7 @@ export async function createReceipt(rawData: CreateReceiptFormData) {
           fullNumber,
           date: data.date,
           totalAmount: new Prisma.Decimal(totalAmount),
+          roundingAdjustment,
           notes: data.notes || null,
           status: 'DRAFT',
           createdBy: userId,
@@ -386,6 +385,13 @@ async function confirmReceiptOrThrow(receiptId: string, movementChoices: Movemen
           confirmedAt: new Date(),
         },
       });
+
+      // 1a. El ajuste por redondeo necesita su cuenta contable: se verifica antes de mover fondos
+      // y fuera del try/catch del asiento, que tragaría el error.
+      await assertRoundingAccountReady(
+        { companyId, kind: 'RECEIPT', adjustment: Number(receipt.roundingAdjustment) },
+        tx
+      );
 
       // 1b. Diferencia de cambio: la ND se cobra en este mismo recibo; la NC se imputa a la
       // factura. Va antes del paso 2 para que el estado de la factura ya cuente la NC aplicada.
@@ -1032,6 +1038,7 @@ export async function getReceipt(id: string): Promise<ReceiptWithDetails> {
         fullNumber: true,
         date: true,
         totalAmount: true,
+        roundingAdjustment: true,
         notes: true,
         status: true,
         documentUrl: true,
@@ -1125,6 +1132,7 @@ export async function getReceipt(id: string): Promise<ReceiptWithDetails> {
     return {
       ...receipt,
       totalAmount: Number(receipt.totalAmount),
+      roundingAdjustment: Number(receipt.roundingAdjustment),
       items: receipt.items.map((item) => ({
         ...item,
         amount: Number(item.amount),

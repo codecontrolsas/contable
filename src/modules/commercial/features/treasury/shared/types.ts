@@ -218,6 +218,8 @@ export interface ReceiptWithDetails extends Record<string, unknown> {
   fullNumber: string;
   date: Date;
   totalAmount: number;
+  /** Ajuste por redondeo en pesos (total − pagos − retenciones, hasta $1) */
+  roundingAdjustment: number;
   notes: string | null;
   status: ReceiptStatus;
   documentUrl: string | null;
