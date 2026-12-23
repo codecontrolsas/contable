@@ -9,6 +9,7 @@ import {
   KeyRound,
   LayoutDashboard,
   Settings,
+  UserRound,
   Users,
 } from 'lucide-react';
 
@@ -203,6 +204,37 @@ export function _GettingStarted() {
             <li>
               <strong>Contabilidad</strong>: configura el plan de cuentas, el ejercicio fiscal,
               presupuestos y saldos de apertura
+            </li>
+          </ul>
+        </CardContent>
+      </Card>
+
+      {/* Mi perfil */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <UserRound className="h-5 w-5" />
+            Mi perfil
+          </CardTitle>
+          <CardDescription>Tu nombre, tu foto y tu contraseña</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p>
+            Tocá tu nombre abajo en la barra lateral y elegí <strong>Mi perfil</strong>. Ahí podés:
+          </p>
+          <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
+            <li>
+              <strong>Foto de perfil</strong>: subir una imagen JPG, PNG o WebP de hasta 5 MB, cambiarla o
+              quitarla. Se ve en el menú de usuario.
+            </li>
+            <li>
+              <strong>Datos personales</strong>: cambiar tu nombre y apellido. El email no se puede cambiar.
+            </li>
+            <li>
+              <strong>Contraseña</strong>: escribí la actual y dos veces la nueva (mínimo 8 caracteres, con una
+              mayúscula y un número). Con la casilla <strong>Cerrar sesión en los otros dispositivos</strong>{' '}
+              marcada, cualquier otra computadora o celular donde hayas entrado tiene que volver a iniciar
+              sesión; en la que estás seguís conectado.
             </li>
           </ul>
         </CardContent>
