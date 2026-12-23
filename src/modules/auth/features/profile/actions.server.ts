@@ -8,7 +8,8 @@ import { prisma } from '@/shared/lib/prisma';
 import { deleteFile, getPublicUrl, uploadFile } from '@/shared/lib/storage';
 import { type ActionResult, UserFacingError, toActionResult } from '@/shared/utils/action-result';
 
-import { AVATAR_ALLOWED_TYPES, AVATAR_MAX_BYTES } from './constants';
+import { AVATAR_EXTENSIONS, detectAvatarType } from './avatar-file';
+import { AVATAR_MAX_BYTES } from './constants';
 import { type ProfileNameInput, profileNameSchema } from './schema';
 
 const PROFILE_PATH = '/dashboard/profile';
@@ -61,17 +62,21 @@ export async function uploadProfileAvatar(formData: FormData): Promise<ActionRes
       const userId = await requireUserId();
       const file = formData.get('file');
       if (!(file instanceof File)) throw new UserFacingError('Elegí una imagen');
-      if (!AVATAR_ALLOWED_TYPES.includes(file.type)) throw new UserFacingError('Usá una imagen JPG, PNG o WebP');
       if (file.size > AVATAR_MAX_BYTES) throw new UserFacingError('La imagen no puede superar los 5 MB');
+      // El tipo y la extensión salen del contenido: /api/storage sirve el archivo según la extensión
+      const buffer = Buffer.from(await file.arrayBuffer());
+      const type = detectAvatarType(buffer);
+      if (!type) throw new UserFacingError('Usá una imagen JPG, PNG o WebP');
 
       const previous = await prisma.user.findUnique({ where: { id: userId }, select: { imageKey: true } });
-      const { key } = await uploadFile(Buffer.from(await file.arrayBuffer()), file.name || 'avatar.jpg', {
+      const { key } = await uploadFile(buffer, `avatar.${AVATAR_EXTENSIONS[type]}`, {
         folder: `users/${userId}/avatar`,
-        contentType: file.type,
+        contentType: type,
       });
       const imageUrl = getPublicUrl(key);
 
-      await prisma.user.update({ where: { id: userId }, data: { imageKey: key, image: imageUrl } });
+      // image la lee el menú (sesión); imageUrl, las pantallas de Usuarios y Auditoría
+      await prisma.user.update({ where: { id: userId }, data: { imageKey: key, image: imageUrl, imageUrl } });
       await deleteOldAvatar(previous?.imageKey ?? null);
       revalidatePath(PROFILE_PATH);
       return { imageUrl };
@@ -87,7 +92,7 @@ export async function removeProfileAvatar(): Promise<ActionResult<void>> {
       const userId = await requireUserId();
       const previous = await prisma.user.findUnique({ where: { id: userId }, select: { imageKey: true } });
 
-      await prisma.user.update({ where: { id: userId }, data: { imageKey: null, image: null } });
+      await prisma.user.update({ where: { id: userId }, data: { imageKey: null, image: null, imageUrl: null } });
       await deleteOldAvatar(previous?.imageKey ?? null);
       revalidatePath(PROFILE_PATH);
     },

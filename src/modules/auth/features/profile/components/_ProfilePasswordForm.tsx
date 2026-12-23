@@ -43,19 +43,24 @@ export function _ProfilePasswordForm() {
 
   const onSubmit = async (values: ChangePasswordInput) => {
     setSubmitting(true);
-    const { error } = await authClient.changePassword({
-      currentPassword: values.currentPassword,
-      newPassword: values.newPassword,
-      revokeOtherSessions: values.revokeOtherSessions,
-    });
-    setSubmitting(false);
-
-    if (error) {
-      toast.error(changePasswordErrorMessage(error.code));
-      return;
+    try {
+      const { error } = await authClient.changePassword({
+        currentPassword: values.currentPassword,
+        newPassword: values.newPassword,
+        revokeOtherSessions: values.revokeOtherSessions,
+      });
+      if (error) {
+        toast.error(changePasswordErrorMessage(error));
+        return;
+      }
+      toast.success('Contraseña actualizada');
+      form.reset(EMPTY);
+    } catch {
+      // Fallo de red: better-fetch no lo convierte en `error`
+      toast.error(changePasswordErrorMessage(null));
+    } finally {
+      setSubmitting(false);
     }
-    toast.success('Contraseña actualizada');
-    form.reset(EMPTY);
   };
 
   return (

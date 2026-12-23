@@ -33,9 +33,12 @@ vi.mock('@/shared/lib/prisma', () => ({
 const actions = await import('./actions.server');
 const { deleteFile, uploadFile } = await import('@/shared/lib/storage');
 
-const image = (type = 'image/jpeg', size = 1000) => {
+const JPEG = [0xff, 0xd8, 0xff, 0xe0];
+const image = (type = 'image/jpeg', size = 1000, name = 'foto.jpg', head = JPEG) => {
+  const content = new Uint8Array(size);
+  content.set(head);
   const form = new FormData();
-  form.set('file', new File([new Uint8Array(size)], 'foto.jpg', { type }));
+  form.set('file', new File([content], name, { type }));
   return form;
 };
 
@@ -75,8 +78,9 @@ describe('uploadProfileAvatar', () => {
     const result = await actions.uploadProfileAvatar(image());
     expect(result.ok).toBe(true);
     const [update] = state.updates;
-    expect(update.imageKey).toMatch(/^users\/user-1\/avatar\//);
+    expect(update.imageKey).toMatch(/^users\/user-1\/avatar\/avatar\.jpg$/);
     expect(update.image).toBe(`/api/storage/${update.imageKey}`);
+    expect(update.imageUrl).toBe(update.image);
     expect(result).toEqual({ ok: true, data: { imageUrl: update.image } });
   });
 
@@ -92,8 +96,23 @@ describe('uploadProfileAvatar', () => {
     expect((await actions.uploadProfileAvatar(image())).ok).toBe(true);
   });
 
+  it('la extensión sale del contenido, no del nombre que manda el navegador', async () => {
+    const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+    await actions.uploadProfileAvatar(image('image/jpeg', 1000, 'x.docx', png));
+    expect(state.updates[0].imageKey).toBe('users/user-1/avatar/avatar.png');
+  });
+
+  it('rechaza un archivo que dice ser imagen pero no lo es', async () => {
+    const zip = [0x50, 0x4b, 0x03, 0x04];
+    expect(await actions.uploadProfileAvatar(image('image/png', 1000, 'x.docx', zip))).toEqual({
+      ok: false,
+      error: 'Usá una imagen JPG, PNG o WebP',
+    });
+    expect(uploadFile).not.toHaveBeenCalled();
+  });
+
   it('rechaza tipos no permitidos y archivos de más de 5 MB', async () => {
-    expect(await actions.uploadProfileAvatar(image('application/pdf'))).toEqual({
+    expect(await actions.uploadProfileAvatar(image('application/pdf', 1000, 'f.pdf', [0x25, 0x50, 0x44, 0x46]))).toEqual({
       ok: false,
       error: 'Usá una imagen JPG, PNG o WebP',
     });
@@ -117,7 +136,7 @@ describe('removeProfileAvatar', () => {
   it('quita la foto del usuario y la borra del storage', async () => {
     state.user = { imageKey: 'users/user-1/avatar/vieja.jpg' };
     expect(await actions.removeProfileAvatar()).toEqual({ ok: true, data: undefined });
-    expect(state.updates).toEqual([{ imageKey: null, image: null }]);
+    expect(state.updates).toEqual([{ imageKey: null, image: null, imageUrl: null }]);
     expect(deleteFile).toHaveBeenCalledWith('users/user-1/avatar/vieja.jpg');
   });
 });
