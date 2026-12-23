@@ -88,7 +88,11 @@ export function _InvoicesTable({ data, totalRows, searchParams, facetCounts }: P
 
     setIsProcessing(true);
     try {
-      await cancelInvoice(selectedInvoice.id);
+      const result = await cancelInvoice(selectedInvoice.id);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
       toast.success('Factura anulada correctamente');
       setCancelDialogOpen(false);
       router.refresh();

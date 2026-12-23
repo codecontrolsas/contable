@@ -25,7 +25,7 @@ export async function readStatementPage(
 ): Promise<ReadStatementPage> {
   const raw = await extractStructured({
     config,
-    input: await prepareStatementPage(file, config.provider, page.index),
+    input: await prepareStatementPage(file, config, page.index),
     schema: rawStatementPageSchema,
     instructions: buildStatementInstructions(),
     requestText: buildStatementPageRequest(page.index + 1, page.total),

@@ -25,6 +25,20 @@ describe('offerAlternative', () => {
     expect(offerAlternative('SCANNED_PDF', undefined, resolve)).toEqual({ id: 'anthropic', label: 'Claude' });
   });
 
+  it('MODEL_NO_IMAGES ofrece Claude desde cualquier proveedor que no sea Claude', () => {
+    for (const provider of ['minimax', 'xai', 'deepseek']) {
+      resolve.mockImplementation((alternative?: string) =>
+        alternative ? configs[alternative] : { provider, model: 'x', apiKey: 'k' }
+      );
+      expect(offerAlternative('MODEL_NO_IMAGES', undefined, resolve)).toEqual({ id: 'anthropic', label: 'Claude' });
+    }
+  });
+
+  it('MODEL_NO_IMAGES con Claude ya en uso no ofrece nada', () => {
+    resolve.mockImplementation((alternative?: string) => configs[alternative ?? 'anthropic']);
+    expect(offerAlternative('MODEL_NO_IMAGES', undefined, resolve)).toBeNull();
+  });
+
   it('sin clave de Claude no ofrece nada', () => {
     resolve.mockImplementation((alternative?: string) => (alternative ? null : configs.default));
     expect(offerAlternative('SCANNED_PDF', undefined, resolve)).toBeNull();

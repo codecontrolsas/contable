@@ -6,7 +6,13 @@ import { toast } from 'sonner';
 
 import { Alert, AlertDescription } from '@/shared/components/ui/alert';
 import { Button } from '@/shared/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/shared/components/ui/card';
 import { Label } from '@/shared/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/shared/components/ui/radio-group';
 import {
@@ -21,6 +27,7 @@ import {
   DEFAULT_DOCUMENT_AI_MODEL,
   DOCUMENT_AI_MODELS,
   DOCUMENT_AI_PROVIDER_LABELS,
+  DOCUMENT_AI_PROVIDERS,
   isModelOfProvider,
 } from '@/shared/lib/document-ai/models';
 import type { DocumentAiProviderName } from '@/shared/lib/document-ai/types';
@@ -31,50 +38,62 @@ import { _ApiKeyField } from './_ApiKeyField';
 
 const MISSING_ENCRYPTION =
   'Falta configurar ARCA_ENCRYPTION_KEY en el servidor (64 caracteres hexadecimales).';
-const PROVIDERS: DocumentAiProviderName[] = ['anthropic', 'minimax'];
+const EMPTY_KEYS: Record<DocumentAiProviderName, string> = {
+  anthropic: '',
+  minimax: '',
+  xai: '',
+  deepseek: '',
+};
+const NOT_CLEARED: Record<DocumentAiProviderName, boolean> = {
+  anthropic: false,
+  minimax: false,
+  xai: false,
+  deepseek: false,
+};
 
 export function _DocumentAiSettingsForm({ initial }: { initial: DocumentAiSettingsView }) {
   const { hasPermission } = usePermissions();
   const canUpdate = hasPermission('company.general.users', 'update');
   const [provider, setProvider] = useState(initial.provider);
   const [model, setModel] = useState(
-    isModelOfProvider(initial.provider, initial.model) ? initial.model : DEFAULT_DOCUMENT_AI_MODEL[initial.provider]
+    isModelOfProvider(initial.provider, initial.model)
+      ? initial.model
+      : DEFAULT_DOCUMENT_AI_MODEL[initial.provider]
   );
-  const [keys, setKeys] = useState<Record<DocumentAiProviderName, string>>({ anthropic: '', minimax: '' });
-  const [cleared, setCleared] = useState<Record<DocumentAiProviderName, boolean>>({
-    anthropic: false,
-    minimax: false,
-  });
+  const [keys, setKeys] = useState<Record<DocumentAiProviderName, string>>(EMPTY_KEYS);
+  const [cleared, setCleared] = useState<Record<DocumentAiProviderName, boolean>>(NOT_CLEARED);
   const [busy, setBusy] = useState<'save' | 'test' | null>(null);
 
-  const last4 = { anthropic: initial.anthropicKeyLast4, minimax: initial.minimaxKeyLast4 };
-  const unreadable = { anthropic: initial.anthropicKeyUnreadable, minimax: initial.minimaxKeyUnreadable };
   const providerLabel = DOCUMENT_AI_PROVIDER_LABELS[provider];
 
   const payload = () => ({
     provider,
     model,
-    anthropicKey: keys.anthropic,
-    minimaxKey: keys.minimax,
-    clearAnthropicKey: cleared.anthropic && !keys.anthropic.trim(),
-    clearMinimaxKey: cleared.minimax && !keys.minimax.trim(),
+    keys,
+    clearKeys: Object.fromEntries(
+      DOCUMENT_AI_PROVIDERS.map((name) => [name, cleared[name] && !keys[name].trim()])
+    ) as Record<DocumentAiProviderName, boolean>,
   });
 
   const run = async (kind: 'save' | 'test') => {
     setBusy(kind);
     try {
-      const result = await (kind === 'save' ? saveDocumentAiSettings : testDocumentAiSettings)(payload());
+      const result = await (kind === 'save' ? saveDocumentAiSettings : testDocumentAiSettings)(
+        payload()
+      );
       if (!result.ok) {
         toast.error(result.error);
       } else if (kind === 'test') {
         toast.success('La conexión funciona');
       } else {
         toast.success('Configuración guardada');
-        setKeys({ anthropic: '', minimax: '' });
-        setCleared({ anthropic: false, minimax: false });
+        setKeys(EMPTY_KEYS);
+        setCleared(NOT_CLEARED);
       }
     } catch {
-      toast.error(kind === 'save' ? 'No se pudo guardar la configuración' : 'No se pudo probar la conexión');
+      toast.error(
+        kind === 'save' ? 'No se pudo guardar la configuración' : 'No se pudo probar la conexión'
+      );
     } finally {
       setBusy(null);
     }
@@ -96,11 +115,18 @@ export function _DocumentAiSettingsForm({ initial }: { initial: DocumentAiSettin
       <Card>
         <CardHeader>
           <CardTitle>Proveedor y modelo</CardTitle>
-          <CardDescription>Qué servicio lee las facturas de compras y ventas de tu empresa.</CardDescription>
+          <CardDescription>
+            Qué servicio lee las facturas de compras y ventas de tu empresa.
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <RadioGroup value={provider} onValueChange={changeProvider} disabled={!canUpdate} className="flex gap-6">
-            {PROVIDERS.map((name) => (
+          <RadioGroup
+            value={provider}
+            onValueChange={changeProvider}
+            disabled={!canUpdate}
+            className="flex flex-wrap gap-x-6 gap-y-2"
+          >
+            {DOCUMENT_AI_PROVIDERS.map((name) => (
               <div key={name} className="flex items-center gap-2">
                 <RadioGroupItem value={name} id={`provider-${name}`} />
                 <Label htmlFor={`provider-${name}`}>{DOCUMENT_AI_PROVIDER_LABELS[name]}</Label>
@@ -127,16 +153,18 @@ export function _DocumentAiSettingsForm({ initial }: { initial: DocumentAiSettin
       <Card>
         <CardHeader>
           <CardTitle>Claves</CardTitle>
-          <CardDescription>Se guardan cifradas y nunca se vuelven a mostrar completas.</CardDescription>
+          <CardDescription>
+            Se guardan cifradas y nunca se vuelven a mostrar completas.
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
-          {PROVIDERS.map((name) => (
+          {DOCUMENT_AI_PROVIDERS.map((name) => (
             <_ApiKeyField
               // Al guardar cambian los últimos 4: se remonta para salir del modo "cambiando".
-              key={`${name}-${last4[name] ?? 'none'}`}
+              key={`${name}-${initial.keys[name].last4 ?? 'none'}`}
               providerLabel={DOCUMENT_AI_PROVIDER_LABELS[name]}
-              last4={last4[name]}
-              unreadable={unreadable[name]}
+              last4={initial.keys[name].last4}
+              unreadable={initial.keys[name].unreadable}
               value={keys[name]}
               cleared={cleared[name]}
               disabled={!canUpdate || busy !== null}
@@ -148,11 +176,22 @@ export function _DocumentAiSettingsForm({ initial }: { initial: DocumentAiSettin
         </CardContent>
       </Card>
       <Alert>
-        <AlertDescription>Los archivos que subas se envían a {providerLabel} para leerlos.</AlertDescription>
+        <AlertDescription>
+          Los archivos que subas se envían a {providerLabel} para leerlos.
+        </AlertDescription>
       </Alert>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" disabled={!canUpdate || busy !== null} onClick={() => run('test')}>
-          {busy === 'test' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Zap className="mr-2 h-4 w-4" />}
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!canUpdate || busy !== null}
+          onClick={() => run('test')}
+        >
+          {busy === 'test' ? (
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+          ) : (
+            <Zap className="mr-2 h-4 w-4" />
+          )}
           Probar conexión
         </Button>
         <Button
@@ -160,7 +199,11 @@ export function _DocumentAiSettingsForm({ initial }: { initial: DocumentAiSettin
           disabled={!canUpdate || busy !== null || !initial.encryptionReady}
           onClick={() => run('save')}
         >
-          {busy === 'save' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+          {busy === 'save' ? (
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+          ) : (
+            <Save className="mr-2 h-4 w-4" />
+          )}
           Guardar
         </Button>
       </div>

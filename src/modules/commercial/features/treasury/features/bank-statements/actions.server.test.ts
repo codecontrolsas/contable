@@ -36,7 +36,8 @@ vi.mock('@/shared/lib/document-ai', async () => {
     countDocumentPages,
   };
 });
-vi.mock('@/shared/lib/document-ai/prepare-file.server', () => ({ detectFileKind: vi.fn(() => 'pdf') }));
+const detectFileKind = vi.hoisted(() => vi.fn(() => 'pdf'));
+vi.mock('@/shared/lib/document-ai/prepare-file.server', () => ({ detectFileKind }));
 
 const buildStatementReview = vi.hoisted(() => vi.fn());
 vi.mock('./review.server', () => ({ buildStatementReview }));
@@ -50,7 +51,7 @@ const { startStatementReading, readStatementPageAction, getStatementReview, appl
 
 const FOLDER = 'acme-sa/comercial/resumenes-bancarios/123-456-7';
 const KEY = `${FOLDER}/resumen-1766400000000-ab12cd.pdf`;
-const CLAUDE = { provider: 'anthropic', model: 'claude-haiku-5-5', anthropicKey: 'sk-secreta', minimaxKey: null };
+const CLAUDE = { provider: 'anthropic', model: 'claude-haiku-5-5', keys: { anthropic: 'sk-secreta', minimax: null, xai: null, deepseek: null } };
 
 const form = () => {
   const data = new FormData();
@@ -117,6 +118,21 @@ describe('startStatementReading', () => {
     expect(storage.uploadFile).not.toHaveBeenCalled();
   });
 
+  it('foto con un modelo que no lee imágenes: corta antes de subir', async () => {
+    loadDocumentAiSettings.mockResolvedValue({
+      provider: 'deepseek',
+      model: 'deepseek-v4-pro',
+      keys: { anthropic: null, minimax: null, xai: null, deepseek: 'sk-x' },
+    });
+    detectFileKind.mockReturnValueOnce('image/png');
+    expect(await startStatementReading(form())).toEqual({
+      ok: false,
+      error: new DocumentAiError('MODEL_NO_IMAGES').message,
+    });
+    expect(storage.uploadFile).not.toHaveBeenCalled();
+    expect(countDocumentPages).not.toHaveBeenCalled();
+  });
+
   it('sin configuración de IA: no sube', async () => {
     loadDocumentAiSettings.mockResolvedValue(null);
     expect(await startStatementReading(form())).toEqual({
@@ -153,7 +169,7 @@ describe('readStatementPageAction', () => {
   });
 
   it('falla de una hoja ofrece alternativa y no la usa', async () => {
-    loadDocumentAiSettings.mockResolvedValue({ provider: 'minimax', model: 'MiniMax-M4', anthropicKey: 'sk-a', minimaxKey: 'mk' });
+    loadDocumentAiSettings.mockResolvedValue({ provider: 'minimax', model: 'MiniMax-M4', keys: { anthropic: 'sk-a', minimax: 'mk', xai: null, deepseek: null } });
     readStatementPage.mockRejectedValue(new DocumentAiError('SCANNED_PDF'));
     const result = await readStatementPageAction(input);
     expect(result).toEqual({
@@ -166,7 +182,7 @@ describe('readStatementPageAction', () => {
   });
 
   it('la alternativa autorizada se usa solo cuando viene en el pedido', async () => {
-    loadDocumentAiSettings.mockResolvedValue({ provider: 'minimax', model: 'MiniMax-M4', anthropicKey: 'sk-a', minimaxKey: 'mk' });
+    loadDocumentAiSettings.mockResolvedValue({ provider: 'minimax', model: 'MiniMax-M4', keys: { anthropic: 'sk-a', minimax: 'mk', xai: null, deepseek: null } });
     readStatementPage.mockResolvedValue(page);
     await readStatementPageAction({ ...input, alternative: 'anthropic' });
     expect(readStatementPage.mock.calls[0][2]).toMatchObject({ provider: 'anthropic' });

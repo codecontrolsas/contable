@@ -4,7 +4,7 @@ import { extractText, getDocumentProxy } from 'unpdf';
 import { DocumentAiError } from './errors';
 import { MAX_DOCUMENT_BYTES } from './limits';
 import { detectFileKind, prepareFile } from './prepare-file.server';
-import type { DocumentAiProviderName, DocumentInput } from './types';
+import type { DocumentAiConfig, DocumentInput } from './types';
 
 /** Menos caracteres (sin espacios) que esto = hoja escaneada, sin texto real. */
 const MIN_TEXT_CHARS = 40;
@@ -33,14 +33,16 @@ export async function countDocumentPages(file: Buffer): Promise<number> {
 
 /**
  * Prepara una hoja (índice desde 0) para el proveedor. Claude recibe el archivo completo, igual que
- * en una factura (la hoja se le pide en las instrucciones); MiniMax, solo el texto de esa hoja.
+ * en una factura (la hoja se le pide en las instrucciones); los demás proveedores, solo el texto de esa hoja.
  */
 export async function prepareStatementPage(
   file: Buffer,
-  provider: DocumentAiProviderName,
+  config: Pick<DocumentAiConfig, 'provider' | 'model'>,
   pageIndex: number
 ): Promise<DocumentInput> {
-  if (provider !== 'minimax' || checkFile(file) !== 'pdf') return prepareFile(file, provider);
+  // Todo proveedor que recibe texto (no Claude) lee solo el texto de la hoja pedida.
+  if (config.provider === 'anthropic' || checkFile(file) !== 'pdf')
+    return prepareFile(file, config);
 
   const pdf = await openPdf(file);
   const pages = await extractText(pdf, { mergePages: false })

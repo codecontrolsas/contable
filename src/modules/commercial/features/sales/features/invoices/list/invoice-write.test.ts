@@ -33,6 +33,7 @@ vi.mock('@/shared/lib/prisma', () => ({
 }));
 
 const { createInvoice, updateInvoice } = await import('./actions.server');
+const { validateVoucherType } = await import('../shared/afip-validation');
 
 // Los Decimal y las fechas se comparan como texto
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
@@ -102,7 +103,7 @@ describe('createInvoice', () => {
 
     const result = await createInvoice(input());
 
-    expect(result).toEqual({ success: true, id: 'inv-1' });
+    expect(result).toEqual({ ok: true, data: { id: 'inv-1' } });
     const { data } = createInvoiceRow.mock.calls[0][0];
     expect(plain(data)).toEqual({
       ...expectedAmounts,
@@ -120,6 +121,27 @@ describe('createInvoice', () => {
       lines: { create: expectedLines },
     });
   });
+
+  it('tipo de comprobante que el validador rechaza → devuelve el mensaje del validador', async () => {
+    findCompany.mockResolvedValue({ taxStatus: 'MONOTRIBUTO' });
+    const expected = validateVoucherType('MONOTRIBUTISTA', 'RESPONSABLE_INSCRIPTO', 'FACTURA_A');
+    expect(expected.isValid).toBe(false);
+
+    const result = await createInvoice(input());
+
+    expect(result).toEqual({ ok: false, error: expected.error });
+    expect(createInvoiceRow).not.toHaveBeenCalled();
+  });
+
+  it('error inesperado de Prisma → fallback, sin filtrar el detalle interno', async () => {
+    createInvoiceRow.mockRejectedValue(new Error('detalle-interno'));
+
+    const result = await createInvoice(input());
+
+    expect(result).toEqual({ ok: false, error: 'Error al crear la factura' });
+    expect(JSON.stringify(result)).not.toContain('detalle-interno');
+    expect(logger.error).toHaveBeenCalledWith('Error al crear factura', expect.anything());
+  });
 });
 
 describe('updateInvoice', () => {
@@ -128,7 +150,7 @@ describe('updateInvoice', () => {
 
     const result = await updateInvoice('inv-1', input());
 
-    expect(result).toEqual({ success: true, id: 'inv-1' });
+    expect(result).toEqual({ ok: true, data: { id: 'inv-1' } });
     expect(deleteLines).toHaveBeenCalledWith({ where: { invoiceId: 'inv-1' } });
     const { where, data } = updateInvoiceRow.mock.calls[0][0];
     expect(where).toEqual({ id: 'inv-1' });
@@ -143,9 +165,10 @@ describe('updateInvoice', () => {
   it('con CAE la rechaza: se corrige con updateIssuedInvoice', async () => {
     findFirstInvoice.mockResolvedValueOnce({ id: 'inv-1', fullNumber: '0001-00000004', status: 'DRAFT', voucherType: 'FACTURA_A', cae: '12345678901234', total: 297.25 });
 
-    await expect(updateInvoice('inv-1', input())).rejects.toThrow(
-      'La factura cambió: recargá la página y volvé a editarla',
-    );
+    await expect(updateInvoice('inv-1', input())).resolves.toEqual({
+      ok: false,
+      error: 'La factura cambió: recargá la página y volvé a editarla',
+    });
     expect(updateInvoiceRow).not.toHaveBeenCalled();
   });
 });

@@ -111,22 +111,24 @@ MINIO_ROOT_PASSWORD=minioadmin123
 
 ## Lectura de facturas con IA (opcional)
 
-La carga de facturas de compra y de venta desde un archivo (PDF o foto) usa un proveedor externo de IA. Codigo en `src/shared/lib/document-ai/`. **Se configura por empresa en la app**, en *Empresa → Administracion → Lectura con IA* (`/dashboard/company/document-ai`, permiso `company.general.users`): proveedor (Claude o MiniMax), modelo y clave de cada proveedor. Ya no se usan las variables `ANTHROPIC_API_KEY`, `MINIMAX_API_KEY`, `DOCUMENT_AI_PROVIDER` ni `DOCUMENT_AI_MODEL`.
+La carga de facturas de compra y de venta desde un archivo (PDF o foto) usa un proveedor externo de IA. Codigo en `src/shared/lib/document-ai/`. **Se configura por empresa en la app**, en *Empresa → Administracion → Lectura con IA* (`/dashboard/company/document-ai`, permiso `company.general.users`): proveedor (Claude, MiniMax, Grok o DeepSeek), modelo y clave de cada proveedor. Ya no se usan las variables `ANTHROPIC_API_KEY`, `MINIMAX_API_KEY`, `DOCUMENT_AI_PROVIDER` ni `DOCUMENT_AI_MODEL`.
 
 **Requisito de la instancia:** `ARCA_ENCRYPTION_KEY`, 64 caracteres hexadecimales (`openssl rand -hex 32`). Las claves de IA se guardan cifradas con AES-256-GCM usando esa clave maestra (`src/shared/lib/crypto/credentials.server.ts`, la misma de las credenciales de ARCA). Se lee al momento de usarla. Sin ella, o si es invalida, la pantalla lo avisa y no deja guardar. Si cambia la clave maestra, las claves ya guardadas no se pueden descifrar: la pantalla pide volver a cargarlas y mientras tanto la funcion queda como no configurada (los listados no fallan).
 
-Modelos disponibles: Claude `claude-opus-5-5` (por defecto), `claude-sonnet-5-5`, `claude-haiku-5-5`; MiniMax `MiniMax-M4`. El modelo de respaldo `claude-opus-4-8` no se elige: se ofrece solo con autorizacion del usuario en pantalla.
+Modelos disponibles: Claude `claude-opus-5-5` (por defecto), `claude-sonnet-5-5`, `claude-haiku-5-5`; MiniMax `MiniMax-M4`; Grok `grok-4.7` (por defecto) y `grok-4.3`; DeepSeek `deepseek-flash` (por defecto) y `deepseek-v4-pro` (no lee fotos). El modelo de respaldo `claude-opus-4-8` no se elige: se ofrece solo con autorizacion del usuario en pantalla.
 
 Reglas:
 - **Las claves nunca vuelven al navegador ni a un log**: al cliente solo llegan los ultimos 4 caracteres. No van en el repositorio, en imagenes Docker ni en variables `NEXT_PUBLIC_*`.
 - **Sin configuracion de la empresa, "Cargar desde archivo" aparece deshabilitado** (con el enlace a la pantalla para quien puede configurarla) y la carga manual sigue funcionando igual.
-- Si el proveedor activo es MiniMax, la lectura con Claude solo se ofrece (con autorizacion del usuario en pantalla, cada vez) si la empresa tambien cargo la clave de Claude. El modelo de respaldo y la alternativa a Claude usan esa clave.
-- `ANTHROPIC_BASE_URL`: con `NODE_ENV=production` se ignora y las lecturas con Claude van siempre a `https://api.anthropic.com`, para que una variable suelta no pueda mandar las facturas a otro servidor. Fuera de produccion se respeta (sirve para probar contra un stub local). MiniMax usa una URL fija (`https://api.minimax.io/anthropic`).
+- Si el proveedor activo es MiniMax, Grok o DeepSeek, la lectura con Claude solo se ofrece (con autorizacion del usuario en pantalla, cada vez) si la empresa tambien cargo la clave de Claude. El modelo de respaldo y la alternativa a Claude usan esa clave.
+- `ANTHROPIC_BASE_URL`: con `NODE_ENV=production` se ignora y las lecturas con Claude van siempre a `https://api.anthropic.com`, para que una variable suelta no pueda mandar las facturas a otro servidor. Fuera de produccion se respeta (sirve para probar contra un stub local). Los otros proveedores usan URLs fijas: MiniMax `https://api.minimax.io/anthropic`, DeepSeek `https://api.deepseek.com/anthropic` (API compatible con Anthropic, mismo SDK) y Grok `https://api.grok.com/v1` (Responses API de xAI, con la libreria `openai`; los pedidos van con `store: false` para que xAI no guarde el documento).
 - No definir en el servidor `ANTHROPIC_CUSTOM_HEADERS`: el SDK de Anthropic la lee del entorno y la agrega a cada pedido a Claude.
 
 ### Migracion
 
 La migración `20261222101905_company_document_ai_settings` crea la tabla de configuración de IA por empresa e incluye además 4 `RENAME CONSTRAINT` sobre `accounting_settings`: reparan el desfasaje de nombres de FK que dejó la migración `20260625110000_iva_alicuotas_and_perceptions`. Es esperado; no requiere pasos manuales.
+
+La migración `20261223120000_document_ai_xai_deepseek` agrega los valores `xai` y `deepseek` al enum de proveedores y las columnas `xai_key`, `xai_key_last4`, `deepseek_key` y `deepseek_key_last4` a la misma tabla. Se aplica con el paso normal del deploy, sin pasos manuales. La versión que usa Grok agrega la dependencia `openai` (queda en `package.json`, se instala con `npm ci`).
 
 Que puede leer cada proveedor:
 
@@ -134,10 +136,13 @@ Que puede leer cada proveedor:
 |-----------|----------------------|---------------|---------------|
 | Claude | Si | Si (recibe el PDF) | Si |
 | MiniMax | Si | Si (recibe el texto extraido) | **No** (se avisa y se ofrece Claude o subir una foto) |
+| Grok (xAI) | Si | Si (recibe el texto extraido) | **No** (igual que MiniMax) |
+| DeepSeek Flash | Si | Si (recibe el texto extraido) | **No** (igual que MiniMax) |
+| DeepSeek V4 Pro | **No** (error `MODEL_NO_IMAGES`: se avisa y se ofrece Claude o usar DeepSeek Flash) | Si (recibe el texto extraido) | **No** |
 
-**Privacidad:** el archivo de la factura se envia a un servicio externo (Anthropic o MiniMax) para leerlo. Los logs de la aplicacion guardan proveedor, modelo, tokens, duracion y resultado; nunca el contenido del archivo ni las claves. Limite: 10 MB por archivo. Con Claude, una imagen no puede pasar de 10 MB ya codificada en base64 (unos 7,5 MB de archivo): si pasa, se avisa al usuario sin enviarla. La pantalla achica las fotos antes de subirlas, asi que en la practica solo pasa si el navegador no pudo achicarla.
+**Privacidad:** el archivo de la factura se envia a un servicio externo (Anthropic, MiniMax, xAI o DeepSeek) para leerlo. Los logs de la aplicacion guardan proveedor, modelo, tokens, duracion y resultado; nunca el contenido del archivo ni las claves. Limite: 10 MB por archivo. Con Claude, una imagen no puede pasar de 10 MB ya codificada en base64 (unos 7,5 MB de archivo): si pasa, se avisa al usuario sin enviarla. La pantalla achica las fotos antes de subirlas, asi que en la practica solo pasa si el navegador no pudo achicarla.
 
-**Errores de la cuenta del proveedor:** si la cuenta no tiene credito o llego a su limite de gasto, la API responde con error (un 400 sin codigo para falta de credito o para el limite que fija la organizacion; un 429 con `error_code` `enforced_spend_limit_reached` para el tope del tier; un 402 para facturacion). `extract.server.ts` los reconoce (por `error_code`, por estado o por el comienzo del mensaje documentado) y muestra `ACCOUNT_LIMIT`: "La cuenta del proveedor de IA no tiene credito disponible o alcanzo su limite de gasto…". *Probar conexion* no lo detecta: lista modelos, que es gratis. El log "Falló la lectura del documento con IA" trae `result`, `reason` (`CREDIT_BALANCE`, `SPEND_LIMIT`, `BILLING`, `ORGANIZATION_ON_HOLD` o `INVALID_REQUEST` para el resto de los 400), `status`, `apiErrorType`, `errorCode` y `requestId`; nunca el texto del error, que puede citar el documento.
+**Errores de la cuenta del proveedor:** si la cuenta no tiene credito o llego a su limite de gasto, la API responde con error (un 400 sin codigo para falta de credito o para el limite que fija la organizacion; un 429 con `error_code` `enforced_spend_limit_reached` para el tope del tier; un 402 para facturacion; DeepSeek responde 402 cuando la cuenta no tiene saldo). `extract.server.ts` los reconoce (por `error_code`, por estado o por el comienzo del mensaje documentado) y muestra `ACCOUNT_LIMIT`: "La cuenta del proveedor de IA no tiene credito disponible o alcanzo su limite de gasto…". Con Claude, *Probar conexion* no lo detecta (consulta el modelo, que es gratis); MiniMax y DeepSeek hacen un pedido de 1 token y sí detectan la falta de saldo; Grok consulta el modelo y no lo detecta. El log "Falló la lectura del documento con IA" trae `result`, `reason` (`CREDIT_BALANCE`, `SPEND_LIMIT`, `BILLING`, `ORGANIZATION_ON_HOLD` o `INVALID_REQUEST` para el resto de los 400), `status`, `apiErrorType`, `errorCode` y `requestId`; nunca el texto del error, que puede citar el documento.
 
 **Tiempo de una lectura:** hasta 120 s (intentos y reintentos incluidos). Si hay un proxy inverso delante de la app, ver el tiempo de espera en `docs/infrastructure/deployment.md`.
 
