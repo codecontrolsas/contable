@@ -30,6 +30,9 @@ import moment from 'moment';
 import { formatCurrency, formatDate } from '@/shared/utils/formatters';
 import { _DocumentSearchSelect } from './_DocumentSearchSelect';
 import { DateInput } from '@/shared/components/common/_DateInput';
+import { DocumentTotalsSummary } from '../../../../shared/components/_DocumentTotalsSummary';
+import { canSubmitTotals } from '../../../../shared/components/document-totals';
+import { documentAdjustmentCents } from '../../../../shared/rounding';
 import { _MovementPaymentBanner } from '../../../../shared/components/_MovementPaymentBanner';
 import { movementFormDefaults, isMovementPayment } from '../../../../shared/hooks/useMovementPrefill';
 import type { MovementPrefill } from '../../../../shared/bank-movement-usage/types';
@@ -292,10 +295,21 @@ export function CreatePaymentOrderModal({
     const totalItems = items.reduce((sum, item) => sum + Math.round(parseFloat(item.amount || '0') * 100), 0) / 100;
     const totalPayments = payments.reduce((sum, payment) => sum + Math.round(parseFloat(payment.amount || '0') * 100), 0) / 100;
     const totalWithholdings = withholdings.reduce((sum, w) => sum + Math.round(parseFloat(w.amount || '0') * 100), 0) / 100;
-    return { totalItems, totalPayments, totalWithholdings, difference: Math.round((totalItems - totalPayments - totalWithholdings) * 100) / 100 };
+    return { totalItems, totalPayments, totalWithholdings };
   };
 
-  const { totalItems, totalPayments, totalWithholdings, difference } = calculateTotals();
+  const { totalItems, totalPayments, totalWithholdings } = calculateTotals();
+  // Ajuste por redondeo en centavos (null si la diferencia supera la tolerancia)
+  const adjustmentCents = documentAdjustmentCents({
+    itemsTotal: totalItems,
+    payments: form.watch('payments'),
+    withholdings: form.watch('withholdings'),
+  });
+  const canSubmit = canSubmitTotals({
+    hasPayments: paymentFields.length > 0,
+    hasWithholdings: withholdingFields.length > 0,
+    adjustmentCents,
+  });
 
   const getRemainingForPayment = (currentIndex: number) => {
     const items = form.watch('items');
@@ -1085,46 +1099,21 @@ export function CreatePaymentOrderModal({
 
             {/* ── Resumen + Acciones ── */}
             <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-              <div className="space-y-1 text-sm">
-                <div className="flex gap-6">
-                  <div>
-                    <span className="text-muted-foreground">Total Items</span>
-                    <p className="font-semibold text-base">{formatCurrency(totalItems)}</p>
-                  </div>
-                  {paymentFields.length > 0 && (
-                    <div>
-                      <span className="text-muted-foreground">Total Pagos</span>
-                      <p className="font-semibold text-base">{formatCurrency(totalPayments)}</p>
-                    </div>
-                  )}
-                  {withholdingFields.length > 0 && (
-                    <div>
-                      <span className="text-muted-foreground">Retenciones</span>
-                      <p className="font-semibold text-base">{formatCurrency(totalWithholdings)}</p>
-                    </div>
-                  )}
-                  {(paymentFields.length > 0 || withholdingFields.length > 0) && (
-                    <div>
-                      <span className="text-muted-foreground">Diferencia</span>
-                      <p className={`font-bold text-base ${difference === 0 ? 'text-green-600' : 'text-destructive'}`}>
-                        {formatCurrency(Math.abs(difference))}
-                      </p>
-                    </div>
-                  )}
-                </div>
-                {(paymentFields.length > 0 || withholdingFields.length > 0) && difference !== 0 && (
-                  <p className="text-xs text-destructive">Items debe ser igual a pagos + retenciones</p>
-                )}
-                {paymentFields.length === 0 && withholdingFields.length === 0 && (
-                  <p className="text-xs text-muted-foreground">Sin pagos — podrá vincular desde conciliación bancaria</p>
-                )}
-              </div>
+              <DocumentTotalsSummary
+                itemsLabel="Total Items"
+                totalItems={totalItems}
+                totalPayments={totalPayments}
+                totalWithholdings={totalWithholdings}
+                hasPayments={paymentFields.length > 0}
+                hasWithholdings={withholdingFields.length > 0}
+                adjustmentCents={adjustmentCents}
+              />
 
               <div className="flex gap-2 shrink-0">
                 <Button type="button" variant="outline" onClick={() => setOpen(false)}>
                   Cancelar
                 </Button>
-                <Button type="submit" disabled={(paymentFields.length > 0 || withholdingFields.length > 0) && difference !== 0}>
+                <Button type="submit" disabled={!canSubmit}>
                   Crear Orden de Pago
                 </Button>
               </div>

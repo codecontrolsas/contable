@@ -30,6 +30,7 @@ vi.mock('@/modules/commercial/shared/exchange-difference-document', async (impor
   authorizeExchangeDifferenceDocuments: mocks.authorizeExchangeDifferenceDocuments,
 }));
 vi.mock('@/modules/accounting/features/integrations/commercial', () => ({
+  assertRoundingAccountReady: vi.fn(async () => undefined),
   createJournalEntryForReceipt: vi.fn(async () => null),
   reverseJournalEntryForDocument: vi.fn(),
 }));

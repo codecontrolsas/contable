@@ -383,6 +383,36 @@ export function _CommercialIntegrationForm({
         </div>
       </div>
 
+      {/* Diferencias por Redondeo */}
+      <div className="space-y-4">
+        <h3 className="text-sm font-medium text-muted-foreground">Diferencias por Redondeo</h3>
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor="roundingDifferencesAccountId">Cuenta de Diferencias por Redondeo</Label>
+            <Select
+              value={form.watch('roundingDifferencesAccountId') || undefined}
+              onValueChange={(value) => handleSelectChange('roundingDifferencesAccountId', value)}
+              disabled={isLoading}
+            >
+              <SelectTrigger id="roundingDifferencesAccountId">
+                <SelectValue placeholder="Seleccionar cuenta..." />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__clear__">Sin asignar</SelectItem>
+                {accounts.map((account) => (
+                  <SelectItem key={account.id} value={account.id}>
+                    {formatAccountOption(account)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              Se usa cuando una orden de pago o un recibo cierra con hasta $1 de diferencia
+            </p>
+          </div>
+        </div>
+      </div>
+
       {/* Retenciones Emitidas */}
       <div className="space-y-4">
         <h3 className="text-sm font-medium text-muted-foreground">

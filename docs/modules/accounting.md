@@ -209,6 +209,7 @@ Cuentas contables asignadas a funciones del sistema:
 | `defaultBankAccountId` | Banco (default) |
 | `expensesAccountId` | Gastos Operativos |
 | `resultAccountId` | Resultado del Ejercicio |
+| `roundingDifferencesAccountId` | Diferencias por Redondeo ("Cuenta de Diferencias por Redondeo"): contrapartida del ajuste de hasta $1 en OP y recibos (ver [Ajuste por Redondeo](commercial.md#ajuste-por-redondeo-en-op-y-recibos)) |
 
 ### Cuentas de Retenciones (8 campos)
 

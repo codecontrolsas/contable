@@ -28,6 +28,9 @@ import { Alert, AlertDescription } from '@/shared/components/ui/alert';
 import { DateInput } from '@/shared/components/common/_DateInput';
 import { receiptTotal } from '../../../../shared/receipt-totals';
 import { _ForeignItemFields } from './_ForeignItemFields';
+import { DocumentTotalsSummary } from '../../../../shared/components/_DocumentTotalsSummary';
+import { canSubmitTotals } from '../../../../shared/components/document-totals';
+import { documentAdjustmentCents } from '../../../../shared/rounding';
 import { _MovementPaymentBanner } from '../../../../shared/components/_MovementPaymentBanner';
 import { movementFormDefaults, isMovementPayment } from '../../../../shared/hooks/useMovementPrefill';
 import type { MovementPrefill } from '../../../../shared/bank-movement-usage/types';
@@ -170,10 +173,21 @@ export function CreateReceiptModal({ onSuccess, open: controlledOpen, onOpenChan
     const totalPayments = payments.reduce((sum, payment) => sum + Math.round(parseFloat(payment.amount || '0') * 100), 0) / 100;
     const totalWithholdings = withholdings.reduce((sum, w) => sum + Math.round(parseFloat(w.amount || '0') * 100), 0) / 100;
 
-    return { totalItems, totalPayments, totalWithholdings, difference: Math.round((totalItems - totalPayments - totalWithholdings) * 100) / 100 };
+    return { totalItems, totalPayments, totalWithholdings };
   };
 
-  const { totalItems, totalPayments, totalWithholdings, difference } = calculateTotals();
+  const { totalItems, totalPayments, totalWithholdings } = calculateTotals();
+  // Ajuste por redondeo en centavos (null si la diferencia supera la tolerancia)
+  const adjustmentCents = documentAdjustmentCents({
+    itemsTotal: totalItems,
+    payments: form.watch('payments'),
+    withholdings: form.watch('withholdings') ?? [],
+  });
+  const canSubmit = canSubmitTotals({
+    hasPayments: paymentFields.length > 0,
+    hasWithholdings: withholdingFields.length > 0,
+    adjustmentCents,
+  });
 
   const getRemainingForPayment = (currentIndex: number) => {
     const items = form.watch('items');
@@ -807,56 +821,15 @@ export function CreateReceiptModal({ onSuccess, open: controlledOpen, onOpenChan
                 <CardTitle className="text-base">Resumen</CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="space-y-2">
-                  <div className="flex justify-between">
-                    <span>Total a cobrar:</span>
-                    <span className="font-medium">
-                      ${totalItems.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </span>
-                  </div>
-                  {(paymentFields.length > 0 || withholdingFields.length > 0) && (
-                    <>
-                      {paymentFields.length > 0 && (
-                        <div className="flex justify-between">
-                          <span>Total Pagos:</span>
-                          <span className="font-medium">
-                            ${totalPayments.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                          </span>
-                        </div>
-                      )}
-                      {withholdingFields.length > 0 && (
-                        <div className="flex justify-between">
-                          <span>Total Retenciones:</span>
-                          <span className="font-medium">
-                            ${totalWithholdings.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                          </span>
-                        </div>
-                      )}
-                      <div className="flex justify-between border-t pt-2">
-                        <span>Diferencia:</span>
-                        <span className={`font-bold ${difference === 0 ? 'text-green-600' : 'text-red-600'}`}>
-                          ${Math.abs(difference).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        </span>
-                      </div>
-                      {difference !== 0 && (
-                        <Alert variant="destructive">
-                          <AlertCircle className="h-4 w-4" />
-                          <AlertDescription>
-                            El total de facturas debe ser igual al total de pagos + retenciones
-                          </AlertDescription>
-                        </Alert>
-                      )}
-                    </>
-                  )}
-                  {paymentFields.length === 0 && withholdingFields.length === 0 && (
-                    <Alert>
-                      <AlertCircle className="h-4 w-4" />
-                      <AlertDescription>
-                        Este recibo se creará sin formas de pago. Podrá vincularlo a un movimiento bancario desde la conciliación.
-                      </AlertDescription>
-                    </Alert>
-                  )}
-                </div>
+                <DocumentTotalsSummary
+                  itemsLabel="Total a cobrar"
+                  totalItems={totalItems}
+                  totalPayments={totalPayments}
+                  totalWithholdings={totalWithholdings}
+                  hasPayments={paymentFields.length > 0}
+                  hasWithholdings={withholdingFields.length > 0}
+                  adjustmentCents={adjustmentCents}
+                />
               </CardContent>
             </Card>
 
@@ -864,7 +837,7 @@ export function CreateReceiptModal({ onSuccess, open: controlledOpen, onOpenChan
               <Button type="button" variant="outline" onClick={() => setOpen(false)}>
                 Cancelar
               </Button>
-              <Button type="submit" disabled={(paymentFields.length > 0 || withholdingFields.length > 0) && difference !== 0}>
+              <Button type="submit" disabled={!canSubmit}>
                 Crear Recibo
               </Button>
             </div>

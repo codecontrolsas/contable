@@ -28,6 +28,7 @@ export function PaymentOrderTemplate({ data }: PaymentOrderTemplateProps) {
     invoices,
     payments,
     totalAmount,
+    roundingAdjustment,
     notes,
     linkedDocuments,
   } = data;
@@ -176,6 +177,16 @@ export function PaymentOrderTemplate({ data }: PaymentOrderTemplateProps) {
             })}
           </View>
         </View>
+
+        {/* AJUSTE POR REDONDEO */}
+        {roundingAdjustment !== 0 && (
+          <View style={styles.roundingRow}>
+            <Text>Ajuste por redondeo:</Text>
+            <Text>
+              {roundingAdjustment < 0 ? '-' : ''}${Math.abs(roundingAdjustment).toLocaleString('es-AR', { minimumFractionDigits: 2 })}
+            </Text>
+          </View>
+        )}
 
         {/* TOTAL */}
         <View style={styles.grandTotal}>

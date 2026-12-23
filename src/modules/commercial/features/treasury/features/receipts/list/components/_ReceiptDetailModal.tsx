@@ -10,6 +10,7 @@ import { getReceipt } from '../../actions.server';
 import { RECEIPT_STATUS_LABELS, RECEIPT_STATUS_BADGES, PAYMENT_METHOD_LABELS, BANK_MOVEMENT_TYPE_LABELS, WITHHOLDING_TAX_TYPE_LABELS } from '../../../../shared/validators';
 import type { ReceiptWithDetails } from '../../../../shared/types';
 import moment from 'moment';
+import { formatCurrency } from '@/shared/utils/formatters';
 import { logger } from '@/shared/lib/logger';
 import { _DocumentAttachment } from '@/modules/commercial/shared/components/_DocumentAttachment';
 import { _ReceiptGeneratedDocuments } from './_ReceiptGeneratedDocuments';
@@ -86,6 +87,12 @@ export function ReceiptDetailModal({ receiptId, open, onOpenChange }: ReceiptDet
                       ${receipt.totalAmount.toLocaleString('es-AR', { minimumFractionDigits: 2 })}
                     </p>
                   </div>
+                  {receipt.roundingAdjustment !== 0 && (
+                    <div>
+                      <p className="text-sm text-muted-foreground">Ajuste por redondeo</p>
+                      <p className="font-medium">{formatCurrency(receipt.roundingAdjustment)}</p>
+                    </div>
+                  )}
                 </div>
 
                 <div>

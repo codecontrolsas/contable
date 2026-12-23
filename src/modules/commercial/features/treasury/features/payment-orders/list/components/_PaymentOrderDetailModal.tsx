@@ -10,6 +10,7 @@ import { getPaymentOrder } from '../../actions.server';
 import { PAYMENT_ORDER_STATUS_LABELS, PAYMENT_ORDER_STATUS_BADGES, PAYMENT_METHOD_LABELS, BANK_MOVEMENT_TYPE_LABELS, WITHHOLDING_TAX_TYPE_LABELS } from '../../../../shared/validators';
 import type { PaymentOrderWithDetails } from '../../../../shared/types';
 import moment from 'moment';
+import { formatCurrency } from '@/shared/utils/formatters';
 import { logger } from '@/shared/lib/logger';
 import { _DocumentAttachment } from '@/modules/commercial/shared/components/_DocumentAttachment';
 
@@ -85,6 +86,12 @@ export function PaymentOrderDetailModal({ paymentOrderId, open, onOpenChange }: 
                       ${paymentOrder.totalAmount.toLocaleString('es-AR', { minimumFractionDigits: 2 })}
                     </p>
                   </div>
+                  {paymentOrder.roundingAdjustment !== 0 && (
+                    <div>
+                      <p className="text-sm text-muted-foreground">Ajuste por redondeo</p>
+                      <p className="font-medium">{formatCurrency(paymentOrder.roundingAdjustment)}</p>
+                    </div>
+                  )}
                 </div>
 
                 {paymentOrder.supplier && (

@@ -16,6 +16,7 @@ vi.mock('@/shared/components/common/DataTable/helpers', () => ({
 }));
 vi.mock('@/modules/accounting/features/integrations/commercial', () => ({
   createJournalEntryForPaymentOrder: vi.fn(async () => null),
+  assertRoundingAccountReady: vi.fn(async () => undefined),
 }));
 
 const state = vi.hoisted(() => ({

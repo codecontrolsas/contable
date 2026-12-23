@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { receiptTotal } from './receipt-totals';
+import { documentAdjustmentCents, ROUNDING_TOLERANCE_MESSAGE, toCents } from './rounding';
 
 // ====================================
 // CASH REGISTER SCHEMAS
@@ -489,19 +490,17 @@ export const createReceiptSchema = z
     withholdings: z.array(withholdingSchema).default([]),
   })
   .refine(
-    (data) => {
-      // Sin pagos ni retenciones es válido (se vincula después a movimiento bancario)
-      if (data.payments.length === 0 && data.withholdings.length === 0) return true;
-      // Con pagos/retenciones, validar que el total sea igual al de facturas
-      // Usar multiplicación por 100 y redondeo para evitar errores de punto flotante con montos grandes
-      // Facturas en USD: la diferencia de cambio a favor de la empresa también se cobra (va a una ND)
-      const totalItems = Math.round(receiptTotal(data.items) * 100);
-      const totalPayments = data.payments.reduce((sum, payment) => sum + Math.round(parseFloat(payment.amount) * 100), 0);
-      const totalWithholdings = data.withholdings.reduce((sum, w) => sum + Math.round(parseFloat(w.amount) * 100), 0);
-      return totalItems === totalPayments + totalWithholdings;
-    },
+    // Sin pagos ni retenciones es válido (se vincula después a movimiento bancario).
+    // Con pagos/retenciones se tolera hasta $1 de ajuste por redondeo.
+    // Facturas en USD: la diferencia de cambio a favor de la empresa también se cobra (va a una ND)
+    (data) =>
+      documentAdjustmentCents({
+        itemsTotal: receiptTotal(data.items),
+        payments: data.payments,
+        withholdings: data.withholdings,
+      }) !== null,
     {
-      message: 'El total de facturas debe ser igual al total de pagos + retenciones',
+      message: ROUNDING_TOLERANCE_MESSAGE,
       path: ['payments'],
     }
   );
@@ -603,18 +602,16 @@ export const createPaymentOrderSchema = z
     withholdings: z.array(withholdingSchema).default([]),
   })
   .refine(
-    (data) => {
-      // Sin pagos ni retenciones es válido (se vincula después a movimiento bancario)
-      if (data.payments.length === 0 && data.withholdings.length === 0) return true;
-      // Con pagos/retenciones, validar que el total sea igual al de facturas
-      // Usar multiplicación por 100 y redondeo para evitar errores de punto flotante con montos grandes
-      const totalItems = data.items.reduce((sum, item) => sum + Math.round(parseFloat(item.amount) * 100), 0);
-      const totalPayments = data.payments.reduce((sum, payment) => sum + Math.round(parseFloat(payment.amount) * 100), 0);
-      const totalWithholdings = data.withholdings.reduce((sum, w) => sum + Math.round(parseFloat(w.amount) * 100), 0);
-      return totalItems === totalPayments + totalWithholdings;
-    },
+    // Sin pagos ni retenciones es válido (se vincula después a movimiento bancario).
+    // Con pagos/retenciones se tolera hasta $1 de ajuste por redondeo.
+    (data) =>
+      documentAdjustmentCents({
+        itemsTotal: data.items.reduce((sum, item) => sum + toCents(item.amount), 0) / 100,
+        payments: data.payments,
+        withholdings: data.withholdings,
+      }) !== null,
     {
-      message: 'El total de facturas debe ser igual al total de pagos + retenciones',
+      message: ROUNDING_TOLERANCE_MESSAGE,
       path: ['payments'],
     }
   );
