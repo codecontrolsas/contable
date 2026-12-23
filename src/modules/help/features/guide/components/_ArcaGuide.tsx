@@ -25,7 +25,9 @@ export function _ArcaGuide() {
 
         <p>
           <strong>1. Configurar el certificado</strong> (una sola vez; lo hace quien administra la empresa) en{' '}
-          <strong>Comercial → ARCA</strong>:
+          <strong>Comercial → ARCA</strong>. Antes, revisá que la empresa tenga el <strong>CUIT completo</strong>{' '}
+          (11 dígitos, con el verificador): si falta o está mal, la pantalla lo avisa y no deja generar ni importar
+          el certificado hasta corregirlo con el enlace del aviso.
         </p>
         <ol className="list-decimal pl-6 space-y-1 text-muted-foreground">
           <li>

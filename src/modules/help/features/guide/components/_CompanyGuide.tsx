@@ -317,7 +317,10 @@ export function _CompanyGuide() {
               <ul className="list-disc pl-6 mt-1 space-y-1">
                 <li>Razón social (obligatorio)</li>
                 <li>Nombre comercial</li>
-                <li>CUIT</li>
+                <li>
+                  CUIT: en Argentina tiene que tener los 11 dígitos, con el dígito verificador del final (por
+                  ejemplo 30-71234567-1). El sistema no deja guardar un CUIT incompleto o con el verificador mal.
+                </li>
                 <li>Condición ante IVA</li>
                 <li>Dirección, ciudad, provincia, código postal</li>
                 <li>Email y teléfono</li>

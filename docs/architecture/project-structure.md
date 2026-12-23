@@ -239,6 +239,8 @@ src/shared/
 │   ├── mappers.ts                 # Labels y badges para enums
 │   ├── documentPaths.ts           # Path builders para storage
 │   ├── point-of-sale.ts           # normalizePointOfSale: '3', '0003' y '00003' son el mismo punto de venta
+│   ├── cuit.ts                    # normalizeCuit: 11 dígitos con dígito verificador válido, o null
+│   ├── action-result.ts           # ActionResult, UserFacingError, toActionResult, unwrapActionResult
 │   └── slugify.ts                 # Slugificacion de strings
 │
 ├── config/

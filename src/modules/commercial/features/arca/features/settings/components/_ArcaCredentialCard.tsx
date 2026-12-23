@@ -23,6 +23,8 @@ import { Button } from '@/shared/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 
+import { unwrapActionResult } from '@/shared/utils/action-result';
+
 import {
   activateArcaCredential,
   deleteArcaCredential,
@@ -46,7 +48,7 @@ export function ArcaCredentialCard({ environment, credential }: Props) {
   const [uploadOpen, setUploadOpen] = useState(false);
 
   const activate = useMutation({
-    mutationFn: (id: string) => activateArcaCredential(id),
+    mutationFn: async (id: string) => unwrapActionResult(await activateArcaCredential(id)),
     onSuccess: () => {
       toast.success('Credencial activada');
       router.refresh();
@@ -55,7 +57,7 @@ export function ArcaCredentialCard({ environment, credential }: Props) {
   });
 
   const remove = useMutation({
-    mutationFn: (id: string) => deleteArcaCredential(id),
+    mutationFn: async (id: string) => unwrapActionResult(await deleteArcaCredential(id)),
     onSuccess: () => {
       toast.success('Credencial eliminada');
       setDeleteOpen(false);

@@ -16,18 +16,26 @@ import {
   SelectValue,
 } from '@/shared/components/ui/select';
 
+import { unwrapActionResult } from '@/shared/utils/action-result';
+
 import { importArcaKeyPair, type ArcaEnvironment } from '../actions.server';
 import { ARCA_ENVIRONMENT_LABELS } from '../constants';
 
+interface Props {
+  /** Sin un CUIT válido en la empresa el servidor rechaza la importación: el botón queda apagado */
+  cuitValid: boolean;
+}
+
 /** Alternativa para quien ya tiene el certificado y la clave privada (generados fuera del sistema). */
-export function ArcaImportKeyPair() {
+export function ArcaImportKeyPair({ cuitValid }: Props) {
   const router = useRouter();
   const [environment, setEnvironment] = useState<ArcaEnvironment>('HOMOLOGACION');
   const [certificatePem, setCertificatePem] = useState('');
   const [privateKeyPem, setPrivateKeyPem] = useState('');
 
   const mutation = useMutation({
-    mutationFn: () => importArcaKeyPair({ environment, certificatePem, privateKeyPem }),
+    mutationFn: async () =>
+      unwrapActionResult(await importArcaKeyPair({ environment, certificatePem, privateKeyPem })),
     onSuccess: () => {
       toast.success('Certificado y clave importados correctamente');
       setCertificatePem('');
@@ -76,7 +84,7 @@ export function ArcaImportKeyPair() {
       </div>
       <Button
         onClick={() => mutation.mutate()}
-        disabled={!certificatePem.trim() || !privateKeyPem.trim() || mutation.isPending}
+        disabled={!cuitValid || !certificatePem.trim() || !privateKeyPem.trim() || mutation.isPending}
         className="w-full sm:w-auto"
       >
         {mutation.isPending ? 'Importando...' : 'Importar certificado y clave'}
