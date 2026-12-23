@@ -187,6 +187,16 @@ describe('saveDocumentAiSettings', () => {
     expect(upsert.mock.calls[0][0].update).toMatchObject({ minimaxKey: null, minimaxKeyLast4: null });
   });
 
+  it('clave escrita y clearKeys del mismo proveedor: se guarda', async () => {
+    const result = await saveDocumentAiSettings({
+      ...claude,
+      keys: { anthropic: RAW_KEY },
+      clearKeys: { anthropic: true },
+    });
+    expect(result.ok).toBe(true);
+    expect(upsert).toHaveBeenCalled();
+  });
+
   it('conserva la clave guardada si no se escribe otra', async () => {
     loadSettings.mockResolvedValue({ ...claude, keys: keys({ anthropic: TRIMMED, minimax: null }) });
     const result = await saveDocumentAiSettings({ ...claude, model: 'claude-haiku-5-5' });

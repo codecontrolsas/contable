@@ -21,7 +21,7 @@ import { _FilePreview } from './_FilePreview';
 import { _ReadingError } from './_ReadingError';
 
 interface DocumentFromFileProps<D, T> {
-  /** Nombre del lector configurado (Claude o MiniMax). */
+  /** Nombre del lector configurado (Claude, MiniMax, Grok o DeepSeek). */
   providerLabel: string;
   /** Esta pantalla: al cancelar una lectura se vuelve a ella. */
   fromFileUrl: string;

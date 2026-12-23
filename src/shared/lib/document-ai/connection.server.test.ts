@@ -16,7 +16,7 @@ const xaiRetrieve = vi.spyOn(OpenAI.Models.prototype, 'retrieve');
 const SECRET = 'sk-secreta-123';
 const claude = { provider: 'anthropic' as const, model: 'claude-opus-5-5', apiKey: SECRET };
 const minimax = { provider: 'minimax' as const, model: 'MiniMax-M4', apiKey: SECRET };
-const deepseek = { provider: 'deepseek' as const, model: 'deepseek-v4-flash', apiKey: SECRET };
+const deepseek = { provider: 'deepseek' as const, model: 'deepseek-flash', apiKey: SECRET };
 const xai = { provider: 'xai' as const, model: 'grok-4.7', apiKey: SECRET };
 const xaiHttpError = (status: number) => OpenAI.APIError.generate(status, { message: 'x' }, 'x', new Headers());
 const httpError = (status: number) => Anthropic.APIError.generate(status, { type: 'error' }, 'x', new Headers());
@@ -68,7 +68,21 @@ describe('testDocumentAiConnection', () => {
   it('DeepSeek: pide un solo token', async () => {
     create.mockResolvedValue({} as never);
     await expect(testDocumentAiConnection(deepseek)).resolves.toEqual({ ok: true });
-    expect(create.mock.calls[0][0]).toMatchObject({ model: 'deepseek-v4-flash', max_tokens: 1 });
+    expect(create.mock.calls[0][0]).toMatchObject({
+      model: 'deepseek-flash',
+      max_tokens: 1,
+      thinking: { type: 'disabled' },
+    });
+  });
+
+  it('DeepSeek y MiniMax: 402 (sin saldo) da el mensaje de la cuenta', async () => {
+    for (const config of [deepseek, minimax]) {
+      create.mockRejectedValueOnce(httpError(402));
+      await expect(testDocumentAiConnection(config)).resolves.toEqual({
+        ok: false,
+        error: DOCUMENT_AI_MESSAGES.ACCOUNT_LIMIT,
+      });
+    }
   });
 
   it('DeepSeek: 401 dice que la clave no es válida', async () => {

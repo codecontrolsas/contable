@@ -1,7 +1,7 @@
 import 'server-only';
 
-import OpenAI from 'openai';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
+import OpenAI from 'openai';
 import type { z } from 'zod';
 import { CLIENT_OPTIONS } from './client-options';
 import type { DocumentInput } from './types';
@@ -60,7 +60,11 @@ function contentOf(input: DocumentInput, requestText: string): InputContent[] {
   switch (input.kind) {
     case 'image':
       return [
-        { type: 'input_image', image_url: `data:${input.mediaType};base64,${input.base64}`, detail: 'high' },
+        {
+          type: 'input_image',
+          image_url: `data:${input.mediaType};base64,${input.base64}`,
+          detail: 'high',
+        },
         request,
       ];
     case 'text':
@@ -109,7 +113,11 @@ export async function askGrok<T extends z.ZodType>(
       .join('');
   return {
     stopReason:
-      response.status === 'incomplete' && !filtered ? 'max_tokens' : refused || filtered ? 'refusal' : 'end_turn',
+      response.status === 'incomplete' && !filtered
+        ? 'max_tokens'
+        : refused || filtered
+          ? 'refusal'
+          : 'end_turn',
     usage: response.usage
       ? { input_tokens: response.usage.input_tokens, output_tokens: response.usage.output_tokens }
       : undefined,

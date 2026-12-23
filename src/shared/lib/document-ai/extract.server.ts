@@ -225,7 +225,7 @@ const ACCOUNT_ERROR_CODES: Record<string, AccountCause> = {
  * crédito o por el límite de gasto que fija la organización no traen código: se reconocen por el
  * comienzo del mensaje que documenta Anthropic. Si la redacción cambia, queda FILE_NOT_ACCEPTED.
  */
-function accountCauseOf(error: InstanceType<typeof Anthropic.APIError>): AccountCause | null {
+export function accountCauseOf(error: InstanceType<typeof Anthropic.APIError>): AccountCause | null {
   const byCode = error.errorCode ? ACCOUNT_ERROR_CODES[error.errorCode] : undefined;
   if (byCode) return byCode;
   if (error.status === 402 || error.type === 'billing_error') return 'BILLING';
@@ -239,7 +239,7 @@ function accountCauseOf(error: InstanceType<typeof Anthropic.APIError>): Account
 }
 
 /** Código para el usuario y motivo para el log (una categoría fija, nunca el mensaje). */
-function classifyError(error: unknown): { code: DocumentAiErrorCode; reason?: string } {
+export function classifyError(error: unknown): { code: DocumentAiErrorCode; reason?: string } {
   // Grok: 400 es el archivo o la forma del pedido; sus otros errores no se distinguen.
   if (error instanceof OpenAI.APIError) {
     return error.status === 400

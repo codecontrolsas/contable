@@ -23,7 +23,7 @@ const minimaxArgs = {
 };
 const deepseekArgs = {
   ...base,
-  config: { provider: 'deepseek' as const, model: 'deepseek-v4-flash', apiKey: 'clave-deepseek' },
+  config: { provider: 'deepseek' as const, model: 'deepseek-flash', apiKey: 'clave-deepseek' },
   input: { kind: 'text' as const, text: SECRET },
 };
 const usage = { input_tokens: 10, output_tokens: 20 };
@@ -301,6 +301,7 @@ describe('extractStructured con DeepSeek', () => {
     vi.stubEnv('ANTHROPIC_BASE_URL', 'http://localhost:9999');
     vi.stubEnv('ANTHROPIC_API_KEY', 'clave-del-entorno');
     vi.stubEnv('ANTHROPIC_CUSTOM_HEADERS', 'X-Api-Key: clave-del-entorno');
+    vi.stubEnv('ANTHROPIC_AUTH_TOKEN', 'token-del-entorno');
     reply(toolReply(validRaw));
     await expect(extractStructured(deepseekArgs)).resolves.toEqual(validRaw);
 
@@ -309,7 +310,8 @@ describe('extractStructured con DeepSeek', () => {
     expect(headers.get('authorization')).toBe('Bearer clave-deepseek');
     expect(headers.get('x-api-key')).toBeNull();
     expect(JSON.stringify([...headers.entries()])).not.toContain('del-entorno');
-    expect(body).toMatchObject({ model: 'deepseek-v4-flash', tool_choice: { type: 'auto' } });
+    expect(headers.get('authorization')).not.toContain('token-del-entorno');
+    expect(body).toMatchObject({ model: 'deepseek-flash', tool_choice: { type: 'auto' } });
     expect(body.tools).toHaveLength(1);
     expect(body.tools[0]).toMatchObject({ name: 'entregar_datos', input_schema: { type: 'object' } });
     expect(body.system).toContain('entregar_datos');

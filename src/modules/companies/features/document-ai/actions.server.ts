@@ -90,7 +90,7 @@ export async function saveDocumentAiSettings(input: unknown): Promise<ActionResu
 
       const stored = await loadDocumentAiSettings(companyId);
       const keepsKey = (name: DocumentAiProviderName) =>
-        !data.clearKeys[name] && Boolean(data.keys[name] ?? stored?.keys[name]);
+        Boolean(data.keys[name]) || (!data.clearKeys[name] && Boolean(stored?.keys[name]));
       if (!keepsKey(data.provider)) {
         throw new UserFacingError(`Para usar ${DOCUMENT_AI_PROVIDER_LABELS[data.provider]} cargá su clave`);
       }

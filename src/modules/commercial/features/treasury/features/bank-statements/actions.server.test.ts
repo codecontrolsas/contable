@@ -36,7 +36,8 @@ vi.mock('@/shared/lib/document-ai', async () => {
     countDocumentPages,
   };
 });
-vi.mock('@/shared/lib/document-ai/prepare-file.server', () => ({ detectFileKind: vi.fn(() => 'pdf') }));
+const detectFileKind = vi.hoisted(() => vi.fn(() => 'pdf'));
+vi.mock('@/shared/lib/document-ai/prepare-file.server', () => ({ detectFileKind }));
 
 const buildStatementReview = vi.hoisted(() => vi.fn());
 vi.mock('./review.server', () => ({ buildStatementReview }));
@@ -115,6 +116,21 @@ describe('startStatementReading', () => {
       error: 'El resumen tiene 9 hojas; el máximo es 8.',
     });
     expect(storage.uploadFile).not.toHaveBeenCalled();
+  });
+
+  it('foto con un modelo que no lee imágenes: corta antes de subir', async () => {
+    loadDocumentAiSettings.mockResolvedValue({
+      provider: 'deepseek',
+      model: 'deepseek-v4-pro',
+      keys: { anthropic: null, minimax: null, xai: null, deepseek: 'sk-x' },
+    });
+    detectFileKind.mockReturnValueOnce('image/png');
+    expect(await startStatementReading(form())).toEqual({
+      ok: false,
+      error: new DocumentAiError('MODEL_NO_IMAGES').message,
+    });
+    expect(storage.uploadFile).not.toHaveBeenCalled();
+    expect(countDocumentPages).not.toHaveBeenCalled();
   });
 
   it('sin configuración de IA: no sube', async () => {

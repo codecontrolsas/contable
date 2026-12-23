@@ -41,7 +41,8 @@ export async function prepareStatementPage(
   pageIndex: number
 ): Promise<DocumentInput> {
   // Todo proveedor que recibe texto (no Claude) lee solo el texto de la hoja pedida.
-  if (config.provider === 'anthropic' || checkFile(file) !== 'pdf') return prepareFile(file, config);
+  if (config.provider === 'anthropic' || checkFile(file) !== 'pdf')
+    return prepareFile(file, config);
 
   const pdf = await openPdf(file);
   const pages = await extractText(pdf, { mergePages: false })
