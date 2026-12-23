@@ -28,6 +28,10 @@ import {
 } from '../../../bank-movements/actions.server';
 import { BANK_MOVEMENT_TYPE_LABELS } from '../../../../shared/validators';
 import { getMovementColumns } from '../columns';
+import { _GenerateDocumentFromMovement } from './_GenerateDocumentFromMovement';
+import { _AssignAccountDialog } from './_AssignAccountDialog';
+import type { MovementRowUsage } from '../../../../shared/bank-movement-usage/row-usage';
+import type { MovementDocumentKind } from '../../../../shared/bank-movement-usage/types';
 import { usePermissions } from '@/shared/hooks/usePermissions';
 
 interface BankMovement extends Record<string, unknown> {
@@ -41,6 +45,7 @@ interface BankMovement extends Record<string, unknown> {
   reconciled: boolean;
   reconciledAt: Date | null;
   createdAt: Date;
+  usage?: MovementRowUsage;
   receipt?: { id: string; fullNumber: string } | null;
   paymentOrder?: { id: string; fullNumber: string } | null;
 }
@@ -67,6 +72,8 @@ export function _BankMovementsTable({ data, totalRows, searchParams, bankAccount
   const [isLoading, setIsLoading] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [movementToDelete, setMovementToDelete] = useState<BankMovement | null>(null);
+  const [generating, setGenerating] = useState<{ kind: MovementDocumentKind; usage: MovementRowUsage } | null>(null);
+  const [assigningMovementId, setAssigningMovementId] = useState<string | null>(null);
   const { hasPermission } = usePermissions();
 
   const handleToggleReconcile = async (movement: BankMovement) => {
@@ -204,6 +211,8 @@ export function _BankMovementsTable({ data, totalRows, searchParams, bankAccount
 
   const canReconcile = hasPermission('commercial.treasury.bank-accounts', 'update');
   const canDelete = hasPermission('commercial.treasury.bank-accounts', 'delete');
+  const canCreatePaymentOrder = hasPermission('commercial.treasury.payment-orders', 'create');
+  const canCreateReceipt = hasPermission('commercial.treasury.receipts', 'create');
 
   const facetedFilters: DataTableFacetedFilterConfig[] = useMemo(
     () => [
@@ -239,8 +248,13 @@ export function _BankMovementsTable({ data, totalRows, searchParams, bankAccount
       isLoading,
       canReconcile,
       canDelete,
+      onGenerate: (kind, usage) => setGenerating({ kind, usage }),
+      canCreatePaymentOrder,
+      canCreateReceipt,
+      canAssignAccount: canReconcile,
+      onAssignAccount: (usage) => setAssigningMovementId(usage.prefill.movementId),
     }),
-    [isLoading, canReconcile, canDelete]
+    [isLoading, canReconcile, canDelete, canCreatePaymentOrder, canCreateReceipt]
   );
 
   const toolbarActions = (
@@ -298,6 +312,25 @@ export function _BankMovementsTable({ data, totalRows, searchParams, bankAccount
         onRowSelectionChange={setSelectedRows}
         toolbarActions={toolbarActions}
       />
+
+      {generating && (
+        <_GenerateDocumentFromMovement
+          key={generating.usage.prefill.movementId}
+          kind={generating.kind}
+          prefill={generating.usage.prefill}
+          open
+          onOpenChange={(next) => !next && setGenerating(null)}
+        />
+      )}
+
+      {assigningMovementId && (
+        <_AssignAccountDialog
+          key={assigningMovementId}
+          movementId={assigningMovementId}
+          open
+          onOpenChange={(next) => !next && setAssigningMovementId(null)}
+        />
+      )}
 
       {totals && (
         <div className="mt-4 flex flex-wrap items-center gap-4 rounded-lg border bg-muted/50 px-4 py-3">

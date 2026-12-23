@@ -4,6 +4,7 @@ import { getCurrentUserId } from '@/shared/lib/current-user';
 import { getActiveCompanyId } from '@/shared/lib/company';
 import { prisma } from '@/shared/lib/prisma';
 import { logger } from '@/shared/lib/logger';
+import { checkPermission } from '@/shared/lib/permissions';
 import { Prisma } from '@/generated/prisma/client';
 import { BankMovementType } from '@/generated/prisma/enums';
 import { revalidatePath } from 'next/cache';
@@ -113,6 +114,7 @@ function parseCellValue(cellValue: ExcelJS.CellValue): string {
  * Importa movimientos bancarios desde un archivo Excel
  */
 export async function importBankMovementsFromExcel(bankAccountId: string, fileBuffer: number[]) {
+  await checkPermission('commercial.treasury.bank-accounts', 'create', { redirect: true });
   const userId = await getCurrentUserId();
   if (!userId) throw new Error('No autenticado');
 

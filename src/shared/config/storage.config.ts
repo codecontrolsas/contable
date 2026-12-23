@@ -346,7 +346,7 @@ export function buildDocumentFilename(documentTypeName: string, originalFilename
  */
 export function buildCommercialDocumentPath(params: {
   companyName: string;
-  documentType: 'facturas-venta' | 'facturas-compra' | 'recibos' | 'ordenes-pago';
+  documentType: 'facturas-venta' | 'facturas-compra' | 'recibos' | 'ordenes-pago' | 'resumenes-bancarios';
   documentNumber: string;
   filename: string;
 }): string {

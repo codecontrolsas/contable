@@ -4,6 +4,9 @@ import { DOCUMENT_AI_MESSAGES } from './errors';
 
 export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
 
+/** Hojas máximas de un resumen bancario (una imagen es una hoja). */
+export const MAX_STATEMENT_PAGES = 8;
+
 export const DOCUMENT_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
 
 const EXTENSION_MIME_TYPES: Record<string, string> = {

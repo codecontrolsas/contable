@@ -23,6 +23,8 @@ import { ReceiptDetailModal } from './_ReceiptDetailModal';
 import { EditReceiptModal } from './_EditReceiptModal';
 import { CreateReceiptModal } from './_CreateReceiptModal';
 import { CancelReceiptDialog } from './_CancelReceiptDialog';
+import { useConfirmWithMovement } from '../../../../shared/hooks/useConfirmWithMovement';
+import { _MovementChoiceDialog } from '../../../../shared/components/_MovementChoiceDialog';
 import { usePermissions } from '@/shared/hooks/usePermissions';
 import { _ArcaFailureDialog, type ArcaFailureInfo } from '@/modules/commercial/shared/components/_ArcaFailureDialog';
 
@@ -39,32 +41,31 @@ export function _ReceiptsTable({ data, totalRows, searchParams }: Props) {
   const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [selectedReceiptId, setSelectedReceiptId] = useState<string | null>(null);
-  const [isConfirming, setIsConfirming] = useState(false);
   const [arcaFailure, setArcaFailure] = useState<ArcaFailureInfo | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
   const { hasPermission } = usePermissions();
 
+  const { start: startConfirm, busy: isConfirming, dialogProps: movementDialogProps } = useConfirmWithMovement({
+    kind: 'RECEIPT',
+    confirm: confirmReceipt,
+    successMessage: 'Recibo confirmado correctamente',
+    errorMessage: 'Error al confirmar recibo',
+    onDone: () => router.refresh(),
+    // Falló la autorización de ND/NC por diferencia de cambio en ARCA: no se confirmó nada
+    onFailure: (failure) => {
+      if (!('arcaFailure' in failure)) return false;
+      setArcaFailure(failure.arcaFailure);
+      return true;
+    },
+  });
+
   const handleConfirm = async () => {
     if (!selectedReceiptId) return;
-
-    setIsConfirming(true);
-    try {
-      const result = await confirmReceipt(selectedReceiptId);
-      if (!result.success) {
-        // Falló la autorización de ND/NC por diferencia de cambio en ARCA: no se confirmó nada
-        setArcaFailure({ error: result.error, arca: result.arca });
-        return;
-      }
-      toast.success('Recibo confirmado correctamente');
-      router.refresh();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Error al confirmar recibo');
-    } finally {
-      setIsConfirming(false);
-      setConfirmDialogOpen(false);
-      setSelectedReceiptId(null);
-    }
+    const id = selectedReceiptId;
+    setConfirmDialogOpen(false);
+    setSelectedReceiptId(null);
+    await startConfirm(id);
   };
 
   const handleDelete = async () => {
@@ -183,6 +184,8 @@ export function _ReceiptsTable({ data, totalRows, searchParams }: Props) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {movementDialogProps.open && <_MovementChoiceDialog {...movementDialogProps} />}
 
       {/* Diálogo de Eliminación */}
       <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>

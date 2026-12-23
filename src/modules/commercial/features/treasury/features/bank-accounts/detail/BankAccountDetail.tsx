@@ -12,6 +12,9 @@ import {
   UrlTabsTrigger,
   UrlTabsContent,
 } from '@/shared/components/ui/url-tabs';
+import { DocumentFromFileButton } from '@/modules/commercial/shared/components/document-reading/DocumentFromFileButton';
+import { getActiveCompanyId } from '@/shared/lib/company';
+import { getCompanyDocumentAiConfig } from '@/shared/lib/document-ai';
 import { getBankAccountById } from '../actions.server';
 import { getBankMovementsPaginated, getReconciliationStats, getBankMovementsTotals } from '../../bank-movements/actions.server';
 import { _BankMovementsTable } from './components/_BankMovementsTable';
@@ -27,6 +30,8 @@ interface Props {
 
 export async function BankAccountDetail({ bankAccountId, searchParams }: Props) {
   const params = searchParams as Record<string, string>;
+  const companyId = await getActiveCompanyId();
+  const aiConfigured = companyId ? (await getCompanyDocumentAiConfig(companyId)) !== null : false;
   const tab = (params.tab as 'movements' | 'reconciliation') || 'movements';
 
   const [bankAccount, movementsResult, pendingResult, reconciliationStats, movementsTotals] = await Promise.all([
@@ -57,7 +62,16 @@ export async function BankAccountDetail({ bankAccountId, searchParams }: Props) 
             Historial de movimientos bancarios
           </p>
         </div>
-        <_BankAccountDetailActions bankAccountId={bankAccountId} />
+        <div className="flex flex-wrap items-start justify-end gap-2">
+          <PermissionGuard module="commercial.treasury.bank-accounts" action="create">
+            <DocumentFromFileButton
+              href={`/dashboard/commercial/treasury/bank-accounts/${bankAccountId}/statement`}
+              configured={aiConfigured}
+              label="Cargar resumen"
+            />
+          </PermissionGuard>
+          <_BankAccountDetailActions bankAccountId={bankAccountId} />
+        </div>
       </div>
 
       {/* Summary Card */}

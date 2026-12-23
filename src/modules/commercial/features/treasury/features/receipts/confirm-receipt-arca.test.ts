@@ -40,7 +40,7 @@ import { confirmReceipt } from './actions.server';
 describe('confirmReceipt: errores de ARCA', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.findFirstReceipt.mockResolvedValue({ id: 'r-1', fullNumber: '0001-00000001', items: [] });
+    mocks.findFirstReceipt.mockResolvedValue({ id: 'r-1', fullNumber: '0001-00000001', items: [], payments: [] });
   });
 
   it('devuelve el rechazo de ARCA con sus observaciones en vez de tirarlo', async () => {
@@ -49,9 +49,9 @@ describe('confirmReceipt: errores de ARCA', () => {
     const result = await confirmReceipt('r-1');
 
     expect(result).toMatchObject({
-      success: false,
+      ok: false,
       error: expect.stringContaining('ARCA rechazó el comprobante'),
-      arca: { observations: ['Obs 1'], errors: ['Error 10016'] },
+      arcaFailure: { arca: { observations: ['Obs 1'], errors: ['Error 10016'] } },
     });
   });
 
@@ -60,20 +60,23 @@ describe('confirmReceipt: errores de ARCA', () => {
 
     const result = await confirmReceipt('r-1');
 
-    expect(result).toMatchObject({ success: false, error: expect.stringContaining('ARCA') });
-    expect(result).not.toHaveProperty('arca');
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining('ARCA') });
+    expect(result).toHaveProperty('arcaFailure');
+    expect(result).not.toHaveProperty('arcaFailure.arca');
   });
 
-  it('los errores que no son de ARCA se siguen tirando', async () => {
-    mocks.transaction.mockRejectedValue(new Error('El período está cerrado'));
+  it('los errores que no son de ARCA vuelven como rechazo común, sin detalle de ARCA', async () => {
+    mocks.transaction.mockRejectedValue(new Error('falla de base'));
 
-    await expect(confirmReceipt('r-1')).rejects.toThrow('El período está cerrado');
+    const result = await confirmReceipt('r-1');
+
+    expect(result).toEqual({ ok: false, error: 'Error al confirmar recibo' });
   });
 
   it('devuelve success cuando confirma', async () => {
     mocks.transaction.mockResolvedValue(undefined);
 
-    expect(await confirmReceipt('r-1')).toEqual({ success: true });
+    expect(await confirmReceipt('r-1')).toEqual({ ok: true, data: null });
   });
 });
 
@@ -135,7 +138,7 @@ describe('confirmReceipt: diferencia de cambio en una factura de punto de venta 
   it('con credencial ARCA activa: la nota se autoriza en ARCA con su clave estable y el timeout crece', async () => {
     mocks.hasActiveArcaCredential.mockResolvedValue(true);
 
-    expect(await confirmReceipt('r-1')).toEqual({ success: true });
+    expect(await confirmReceipt('r-1')).toEqual({ ok: true, data: null });
 
     expect(mocks.createExchangeDifferenceDocument.mock.calls[0][1].invoice.authorizeInArca).toBe(true);
     expect(mocks.authorizeExchangeDifferenceDocuments).toHaveBeenCalledWith(tx, [
@@ -155,7 +158,7 @@ describe('confirmReceipt: diferencia de cambio en una factura de punto de venta 
   it('sin credencial ARCA activa: como antes, la nota se numera localmente sin CAE y el recibo se confirma', async () => {
     mocks.hasActiveArcaCredential.mockResolvedValue(false);
 
-    expect(await confirmReceipt('r-1')).toEqual({ success: true });
+    expect(await confirmReceipt('r-1')).toEqual({ ok: true, data: null });
 
     expect(mocks.hasActiveArcaCredential).toHaveBeenCalledWith('company-1');
     expect(mocks.createExchangeDifferenceDocument.mock.calls[0][1].invoice.authorizeInArca).toBe(false);

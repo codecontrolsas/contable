@@ -28,24 +28,36 @@ import { Alert, AlertDescription } from '@/shared/components/ui/alert';
 import { DateInput } from '@/shared/components/common/_DateInput';
 import { receiptTotal } from '../../../../shared/receipt-totals';
 import { _ForeignItemFields } from './_ForeignItemFields';
+import { _MovementPaymentBanner } from '../../../../shared/components/_MovementPaymentBanner';
+import { movementFormDefaults, isMovementPayment } from '../../../../shared/hooks/useMovementPrefill';
+import type { MovementPrefill } from '../../../../shared/bank-movement-usage/types';
 
 interface CreateReceiptModalProps {
   onSuccess: () => void;
+  /** Si se pasa, el modal se controla desde afuera y no muestra su botón */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** Movimiento bancario que toma el recibo: arranca con su pago de transferencia bloqueado */
+  fromMovement?: MovementPrefill;
 }
 
-export function CreateReceiptModal({ onSuccess }: CreateReceiptModalProps) {
-  const [open, setOpen] = useState(false);
-  const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
+export function CreateReceiptModal({ onSuccess, open: controlledOpen, onOpenChange, fromMovement }: CreateReceiptModalProps) {
+  const mv = movementFormDefaults(fromMovement);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isControlled = controlledOpen !== undefined;
+  const open = isControlled ? controlledOpen : internalOpen;
+  const setOpen = isControlled ? (next: boolean) => onOpenChange?.(next) : setInternalOpen;
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(mv.partyId);
   const queryClient = useQueryClient();
 
   const form = useForm<CreateReceiptFormInput, unknown, CreateReceiptFormData>({
     resolver: zodResolver(createReceiptSchema),
     defaultValues: {
-      customerId: '',
-      date: new Date(),
+      customerId: mv.partyId ?? '',
+      date: mv.date ?? new Date(),
       notes: null,
       items: [],
-      payments: [],
+      payments: mv.payments ?? [],
       withholdings: [],
     },
   });
@@ -197,12 +209,14 @@ export function CreateReceiptModal({ onSuccess }: CreateReceiptModalProps) {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button>
-          <Plus className="mr-2 h-4 w-4" />
-          Nuevo Recibo
-        </Button>
-      </DialogTrigger>
+      {!isControlled && (
+        <DialogTrigger asChild>
+          <Button>
+            <Plus className="mr-2 h-4 w-4" />
+            Nuevo Recibo
+          </Button>
+        </DialogTrigger>
+      )}
       <DialogContent className="md:min-w-[800px]">
         <DialogHeader>
           <DialogTitle>Crear Recibo de Cobro</DialogTitle>
@@ -406,6 +420,9 @@ export function CreateReceiptModal({ onSuccess }: CreateReceiptModalProps) {
 
                 {paymentFields.map((field, index) => {
                   const paymentMethod = form.watch(`payments.${index}.paymentMethod`);
+                  if (fromMovement && isMovementPayment(fromMovement, field)) {
+                    return <_MovementPaymentBanner key={field.id} movement={fromMovement} paymentNumber={index + 1} />;
+                  }
 
                   return (
                     <div key={field.id} className="space-y-3 p-4 border rounded-lg">

@@ -137,6 +137,8 @@ Que puede leer cada proveedor:
 
 **Privacidad:** el archivo de la factura se envia a un servicio externo (Anthropic o MiniMax) para leerlo. Los logs de la aplicacion guardan proveedor, modelo, tokens, duracion y resultado; nunca el contenido del archivo ni las claves. Limite: 10 MB por archivo. Con Claude, una imagen no puede pasar de 10 MB ya codificada en base64 (unos 7,5 MB de archivo): si pasa, se avisa al usuario sin enviarla. La pantalla achica las fotos antes de subirlas, asi que en la practica solo pasa si el navegador no pudo achicarla.
 
+**Errores de la cuenta del proveedor:** si la cuenta no tiene credito o llego a su limite de gasto, la API responde con error (un 400 sin codigo para falta de credito o para el limite que fija la organizacion; un 429 con `error_code` `enforced_spend_limit_reached` para el tope del tier; un 402 para facturacion). `extract.server.ts` los reconoce (por `error_code`, por estado o por el comienzo del mensaje documentado) y muestra `ACCOUNT_LIMIT`: "La cuenta del proveedor de IA no tiene credito disponible o alcanzo su limite de gasto…". *Probar conexion* no lo detecta: lista modelos, que es gratis. El log "Falló la lectura del documento con IA" trae `result`, `reason` (`CREDIT_BALANCE`, `SPEND_LIMIT`, `BILLING`, `ORGANIZATION_ON_HOLD` o `INVALID_REQUEST` para el resto de los 400), `status`, `apiErrorType`, `errorCode` y `requestId`; nunca el texto del error, que puede citar el documento.
+
 **Tiempo de una lectura:** hasta 120 s (intentos y reintentos incluidos). Si hay un proxy inverso delante de la app, ver el tiempo de espera en `docs/infrastructure/deployment.md`.
 
 ---

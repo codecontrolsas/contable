@@ -4,7 +4,7 @@ import { logger } from '@/shared/lib/logger';
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
-import { DocumentAiError } from './errors';
+import { DocumentAiError, type DocumentAiErrorCode } from './errors';
 import type { DocumentAiConfig, DocumentInput } from './types';
 
 const MINIMAX_BASE_URL = 'https://api.minimax.io/anthropic';
@@ -30,6 +30,10 @@ interface ExtractArgs<T extends z.ZodType> {
   maxTokens: number;
   /** Completa lo que falte en la salida de MiniMax antes de validarla (Claude ya cumple el esquema). */
   fillMissing?: (output: unknown) => unknown;
+  /** Con Claude, marca el documento para la caché de prompts (varias lecturas del mismo archivo). MiniMax lo ignora. */
+  cacheDocument?: boolean;
+  /** Pedido que va después del documento, en el mensaje del usuario. */
+  requestText?: string;
 }
 
 /** `data` es `null` si la respuesta no cumple el esquema. */
@@ -38,14 +42,20 @@ interface Reply<T extends z.ZodType> {
   data: z.infer<T> | null;
 }
 
-function userContent(input: DocumentInput): Anthropic.ContentBlockParam[] {
-  const request = { type: 'text' as const, text: 'Extraé los datos de este documento.' };
+function userContent(
+  input: DocumentInput,
+  cacheDocument = false,
+  requestText = 'Extraé los datos de este documento.'
+): Anthropic.ContentBlockParam[] {
+  const cache = cacheDocument ? { cache_control: { type: 'ephemeral' as const } } : {};
+  const request = { type: 'text' as const, text: requestText };
   switch (input.kind) {
     case 'pdf':
       return [
         {
           type: 'document',
           source: { type: 'base64', media_type: 'application/pdf', data: input.base64 },
+          ...cache,
         },
         request,
       ];
@@ -54,6 +64,7 @@ function userContent(input: DocumentInput): Anthropic.ContentBlockParam[] {
         {
           type: 'image',
           source: { type: 'base64', media_type: input.mediaType, data: input.base64 },
+          ...cache,
         },
         request,
       ];
@@ -112,7 +123,7 @@ async function askClaude<T extends z.ZodType>(
         },
       },
       system: args.instructions,
-      messages: [{ role: 'user', content: userContent(args.input) }],
+      messages: [{ role: 'user', content: userContent(args.input, args.cacheDocument, args.requestText) }],
     },
     { signal }
   );
@@ -130,7 +141,7 @@ async function askMiniMax<T extends z.ZodType>(
       max_tokens: args.maxTokens,
       // Solo acepta tool_choice 'auto': la herramienta se pide en las instrucciones.
       system: `${args.instructions}\n\nEntregá el resultado llamando una sola vez a la herramienta ${TOOL_NAME}, sin responder con texto.`,
-      messages: [{ role: 'user', content: userContent(args.input) }],
+      messages: [{ role: 'user', content: userContent(args.input, false, args.requestText) }],
       tools: [
         {
           name: TOOL_NAME,
@@ -161,6 +172,47 @@ function resultOf(reply: Reply<z.ZodType>): 'OK' | 'INVALID_OUTPUT' | 'REFUSED' 
   return reply.data === null ? 'INVALID_OUTPUT' : 'OK';
 }
 
+/** Por qué la cuenta del proveedor rechazó el pedido: no es culpa del archivo. */
+type AccountCause = 'CREDIT_BALANCE' | 'SPEND_LIMIT' | 'BILLING' | 'ORGANIZATION_ON_HOLD';
+
+/** Códigos de `error.details.error_code` que hablan de la cuenta. */
+const ACCOUNT_ERROR_CODES: Record<string, AccountCause> = {
+  enforced_spend_limit_reached: 'SPEND_LIMIT',
+  contract_spend_limit_reached: 'SPEND_LIMIT',
+  linked_organization_spend_limit_reached: 'SPEND_LIMIT',
+  organization_on_hold: 'ORGANIZATION_ON_HOLD',
+};
+
+/**
+ * Si el error es de la cuenta (sin crédito, límite de gasto, facturación). Los 400 por falta de
+ * crédito o por el límite de gasto que fija la organización no traen código: se reconocen por el
+ * comienzo del mensaje que documenta Anthropic. Si la redacción cambia, queda FILE_NOT_ACCEPTED.
+ */
+function accountCauseOf(error: InstanceType<typeof Anthropic.APIError>): AccountCause | null {
+  const byCode = error.errorCode ? ACCOUNT_ERROR_CODES[error.errorCode] : undefined;
+  if (byCode) return byCode;
+  if (error.status === 402 || error.type === 'billing_error') return 'BILLING';
+  if (error.status !== 400) return null;
+  const message = error.apiMessage ?? '';
+  if (/^your credit balance is too low/i.test(message)) return 'CREDIT_BALANCE';
+  if (/^you have reached your specified (workspace )?api usage limits/i.test(message)) {
+    return 'SPEND_LIMIT';
+  }
+  return null;
+}
+
+/** Código para el usuario y motivo para el log (una categoría fija, nunca el mensaje). */
+function classifyError(error: unknown): { code: DocumentAiErrorCode; reason?: string } {
+  if (!(error instanceof Anthropic.APIError)) return { code: 'PROVIDER_ERROR' };
+  const cause = accountCauseOf(error);
+  if (cause) return { code: 'ACCOUNT_LIMIT', reason: cause };
+  // 400: puede ser el archivo o la forma del pedido, y reintentar más tarde no sirve.
+  if (error instanceof Anthropic.BadRequestError) {
+    return { code: 'FILE_NOT_ACCEPTED', reason: 'INVALID_REQUEST' };
+  }
+  return { code: 'PROVIDER_ERROR' };
+}
+
 /** Nombre del error para el log, sin su mensaje. */
 function errorTypeOf(error: unknown, deadline: AbortSignal): string {
   const answered = error instanceof Anthropic.APIError && error.status !== undefined;
@@ -181,9 +233,7 @@ async function attempt<T extends z.ZodType>(
       ? askClaude(args, deadline)
       : askMiniMax(args, deadline));
   } catch (error) {
-    // 400: puede ser el archivo o la configuración, y reintentar más tarde no sirve.
-    const code =
-      error instanceof Anthropic.BadRequestError ? 'FILE_NOT_ACCEPTED' : 'PROVIDER_ERROR';
+    const { code, reason } = classifyError(error);
     // El mensaje del proveedor no se registra: puede citar el documento.
     logger.error('Falló la lectura del documento con IA', {
       data: {
@@ -192,9 +242,11 @@ async function attempt<T extends z.ZodType>(
         durationMs: Date.now() - startedAt,
         result: code,
         errorType: errorTypeOf(error, deadline),
+        ...(reason && { reason }),
         ...(error instanceof Anthropic.APIError && {
           status: error.status,
           apiErrorType: error.type,
+          errorCode: error.errorCode,
           requestId: error.requestID,
         }),
       },

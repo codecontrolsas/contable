@@ -17,12 +17,13 @@ import {
 import { bankMovementSchema, bankTransferSchema, type BankMovementFormData, type BankTransferFormData } from '../../shared/validators';
 import { checkPermission } from '@/shared/lib/permissions';
 import moment from 'moment';
-
-// Tipo para el cliente de transacción de Prisma
-type PrismaTransactionClient = Omit<
-  typeof prisma,
-  '$connect' | '$disconnect' | '$on' | '$transaction' | '$use' | '$extends'
->;
+import { createJournalEntryForBankMovement } from './lib/journal-entry.server';
+import { isIncomeBankMovementType } from './lib/movement-direction';
+import { loadMovementUsage } from '../../shared/bank-movement-usage/usage.server';
+import { toActionResult, UserFacingError, type ActionResult } from '@/shared/utils/action-result';
+import { buildMovementRowUsage } from '../../shared/bank-movement-usage/row-usage';
+import { assignAccountBlocker, INCOMING_DOCUMENT_TYPES } from '../../shared/bank-movement-usage/rules';
+import { suggestPartiesByTaxId } from './lib/suggest-party.server';
 
 /**
  * Crea un nuevo movimiento bancario y genera asiento contable
@@ -78,7 +79,7 @@ export async function createBankMovement(data: BankMovementFormData) {
     }
 
     const amount = new Prisma.Decimal(validated.amount);
-    const isIncome = ['DEPOSIT', 'TRANSFER_IN', 'INTEREST', 'CHECK'].includes(validated.type);
+    const isIncome = isIncomeBankMovementType(validated.type);
 
     // Crear movimiento, actualizar saldo y generar asiento en transacción
     const movement = await prisma.$transaction(async (tx) => {
@@ -114,7 +115,7 @@ export async function createBankMovement(data: BankMovementFormData) {
 
       // Generar asiento contable si la cuenta bancaria tiene cuenta contable vinculada
       if (bankAccount.accountId) {
-        await createJournalEntryForBankMovement(
+        const entry = await createJournalEntryForBankMovement(
           {
             companyId,
             date: validated.date,
@@ -128,6 +129,12 @@ export async function createBankMovement(data: BankMovementFormData) {
           },
           tx
         );
+        if (entry) {
+          await tx.bankMovement.update({
+            where: { id: newMovement.id },
+            data: { journalEntryId: entry.id },
+          });
+        }
       }
 
       return newMovement;
@@ -145,108 +152,15 @@ export async function createBankMovement(data: BankMovementFormData) {
 
     revalidatePath('/dashboard/commercial/treasury/bank-accounts');
 
-    return { success: true, id: movement.id };
+    return { success: true as const, id: movement.id };
   } catch (error) {
     logger.error('Error al crear movimiento bancario', { data: { error } });
+    if (error instanceof UserFacingError) return { success: false as const, error: error.message };
     if (error instanceof Error) {
       throw error;
     }
     throw new Error('Error al crear movimiento bancario');
   }
-}
-
-/**
- * Genera asiento contable para un movimiento bancario manual
- */
-async function createJournalEntryForBankMovement(
-  input: {
-    companyId: string;
-    date: Date;
-    description: string;
-    amount: number;
-    isIncome: boolean;
-    bankAccountId: string;
-    counterpartAccountId: string;
-    bankName: string;
-    accountNumber: string;
-  },
-  tx: PrismaTransactionClient
-) {
-  const { companyId, date, description, amount, isIncome, bankAccountId, counterpartAccountId, bankName, accountNumber } = input;
-
-  // Obtener settings para el siguiente número de asiento
-  const settings = await tx.accountingSettings.findUnique({
-    where: { companyId },
-    select: { lastEntryNumber: true },
-  });
-
-  if (!settings) {
-    logger.warn('No se encontró configuración contable, no se generará asiento', {
-      data: { companyId },
-    });
-    return;
-  }
-
-  const nextNumber = settings.lastEntryNumber + 1;
-  const bankLabel = `${bankName} - ${accountNumber}`;
-
-  // Crear asiento:
-  // Ingreso (DEPOSIT, TRANSFER_IN, INTEREST):
-  //   Debe: Cuenta bancaria (activo aumenta)
-  //   Haber: Cuenta contrapartida
-  // Egreso (WITHDRAWAL, TRANSFER_OUT, CHECK, DEBIT, FEE):
-  //   Debe: Cuenta contrapartida
-  //   Haber: Cuenta bancaria (activo disminuye)
-  const entry = await tx.journalEntry.create({
-    data: {
-      companyId,
-      number: nextNumber,
-      date,
-      description: `Mov. bancario - ${description} (${bankLabel})`,
-      createdBy: 'system',
-      lines: {
-        create: isIncome
-          ? [
-              {
-                accountId: bankAccountId,
-                debit: new Prisma.Decimal(amount),
-                credit: new Prisma.Decimal(0),
-                description: `${bankLabel} - ${description}`,
-              },
-              {
-                accountId: counterpartAccountId,
-                debit: new Prisma.Decimal(0),
-                credit: new Prisma.Decimal(amount),
-                description: description,
-              },
-            ]
-          : [
-              {
-                accountId: counterpartAccountId,
-                debit: new Prisma.Decimal(amount),
-                credit: new Prisma.Decimal(0),
-                description: description,
-              },
-              {
-                accountId: bankAccountId,
-                debit: new Prisma.Decimal(0),
-                credit: new Prisma.Decimal(amount),
-                description: `${bankLabel} - ${description}`,
-              },
-            ],
-      },
-    },
-  });
-
-  // Actualizar el último número de asiento
-  await tx.accountingSettings.update({
-    where: { companyId },
-    data: { lastEntryNumber: nextNumber },
-  });
-
-  logger.info('Asiento contable generado para movimiento bancario', {
-    data: { entryId: entry.id, number: nextNumber },
-  });
 }
 
 /**
@@ -352,6 +266,21 @@ export async function getBankMovementsPaginated(
           reconciledAt: true,
           createdBy: true,
           createdAt: true,
+          bankAccountId: true,
+          paymentOrderId: true,
+          receiptId: true,
+          pendingDocument: true,
+          counterpartyTaxId: true,
+          internalTransfer: true,
+          bankAccount: { select: { currency: true } },
+          check: { select: { id: true } },
+          journalEntry: { select: { number: true } },
+          paymentOrderPayment: {
+            select: { id: true, paymentOrder: { select: { status: true, fullNumber: true } } },
+          },
+          receiptPayment: {
+            select: { id: true, receipt: { select: { status: true, fullNumber: true } } },
+          },
           receipt: {
             select: {
               id: true,
@@ -387,10 +316,41 @@ export async function getBankMovementsPaginated(
       prisma.bankMovement.count({ where }),
     ]);
 
+    const parties = await suggestPartiesByTaxId(
+      companyId,
+      data.map((m) => ({
+        id: m.id,
+        taxId: m.counterpartyTaxId,
+        kind: (INCOMING_DOCUMENT_TYPES as readonly string[]).includes(m.type) ? 'CUSTOMER' : 'SUPPLIER',
+      }))
+    );
+
     return {
-      data: data.map((m) => ({
+      data: data.map(({ paymentOrderPayment, receiptPayment, bankAccount, check, journalEntry, ...m }) => ({
         ...m,
         amount: Number(m.amount),
+        usage: buildMovementRowUsage({
+          id: m.id,
+          bankAccountId: m.bankAccountId,
+          amount: Number(m.amount),
+          date: m.date,
+          description: m.description,
+          type: m.type,
+          currency: bankAccount.currency,
+          paymentOrderId: m.paymentOrderId,
+          receiptId: m.receiptId,
+          hasCheck: check !== null,
+          reservedBy:
+            paymentOrderPayment?.paymentOrder.status === 'DRAFT'
+              ? { paymentId: paymentOrderPayment.id, fullNumber: paymentOrderPayment.paymentOrder.fullNumber }
+              : receiptPayment?.receipt.status === 'DRAFT'
+                ? { paymentId: receiptPayment.id, fullNumber: receiptPayment.receipt.fullNumber }
+                : null,
+          internalTransfer: m.internalTransfer,
+          ownEntryNumber: journalEntry?.number ?? null,
+          pendingDocument: m.pendingDocument,
+          suggestedPartyId: parties.get(m.id) ?? null,
+        }),
         receipt: m.receipt
           ? {
               id: m.receipt.id,
@@ -491,7 +451,8 @@ export async function getBankMovementsTotals(
 }
 
 /**
- * Obtiene las cuentas contables disponibles para movimientos bancarios
+ * Obtiene las cuentas contables disponibles para movimientos bancarios: solo las imputables
+ * (hojas, sin subcuentas) y activas. El movimiento manual, el resumen y "Asignar cuenta" usan esta lista.
  */
 export async function getAccountsForBankMovement() {
   await checkPermission('commercial.treasury.bank-accounts', 'view', { redirect: true });
@@ -503,6 +464,7 @@ export async function getAccountsForBankMovement() {
       where: {
         companyId,
         isActive: true,
+        isLeaf: true,
       },
       select: {
         id: true,
@@ -518,6 +480,79 @@ export async function getAccountsForBankMovement() {
     logger.error('Error al obtener cuentas contables', { data: { error } });
     return [];
   }
+}
+
+/**
+ * Asigna una cuenta contable a un movimiento que no tiene asiento ni documento:
+ * crea el asiento propio del movimiento con la fecha del movimiento.
+ */
+export async function assignBankMovementAccount(
+  movementId: string,
+  accountId: string
+): Promise<ActionResult<{ entryNumber: number }>> {
+  await checkPermission('commercial.treasury.bank-accounts', 'update', { redirect: true });
+
+  return toActionResult(
+    async () => {
+      const companyId = await getActiveCompanyId();
+      if (!companyId) throw new UserFacingError('No hay una empresa activa');
+
+      const entryNumber = await prisma.$transaction(async (tx) => {
+        const usage = await loadMovementUsage(tx, companyId, movementId);
+        if (!usage) throw new UserFacingError('Movimiento no encontrado');
+        if (usage.journalEntry) throw new UserFacingError('El movimiento ya tiene asiento propio');
+
+        const blocker = assignAccountBlocker(usage, false);
+        if (blocker) throw new UserFacingError(blocker);
+
+        const counterpart = await tx.account.findFirst({
+          where: { id: accountId, companyId, isActive: true },
+          select: { id: true },
+        });
+        if (!counterpart) throw new UserFacingError('Cuenta contable no encontrada o inactiva');
+
+        const bankAccount = await tx.bankAccount.findFirst({
+          where: { id: usage.bankAccountId, companyId },
+          select: { accountId: true, bankName: true, accountNumber: true },
+        });
+        if (!bankAccount?.accountId) {
+          throw new UserFacingError('La cuenta bancaria no tiene cuenta contable asociada');
+        }
+
+        const entry = await createJournalEntryForBankMovement(
+          {
+            companyId,
+            date: usage.date,
+            description: usage.description,
+            amount: Number(usage.amount),
+            isIncome: isIncomeBankMovementType(usage.type),
+            bankAccountId: bankAccount.accountId,
+            counterpartAccountId: counterpart.id,
+            bankName: bankAccount.bankName,
+            accountNumber: bankAccount.accountNumber,
+          },
+          tx
+        );
+        if (!entry) throw new UserFacingError('Falta la configuración contable de la empresa');
+
+        const result = await tx.bankMovement.updateMany({
+          where: { id: movementId, companyId, journalEntryId: null, paymentOrderId: null, receiptId: null },
+          data: { journalEntryId: entry.id, pendingDocument: null },
+        });
+        if (result.count !== 1) {
+          throw new UserFacingError(
+            'El movimiento bancario cambió mientras se preparaba el documento: recargá la página'
+          );
+        }
+        return entry.number;
+      });
+
+      revalidatePath('/dashboard/commercial/treasury/bank-accounts');
+      return { entryNumber };
+    },
+    'No se pudo asignar la cuenta contable',
+    (error) => logger.error('Error al asignar cuenta contable al movimiento', { data: { error, movementId } })
+  );
 }
 
 /**
@@ -829,7 +864,7 @@ export async function getUnlinkedPaymentOrders(bankAccountId: string) {
       fullNumber: po.fullNumber,
       date: po.date,
       totalAmount: Number(po.totalAmount),
-      supplierName: po.supplier.tradeName || po.supplier.businessName,
+      supplierName: po.supplier?.tradeName || po.supplier?.businessName || 'Sin proveedor',
       bankPaymentAmount: po.payments.reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount), 0),
       hasPayments: po.payments.length > 0,
     }));
@@ -905,12 +940,30 @@ export async function unlinkBankMovementFromDocument(movementId: string) {
   try {
     const movement = await prisma.bankMovement.findFirst({
       where: { id: movementId, companyId },
-      select: { id: true, receiptId: true, paymentOrderId: true },
+      select: {
+        id: true,
+        receiptId: true,
+        paymentOrderId: true,
+        paymentOrderPayment: { select: { paymentOrder: { select: { fullNumber: true } } } },
+        receiptPayment: { select: { receipt: { select: { fullNumber: true } } } },
+      },
     });
 
     if (!movement) throw new Error('Movimiento no encontrado');
     if (!movement.receiptId && !movement.paymentOrderId) {
       throw new Error('El movimiento no está vinculado a ningún documento');
+    }
+    // Tomado por una forma de pago (no vinculado a mano): desvincularlo dejaría el pago apuntando a un
+    // movimiento libre y permitiría registrarlo dos veces. Se libera anulando el documento.
+    if (movement.receiptPayment) {
+      throw new UserFacingError(
+        `Este movimiento lo usa el recibo ${movement.receiptPayment.receipt.fullNumber}: anulá el recibo para liberarlo`
+      );
+    }
+    if (movement.paymentOrderPayment) {
+      throw new UserFacingError(
+        `Este movimiento lo usa la orden de pago ${movement.paymentOrderPayment.paymentOrder.fullNumber}: no se puede desvincular`
+      );
     }
 
     await prisma.bankMovement.update({
@@ -1063,6 +1116,7 @@ export async function createBankTransfer(data: BankTransferFormData) {
             date: validated.date,
             description: validated.description,
             reference: validated.reference || transferRef,
+            internalTransfer: true,
             createdBy: userId,
           },
         });
@@ -1077,6 +1131,7 @@ export async function createBankTransfer(data: BankTransferFormData) {
             date: validated.date,
             description: validated.description,
             reference: validated.reference || transferRef,
+            internalTransfer: true,
             createdBy: userId,
           },
         });
@@ -1176,6 +1231,7 @@ export async function createBankTransfer(data: BankTransferFormData) {
             date: validated.date,
             description: validated.description,
             reference: validated.reference || transferRef,
+            internalTransfer: true,
             createdBy: userId,
           },
         });

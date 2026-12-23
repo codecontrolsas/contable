@@ -15,6 +15,10 @@ import {
 import { DataTableColumnHeader } from '@/shared/components/common/DataTable';
 import { BANK_MOVEMENT_TYPE_LABELS } from '../../../shared/validators';
 import { formatCurrency } from '@/shared/utils/formatters';
+import type { MovementRowUsage } from '../../../shared/bank-movement-usage/row-usage';
+import type { MovementDocumentKind } from '../../../shared/bank-movement-usage/types';
+import { _MovementUsageLabels } from './components/_MovementUsageLabels';
+import { _MovementRowMenu } from './components/_MovementRowMenu';
 
 interface BankMovement extends Record<string, unknown> {
   id: string;
@@ -27,6 +31,7 @@ interface BankMovement extends Record<string, unknown> {
   reconciled: boolean;
   reconciledAt: Date | null;
   createdAt: Date;
+  usage?: MovementRowUsage;
   receipt?: {
     id: string;
     fullNumber: string;
@@ -52,9 +57,25 @@ interface MovementColumnsProps {
   isLoading: boolean;
   canReconcile?: boolean;
   canDelete?: boolean;
+  onGenerate?: (kind: MovementDocumentKind, usage: MovementRowUsage) => void;
+  canCreatePaymentOrder?: boolean;
+  canCreateReceipt?: boolean;
+  canAssignAccount?: boolean;
+  onAssignAccount?: (usage: MovementRowUsage) => void;
 }
 
-export function getMovementColumns({ onToggleReconcile, onDelete, isLoading, canReconcile = true, canDelete = false }: MovementColumnsProps): ColumnDef<BankMovement>[] {
+export function getMovementColumns({
+  onToggleReconcile,
+  onDelete,
+  isLoading,
+  canReconcile = true,
+  canDelete = false,
+  onGenerate,
+  canCreatePaymentOrder = false,
+  canCreateReceipt = false,
+  canAssignAccount = false,
+  onAssignAccount,
+}: MovementColumnsProps): ColumnDef<BankMovement>[] {
   return [
     {
       id: 'select',
@@ -132,6 +153,7 @@ export function getMovementColumns({ onToggleReconcile, onDelete, isLoading, can
               Extracto: {row.original.statementNumber}
             </p>
           )}
+          <_MovementUsageLabels usage={row.original.usage} />
         </div>
       ),
     },
@@ -260,7 +282,7 @@ export function getMovementColumns({ onToggleReconcile, onDelete, isLoading, can
         );
       },
     },
-    ...(canDelete && onDelete
+    ...((canDelete && onDelete) || onGenerate || onAssignAccount
       ? [
           {
             id: 'actions',
@@ -268,22 +290,35 @@ export function getMovementColumns({ onToggleReconcile, onDelete, isLoading, can
             cell: ({ row }: { row: { original: BankMovement } }) => {
               const movement = row.original;
               const isDeletable =
+                Boolean(canDelete && onDelete) &&
                 !movement.reconciled &&
                 !movement.receipt &&
                 !movement.paymentOrder;
 
-              if (!isDeletable) return null;
-
               return (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-destructive hover:text-destructive"
-                  onClick={() => onDelete(movement)}
-                  disabled={isLoading}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
+                <div className="flex items-center justify-end">
+                  {(onGenerate || onAssignAccount) && (
+                    <_MovementRowMenu
+                      usage={movement.usage}
+                      canCreatePaymentOrder={canCreatePaymentOrder}
+                      canCreateReceipt={canCreateReceipt}
+                      canAssignAccount={canAssignAccount}
+                      onAssignAccount={onAssignAccount}
+                      onGenerate={onGenerate ?? (() => undefined)}
+                    />
+                  )}
+                  {isDeletable && onDelete && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-destructive hover:text-destructive"
+                      onClick={() => onDelete(movement)}
+                      disabled={isLoading}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  )}
+                </div>
               );
             },
             enableSorting: false,
