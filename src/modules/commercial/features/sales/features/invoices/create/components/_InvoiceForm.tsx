@@ -860,12 +860,20 @@ export function InvoiceForm({ customers, pointsOfSale, products, mode = 'create'
       }
 
       if (isEdit && invoiceId) {
-        await updateInvoice(invoiceId, data);
+        const result = await updateInvoice(invoiceId, data);
+        if (!result.ok) {
+          toast.error(result.error);
+          return;
+        }
         queryClient.invalidateQueries({ queryKey: ['pending-quote-lines'] });
         toast.success('Factura actualizada correctamente');
         router.push(`/dashboard/commercial/invoices/${invoiceId}`);
       } else {
-        await createInvoice(data);
+        const result = await createInvoice(data);
+        if (!result.ok) {
+          toast.error(result.error);
+          return;
+        }
         queryClient.invalidateQueries({ queryKey: ['pending-quote-lines'] });
 
         toast.success('Factura creada correctamente');

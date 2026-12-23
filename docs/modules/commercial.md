@@ -195,6 +195,10 @@ Contractor (Cliente)
 - Subir, borrar y obtener URL devuelven `ActionResult` (`shared/utils/action-result.ts`) en lugar de lanzar:
   en producción Next.js oculta el mensaje de los errores lanzados por server actions. Los
   `UserFacingError` llegan tal cual al usuario; el resto se muestra con un mensaje genérico.
+- Lo mismo vale para las facturas de venta (`invoices/list/actions.server.ts`): `createInvoice`, `updateInvoice` y
+  `cancelInvoice` devuelven `ActionResult<{ id }>`, y `confirmInvoice` devuelve `{ success: false, error }` con el
+  mensaje real (tipo de comprobante no permitido, punto de venta inactivo, stock insuficiente, etc.). Un error
+  inesperado se registra con el logger y el usuario ve un mensaje genérico, nunca el detalle interno.
 - La UI abre los archivos con `openInNewTab()` (abre la pestaña antes del `await`, para Safari/iOS).
 - En la ficha del cliente, documentos y cotizaciones se cargan con `withFallback()`: si fallan, la
   ficha se muestra igual con la pestaña vacía.

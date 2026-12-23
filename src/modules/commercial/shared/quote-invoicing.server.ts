@@ -2,6 +2,7 @@ import 'server-only';
 
 import { Prisma } from '@/generated/prisma/client';
 import { prisma } from '@/shared/lib/prisma';
+import { UserFacingError } from '@/shared/utils/action-result';
 import {
   invoicedQtyCountError,
   nextQuoteStatusAfterInvoicing,
@@ -22,7 +23,7 @@ function groupByQuoteLine(lines: InvoiceLineRef[]): Map<string, { quantity: numb
   for (const line of lines) {
     if (!line.quoteLineId) continue;
     if (grouped.has(line.quoteLineId)) {
-      throw new Error('La misma línea de presupuesto está cargada dos veces');
+      throw new UserFacingError('La misma línea de presupuesto está cargada dos veces');
     }
     grouped.set(line.quoteLineId, { quantity: Number(line.quantity), productId: line.productId });
   }
@@ -76,7 +77,7 @@ export async function assertQuoteLinesInvoiceable(
 
   for (const [quoteLineId, invoiceLine] of grouped) {
     const quoteLine = quoteLines.find((l) => l.id === quoteLineId);
-    if (!quoteLine) throw new Error('Línea de presupuesto no encontrada');
+    if (!quoteLine) throw new UserFacingError('Línea de presupuesto no encontrada');
     const error = quoteLineInvoiceError(
       {
         quote: quoteLine.quote,
@@ -86,7 +87,7 @@ export async function assertQuoteLinesInvoiceable(
       },
       ctx,
     );
-    if (error) throw new Error(error);
+    if (error) throw new UserFacingError(error);
   }
 }
 
@@ -122,7 +123,7 @@ export async function applyQuoteInvoicing(
         opts.draftSavedAt,
         versions.map((v) => ({ quoteNumber: v.quote.number, createdAt: v.createdAt })),
       );
-      if (stale) throw new Error(stale);
+      if (stale) throw new UserFacingError(stale);
     }
   }
 
@@ -146,7 +147,7 @@ export async function applyQuoteInvoicing(
     });
     // El UPDATE devuelve la fila ya bloqueada: si otra transacción contó en paralelo, se detecta acá
     const countError = invoicedQtyCountError({ ...toBillingState(updated), quoteNumber: updated.quote.number });
-    if (countError) throw new Error(countError);
+    if (countError) throw new UserFacingError(countError);
     quoteIds.add(updated.quoteId);
   }
 

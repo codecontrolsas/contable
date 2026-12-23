@@ -5,6 +5,7 @@ import { prisma } from '@/shared/lib/prisma';
 import { logger } from '@/shared/lib/logger';
 import { getActiveCompanyId } from '@/shared/lib/company';
 import { checkPermission } from '@/shared/lib/permissions';
+import { toActionResult, UserFacingError, type ActionResult } from '@/shared/utils/action-result';
 import { createInvoiceSchema } from '../shared/validators';
 import { computeInvoiceAmounts } from '../shared/invoice-calculations';
 import { invoiceAmountsRecord } from '../shared/invoice-record';
@@ -21,6 +22,7 @@ import {
 import { assertIssueDateInWindow, resolveConcept } from '@/shared/lib/arca/voucher-mapping';
 import { generatedDocumentCancelBlocker } from '@/modules/commercial/shared/exchange-difference';
 import { revalidatePath } from 'next/cache';
+import { unstable_rethrow } from 'next/navigation';
 import { Prisma } from '@/generated/prisma/client';
 import type { DataTableSearchParams } from '@/shared/components/common/DataTable';
 import { buildFiltersWhere, buildDateRangeFiltersWhere, buildTextFiltersWhere, parseSearchParams, stateToPrismaParams } from '@/shared/components/common/DataTable/helpers';
@@ -495,18 +497,22 @@ export async function getCustomerInvoicesForSelect(customerId: string) {
 }
 
 // Crear una nueva factura
-export async function createInvoice(data: unknown) {
+export async function createInvoice(data: unknown): Promise<ActionResult<{ id: string }>> {
   await checkPermission('commercial.invoices', 'create', { redirect: true });
-  const authUserId = await getCurrentUserId();
-  if (!authUserId) throw new Error('No autenticado');
-  const userId = authUserId;
 
-  const companyId = await getActiveCompanyId();
-  if (!companyId) throw new Error('No hay empresa activa');
+  let logCompanyId: string | null = null;
+  return toActionResult(
+    async () => {
+    const userId = await getCurrentUserId();
+    if (!userId) throw new UserFacingError('No autenticado');
+    const companyId = await getActiveCompanyId();
+    if (!companyId) throw new UserFacingError('No hay empresa activa');
+    logCompanyId = companyId;
 
-  try {
     // Validar datos
-    const validatedData = createInvoiceSchema.parse(data);
+    const parsed = createInvoiceSchema.safeParse(data);
+    if (!parsed.success) throw new UserFacingError(parsed.error.issues[0].message);
+    const validatedData = parsed.data;
 
     // Líneas traídas de presupuestos: mismo cliente, presupuesto aceptado y dentro de lo pendiente
     await assertQuoteLinesInvoiceable(
@@ -525,7 +531,7 @@ export async function createInvoice(data: unknown) {
     });
 
     if (!pointOfSale) {
-      throw new Error('Punto de venta no encontrado o inactivo');
+      throw new UserFacingError('Punto de venta no encontrado o inactivo');
     }
 
     // Verificar que el cliente existe
@@ -542,7 +548,7 @@ export async function createInvoice(data: unknown) {
     });
 
     if (!customer) {
-      throw new Error('Cliente no encontrado');
+      throw new UserFacingError('Cliente no encontrado');
     }
 
     // Obtener condición fiscal de la empresa (emisor)
@@ -552,7 +558,7 @@ export async function createInvoice(data: unknown) {
     });
 
     if (!company) {
-      throw new Error('Empresa no encontrada');
+      throw new UserFacingError('Empresa no encontrada');
     }
 
     // Validar tipo de comprobante según AFIP
@@ -566,7 +572,7 @@ export async function createInvoice(data: unknown) {
     );
 
     if (!afipValidation.isValid) {
-      throw new Error(afipValidation.error);
+      throw new UserFacingError(afipValidation.error);
     }
 
     // Numeración: en puntos de venta electrónicos el número lo asigna ARCA al confirmar
@@ -643,18 +649,11 @@ export async function createInvoice(data: unknown) {
     });
 
     revalidatePath('/dashboard/commercial/invoices');
-    return { success: true, id: invoice.id };
-  } catch (error) {
-    logger.error('Error al crear factura', {
-      data: { companyId, error },
-    });
-
-    if (error instanceof Error) {
-      throw error;
-    }
-
-    throw new Error('Error al crear la factura');
-  }
+    return { id: invoice.id };
+    },
+    'Error al crear la factura',
+    (error) => logger.error('Error al crear factura', { data: { companyId: logCompanyId, error } }),
+  );
 }
 
 // Confirmar factura (cambia estado de DRAFT a CONFIRMED y descuenta stock).
@@ -664,14 +663,14 @@ export async function confirmInvoice(
   id: string,
 ): Promise<{ success: true; id: string; fullNumber: string; cae: string | null } | ({ success: false } & ArcaFailure)> {
   await checkPermission('commercial.invoices', 'approve', { redirect: true });
-  const authUserId = await getCurrentUserId();
-  if (!authUserId) throw new Error('No autenticado');
-  const userId = authUserId;
-
-  const companyId = await getActiveCompanyId();
-  if (!companyId) throw new Error('No hay empresa activa');
-
+  let logCompanyId: string | null = null;
   try {
+    const userId = await getCurrentUserId();
+    if (!userId) throw new UserFacingError('No autenticado');
+    const companyId = await getActiveCompanyId();
+    if (!companyId) throw new UserFacingError('No hay empresa activa');
+    logCompanyId = companyId;
+
     // Verificar que la factura existe y está en borrador
     const invoice = await prisma.salesInvoice.findFirst({
       where: {
@@ -702,7 +701,7 @@ export async function confirmInvoice(
     });
 
     if (!invoice) {
-      throw new Error('Factura no encontrada o ya está confirmada');
+      throw new UserFacingError('Factura no encontrada o ya está confirmada');
     }
 
     // Lo entregado con remitos ya salió del stock: la factura sólo descuenta el excedente
@@ -735,7 +734,7 @@ export async function confirmInvoice(
         where: { id, companyId, status: 'DRAFT' },
         data: { status: 'CONFIRMED' },
       });
-      if (claimed.count === 0) throw new Error('Factura no encontrada o ya está confirmada');
+      if (claimed.count === 0) throw new UserFacingError('Factura no encontrada o ya está confirmada');
 
       let reserved: ReservedArcaNumber | null = null;
       if (needsArca) {
@@ -782,7 +781,7 @@ export async function confirmInvoice(
             });
 
             if (!warehouse) {
-              throw new Error('No hay almacenes disponibles para gestionar stock');
+              throw new UserFacingError('No hay almacenes disponibles para gestionar stock');
             }
 
             if (isNC) {
@@ -835,7 +834,7 @@ export async function confirmInvoice(
               const currentStock = warehouseStock?.quantity || new Prisma.Decimal(0);
 
               if (currentStock.lessThan(quantityToHandle)) {
-                throw new Error(
+                throw new UserFacingError(
                   `Stock insuficiente para ${line.product.name}. Disponible: ${currentStock}, Requerido: ${quantityToHandle}`
                 );
               }
@@ -897,7 +896,7 @@ export async function confirmInvoice(
       } catch (error) {
         // Re-lanzar errores de período bloqueado (el usuario debe saberlo)
         if (error instanceof Error && error.message.includes('período está cerrado')) {
-          throw error;
+          throw new UserFacingError(error.message);
         }
         logger.warn('No se pudo generar asiento contable para factura de venta', {
           data: { invoiceId: id, error },
@@ -943,19 +942,17 @@ export async function confirmInvoice(
     // revirtió y la factura sigue en borrador sin número; se informan sin tirar.
     const failure = arcaFailure(error);
     if (failure) {
-      logger.warn('ARCA no autorizó la factura', { data: { id, companyId, error: failure.error } });
+      logger.warn('ARCA no autorizó la factura', { data: { id, companyId: logCompanyId, error: failure.error } });
       return { success: false, ...failure };
     }
 
+    unstable_rethrow(error);
+    if (error instanceof UserFacingError) return { success: false, error: error.message };
+
     logger.error('Error al confirmar factura', {
-      data: { id, companyId, error },
+      data: { id, companyId: logCompanyId, error },
     });
-
-    if (error instanceof Error) {
-      throw error;
-    }
-
-    throw new Error('Error al confirmar la factura');
+    return { success: false, error: 'Error al confirmar la factura' };
   }
 }
 
@@ -1011,17 +1008,21 @@ export async function getAllowedVoucherTypesForCustomer(customerId: string) {
 }
 
 // Actualizar factura en borrador
-export async function updateInvoice(id: string, data: unknown) {
+export async function updateInvoice(id: string, data: unknown): Promise<ActionResult<{ id: string }>> {
   await checkPermission('commercial.invoices', 'update', { redirect: true });
-  const authUserId = await getCurrentUserId();
-  if (!authUserId) throw new Error('No autenticado');
-  const userId = authUserId;
 
-  const companyId = await getActiveCompanyId();
-  if (!companyId) throw new Error('No hay empresa activa');
+  let logCompanyId: string | null = null;
+  return toActionResult(
+    async () => {
+    const userId = await getCurrentUserId();
+    if (!userId) throw new UserFacingError('No autenticado');
+    const companyId = await getActiveCompanyId();
+    if (!companyId) throw new UserFacingError('No hay empresa activa');
+    logCompanyId = companyId;
 
-  try {
-    const validatedData = createInvoiceSchema.parse(data);
+    const parsed = createInvoiceSchema.safeParse(data);
+    if (!parsed.success) throw new UserFacingError(parsed.error.issues[0].message);
+    const validatedData = parsed.data;
 
     // Líneas traídas de presupuestos: mismo cliente, presupuesto aceptado y dentro de lo pendiente
     await assertQuoteLinesInvoiceable(
@@ -1036,17 +1037,17 @@ export async function updateInvoice(id: string, data: unknown) {
     });
 
     if (!invoice) {
-      throw new Error('Factura no encontrada o no está en borrador');
+      throw new UserFacingError('Factura no encontrada o no está en borrador');
     }
 
     // Una factura ya emitida (con CAE) se corrige con updateIssuedInvoice (número, CAE y tipo incluidos)
     if (invoice.cae) {
-      throw new Error('La factura cambió: recargá la página y volvé a editarla');
+      throw new UserFacingError('La factura cambió: recargá la página y volvé a editarla');
     }
 
     // Un intento en ARCA aprobado o sin respuesta se recupera al confirmar: editarlo lo perdería
     if (await hasRecoverableArcaAttempt(prisma, id)) {
-      throw new Error(PENDING_ARCA_AUTHORIZATION_ERROR);
+      throw new UserFacingError(PENDING_ARCA_AUTHORIZATION_ERROR);
     }
 
     // Calcular totales (Factura B: precios con IVA incluido; USD: se convierten a pesos al TC de emisión)
@@ -1086,25 +1087,26 @@ export async function updateInvoice(id: string, data: unknown) {
 
     revalidatePath('/dashboard/commercial/invoices');
     revalidatePath(`/dashboard/commercial/invoices/${id}`);
-    return { success: true, id: result.id };
-  } catch (error) {
-    logger.error('Error al actualizar factura', { data: { id, companyId, error } });
-    if (error instanceof Error) throw error;
-    throw new Error('Error al actualizar la factura');
-  }
+    return { id: result.id };
+    },
+    'Error al actualizar la factura',
+    (error) => logger.error('Error al actualizar factura', { data: { id, companyId: logCompanyId, error } }),
+  );
 }
 
 // Anular factura (con devolución de stock si estaba confirmada)
-export async function cancelInvoice(id: string) {
+export async function cancelInvoice(id: string): Promise<ActionResult<{ id: string }>> {
   await checkPermission('commercial.invoices', 'delete', { redirect: true });
-  const authUserId = await getCurrentUserId();
-  if (!authUserId) throw new Error('No autenticado');
-  const userId = authUserId;
 
-  const companyId = await getActiveCompanyId();
-  if (!companyId) throw new Error('No hay empresa activa');
+  let logCompanyId: string | null = null;
+  return toActionResult(
+    async () => {
+    const userId = await getCurrentUserId();
+    if (!userId) throw new UserFacingError('No autenticado');
+    const companyId = await getActiveCompanyId();
+    if (!companyId) throw new UserFacingError('No hay empresa activa');
+    logCompanyId = companyId;
 
-  try {
     const invoice = await prisma.salesInvoice.findFirst({
       where: { id, companyId, status: { not: 'CANCELLED' } },
       include: {
@@ -1118,24 +1120,24 @@ export async function cancelInvoice(id: string) {
     });
 
     if (!invoice) {
-      throw new Error('Factura no encontrada o ya está anulada');
+      throw new UserFacingError('Factura no encontrada o ya está anulada');
     }
 
     // ND/NC por diferencia de cambio: se anula con su recibo (que también revierte la imputación)
     const generatedBlocker = generatedDocumentCancelBlocker(invoice.generatedByReceipt);
-    if (generatedBlocker) throw new Error(generatedBlocker);
+    if (generatedBlocker) throw new UserFacingError(generatedBlocker);
 
     const receiptsBlocker = getInvoiceCancellationBlocker(invoice.receiptItems.map((item) => item.receipt.fullNumber));
-    if (receiptsBlocker) throw new Error(receiptsBlocker);
+    if (receiptsBlocker) throw new UserFacingError(receiptsBlocker);
 
     // Autorizado por ARCA: no se anula (un borrador "ya emitido" todavía sin confirmar sí)
     if (invoice.status !== 'DRAFT' && invoice.cae) {
-      throw new Error('Un comprobante autorizado por ARCA no se anula: emití una nota de crédito');
+      throw new UserFacingError('Un comprobante autorizado por ARCA no se anula: emití una nota de crédito');
     }
 
     // Borrador con un intento en ARCA aprobado o sin respuesta: anularlo dejaría el CAE sin registro
     if (invoice.status === 'DRAFT' && !invoice.cae && (await hasRecoverableArcaAttempt(prisma, id))) {
-      throw new Error(PENDING_ARCA_AUTHORIZATION_ERROR);
+      throw new UserFacingError(PENDING_ARCA_AUTHORIZATION_ERROR);
     }
 
     const wasConfirmed = invoice.status !== 'DRAFT';
@@ -1146,7 +1148,7 @@ export async function cancelInvoice(id: string) {
         where: { id, companyId, status: { not: 'CANCELLED' } },
         data: { status: 'CANCELLED' },
       });
-      if (claimed.count === 0) throw new Error('Factura no encontrada o ya está anulada');
+      if (claimed.count === 0) throw new UserFacingError('Factura no encontrada o ya está anulada');
       const updatedInvoice = await tx.salesInvoice.findUniqueOrThrow({ where: { id } });
 
       // Devolver al presupuesto lo que esta factura había facturado
@@ -1193,12 +1195,11 @@ export async function cancelInvoice(id: string) {
     revalidatePath('/dashboard/commercial/invoices');
     revalidatePath(`/dashboard/commercial/invoices/${id}`);
     revalidatePath('/dashboard/commercial/stock');
-    return { success: true, id: result.id };
-  } catch (error) {
-    logger.error('Error al anular factura', { data: { id, companyId, error } });
-    if (error instanceof Error) throw error;
-    throw new Error('Error al anular la factura');
-  }
+    return { id: result.id };
+    },
+    'Error al anular la factura',
+    (error) => logger.error('Error al anular factura', { data: { id, companyId: logCompanyId, error } }),
+  );
 }
 
 /**
@@ -1226,7 +1227,7 @@ async function revertInvoiceStock(
 
     if (quantity < 0 && stock.quantity.isNegative()) {
       const name = movements.find((m) => m.productId === productId)?.product.name;
-      throw new Error(`Stock insuficiente para anular: faltan ${stock.quantity.abs()} unidades de ${name}`);
+      throw new UserFacingError(`Stock insuficiente para anular: faltan ${stock.quantity.abs()} unidades de ${name}`);
     }
 
     await tx.stockMovement.create({
