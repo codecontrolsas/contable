@@ -179,10 +179,16 @@ export function _AccountingGuide() {
                 <li>Gastos</li>
                 <li>Retenciones (IVA, Ganancias, IIBB, SUSS - emitidas y sufridas)</li>
                 <li>Percepciones (IVA e IIBB - percibidas en ventas y sufridas en compras)</li>
+                <li>
+                  Diferencias por Redondeo: se usa cuando una orden de pago o un recibo cierra con
+                  hasta $1 de diferencia
+                </li>
               </ul>
               <p className="mt-2">
                 Sin la cuenta de percepciones sufridas de IVA o de IIBB, una factura de compra con
-                esa percepción no se puede confirmar: el sistema avisa y la deja en borrador.
+                esa percepción no se puede confirmar: el sistema avisa y la deja en borrador. Lo
+                mismo pasa con una orden de pago o un recibo con ajuste por redondeo si falta la
+                cuenta de Diferencias por Redondeo.
               </p>
             </li>
             <li>
