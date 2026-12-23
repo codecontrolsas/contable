@@ -21,6 +21,11 @@ const minimaxArgs = {
   config: { provider: 'minimax' as const, model: 'MiniMax-M4', apiKey: 'clave-minimax' },
   input: { kind: 'text' as const, text: SECRET },
 };
+const deepseekArgs = {
+  ...base,
+  config: { provider: 'deepseek' as const, model: 'deepseek-flash', apiKey: 'clave-deepseek' },
+  input: { kind: 'text' as const, text: SECRET },
+};
 const usage = { input_tokens: 10, output_tokens: 20 };
 const claudeReply = (text: string, stop_reason = 'end_turn') => ({
   type: 'message',
@@ -291,6 +296,208 @@ describe('extractStructured con MiniMax', () => {
   });
 });
 
+describe('extractStructured con DeepSeek', () => {
+  it('manda la clave de DeepSeek como Bearer, sin la de Anthropic ni thinking', async () => {
+    vi.stubEnv('ANTHROPIC_BASE_URL', 'http://localhost:9999');
+    vi.stubEnv('ANTHROPIC_API_KEY', 'clave-del-entorno');
+    vi.stubEnv('ANTHROPIC_CUSTOM_HEADERS', 'X-Api-Key: clave-del-entorno');
+    vi.stubEnv('ANTHROPIC_AUTH_TOKEN', 'token-del-entorno');
+    reply(toolReply(validRaw));
+    await expect(extractStructured(deepseekArgs)).resolves.toEqual(validRaw);
+
+    const { url, headers, body } = firstRequest();
+    expect(url).toBe('https://api.deepseek.com/anthropic/v1/messages');
+    expect(headers.get('authorization')).toBe('Bearer clave-deepseek');
+    expect(headers.get('x-api-key')).toBeNull();
+    expect(JSON.stringify([...headers.entries()])).not.toContain('del-entorno');
+    expect(headers.get('authorization')).not.toContain('token-del-entorno');
+    expect(body).toMatchObject({ model: 'deepseek-flash', tool_choice: { type: 'auto' } });
+    expect(body.tools).toHaveLength(1);
+    expect(body.tools[0]).toMatchObject({ name: 'entregar_datos', input_schema: { type: 'object' } });
+    expect(body.system).toContain('entregar_datos');
+    expect(body.messages[0].content[0].text).toContain(SECRET);
+    expect(body).not.toHaveProperty('thinking');
+    expect(body).not.toHaveProperty('output_config');
+  });
+
+  it('reintenta una vez si la salida no valida', async () => {
+    reply(toolReply({ basura: true }));
+    reply(toolReply(validRaw));
+    await expect(extractStructured(deepseekArgs)).resolves.toEqual(validRaw);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('402 (saldo insuficiente) es ACCOUNT_LIMIT y no reintenta', async () => {
+    apiError(402, 'authentication_error', 'Insufficient Balance');
+    await expect(extractStructured(deepseekArgs)).rejects.toMatchObject({ code: 'ACCOUNT_LIMIT' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(log.error).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ data: expect.objectContaining({ provider: 'deepseek', reason: 'BILLING', status: 402 }) })
+    );
+  });
+});
+
+describe('extractStructured con Grok', () => {
+  const grokConfig = { provider: 'xai' as const, model: 'grok-4.7', apiKey: 'clave-xai' };
+  const grokArgs = { ...base, config: grokConfig, input: { kind: 'text' as const, text: SECRET } };
+  const grokImageArgs = {
+    ...base,
+    config: grokConfig,
+    input: { kind: 'image' as const, mediaType: 'image/png' as const, base64: 'iVBORw0=' },
+  };
+  const grokReply = (text: string, extra: object = {}) => ({
+    id: 'resp_1',
+    object: 'response',
+    status: 'completed',
+    incomplete_details: null,
+    output: [
+      { type: 'message', id: 'm1', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text, annotations: [] }] },
+    ],
+    usage: { input_tokens: 11, output_tokens: 22, total_tokens: 33 },
+    ...extra,
+  });
+  const grokError = (status: number, message = SECRET) =>
+    reply({ code: 'Client specified an invalid argument', error: message }, status);
+
+  it('manda el pedido estricto, sin guardar, a la URL y con la clave de la empresa', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'clave-openai-del-entorno');
+    vi.stubEnv('OPENAI_BASE_URL', 'https://otro-host.example/v1');
+    vi.stubEnv('OPENAI_ORG_ID', 'org-del-entorno');
+    vi.stubEnv('OPENAI_PROJECT_ID', 'proj-del-entorno');
+    vi.stubEnv('OPENAI_ADMIN_KEY', 'admin-del-entorno');
+    vi.stubEnv('OPENAI_CUSTOM_HEADERS', 'X-Interno: secreto\nX-Otro: valor');
+    vi.stubEnv('OPENAI_LOG', 'debug');
+    reply(grokReply(JSON.stringify(validRaw)));
+    await expect(extractStructured({ ...grokArgs, requestText: 'Pedido' })).resolves.toEqual(validRaw);
+
+    const { url, headers, body } = firstRequest();
+    expect(url).toBe('https://api.grok.com/v1/responses');
+    expect(headers.get('authorization')).toBe('Bearer clave-xai');
+    expect(headers.get('openai-organization')).toBeNull();
+    expect(headers.get('openai-project')).toBeNull();
+    expect(headers.get('x-interno')).toBeNull();
+    expect(headers.get('x-otro')).toBeNull();
+    expect(JSON.stringify([...headers.entries()])).not.toMatch(/del-entorno|secreto/);
+    expect(body).toMatchObject({
+      model: 'grok-4.7',
+      store: false,
+      instructions: 'Leé la factura',
+      max_output_tokens: 16000,
+      text: { format: { type: 'json_schema', name: 'datos', strict: true } },
+      input: [
+        {
+          role: 'user',
+          content: [
+            { type: 'input_text', text: `<documento>\n${SECRET}\n</documento>` },
+            { type: 'input_text', text: 'Pedido' },
+          ],
+        },
+      ],
+    });
+    expect(body.text.format.schema).toMatchObject({ type: 'object', additionalProperties: false });
+    expect(log.info).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ data: expect.objectContaining({ provider: 'xai', inputTokens: 11, outputTokens: 22, result: 'OK' }) })
+    );
+    expect(JSON.stringify(log.info.mock.calls)).not.toContain(SECRET);
+  });
+
+  it('la foto va como data URL con detalle alto', async () => {
+    reply(grokReply(JSON.stringify(validRaw)));
+    await extractStructured(grokImageArgs);
+    expect(firstRequest().body.input[0].content[0]).toEqual({
+      type: 'input_image',
+      image_url: 'data:image/png;base64,iVBORw0=',
+      detail: 'high',
+    });
+  });
+
+  it('completa lo que falte antes de validar', async () => {
+    reply(grokReply(JSON.stringify({ ...validRaw, notes: undefined })));
+    const fillMissing = vi.fn((o: unknown) => ({ ...(o as object), ...validRaw }));
+    await expect(extractStructured({ ...grokArgs, fillMissing })).resolves.toEqual(validRaw);
+    expect(fillMissing).toHaveBeenCalledTimes(1);
+  });
+
+  it('respuesta incompleta = TOO_LONG, sin reintentar', async () => {
+    reply(grokReply('{"a"', { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } }));
+    await expect(extractStructured(grokArgs)).rejects.toMatchObject({ code: 'TOO_LONG' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('incompleta por filtro de contenido = REFUSED, sin reintentar', async () => {
+    reply(grokReply('', { status: 'incomplete', incomplete_details: { reason: 'content_filter' } }));
+    await expect(extractStructured(grokArgs)).rejects.toMatchObject({ code: 'REFUSED' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("status 'failed' = PROVIDER_ERROR, sin reintentar y sin el mensaje del proveedor", async () => {
+    reply(grokReply('', { status: 'failed', error: { code: 'server_error', message: SECRET } }));
+    await expect(extractStructured(grokArgs)).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(log.error.mock.calls)).not.toContain(SECRET);
+  });
+
+  it('arma el texto con los mensajes si output_text no viene', async () => {
+    const body = grokReply(JSON.stringify(validRaw));
+    // Sin object: 'response' el SDK no completa output_text.
+    reply({ ...body, object: undefined, output_text: '' });
+    await expect(extractStructured(grokArgs)).resolves.toEqual(validRaw);
+  });
+
+  it('rechazo = REFUSED, sin reintentar', async () => {
+    reply(
+      grokReply('', {
+        output: [{ type: 'message', id: 'm1', role: 'assistant', status: 'completed', content: [{ type: 'refusal', refusal: 'no' }] }],
+      })
+    );
+    await expect(extractStructured(grokArgs)).rejects.toMatchObject({ code: 'REFUSED' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('JSON inválido dos veces = NOT_READABLE (reintenta una vez)', async () => {
+    reply(grokReply('esto no es json'));
+    reply(grokReply(JSON.stringify({ nada: true })));
+    await expect(extractStructured(grokArgs)).rejects.toMatchObject({ code: 'NOT_READABLE' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('JSON inválido y después válido: devuelve el segundo', async () => {
+    reply(grokReply('{'));
+    reply(grokReply(JSON.stringify(validRaw)));
+    await expect(extractStructured(grokArgs)).resolves.toEqual(validRaw);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('400 = FILE_NOT_ACCEPTED y el log no trae el mensaje del proveedor', async () => {
+    grokError(400);
+    await expect(extractStructured(grokArgs)).rejects.toMatchObject({ code: 'FILE_NOT_ACCEPTED' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(log.error).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        data: expect.objectContaining({
+          provider: 'xai',
+          result: 'FILE_NOT_ACCEPTED',
+          reason: 'INVALID_REQUEST',
+          status: 400,
+          errorType: 'BadRequestError',
+        }),
+      })
+    );
+    expect(JSON.stringify(log.error.mock.calls)).not.toContain(SECRET);
+    expect(JSON.stringify(log.error.mock.calls)).not.toContain('invalid argument');
+  });
+
+  it.each([401, 429, 500])('%s = PROVIDER_ERROR', async (status) => {
+    grokError(status);
+    await expect(extractStructured(grokArgs)).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(log.error.mock.calls)).not.toContain(SECRET);
+  });
+});
+
 describe('errores del proveedor', () => {
   it.each([
     [400, 'invalid_request_error', 'FILE_NOT_ACCEPTED', 'BadRequestError'],
@@ -385,6 +592,22 @@ describe('tiempo máximo', () => {
     );
     await expectDeadlineError(args);
     expect(timeout).toHaveBeenCalledWith(120_000);
+  });
+
+  it('corta un pedido de Grok que nunca responde', { timeout: 1000 }, async () => {
+    shortDeadline();
+    fetchMock.mockImplementation(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+        })
+    );
+    const args = {
+      ...base,
+      config: { provider: 'xai' as const, model: 'grok-4.7', apiKey: 'clave-xai' },
+      input: { kind: 'text' as const, text: SECRET },
+    };
+    await expectDeadlineError(args as unknown as typeof minimaxArgs);
   });
 
   it('corta la espera de retry-after del SDK', { timeout: 1000 }, async () => {

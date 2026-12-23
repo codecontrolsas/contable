@@ -18,7 +18,7 @@ const MAX_TOKENS = 32_000;
 export async function readInvoice(file: Buffer, config: DocumentAiConfig): Promise<ReadInvoice> {
   const raw = await extractStructured({
     config,
-    input: await prepareFile(file, config.provider),
+    input: await prepareFile(file, config),
     schema: rawInvoiceSchema,
     instructions: INVOICE_INSTRUCTIONS,
     maxTokens: MAX_TOKENS,

@@ -3,7 +3,8 @@ import 'server-only';
 import { extractText, getDocumentProxy } from 'unpdf';
 import { DocumentAiError } from './errors';
 import { MAX_DOCUMENT_BYTES } from './limits';
-import type { DocumentAiProviderName, DocumentInput } from './types';
+import { modelReadsImages } from './models';
+import type { DocumentAiConfig, DocumentInput } from './types';
 
 /** Menos caracteres (sin espacios) que esto = PDF escaneado, sin texto real. */
 const MIN_TEXT_CHARS = 40;
@@ -48,22 +49,27 @@ async function readPdf(file: Buffer, needText: boolean): Promise<string> {
 }
 
 /**
- * Prepara el archivo subido para el proveedor: Claude recibe el PDF tal cual, MiniMax el texto
- * extraído. Las imágenes van en base64 con ambos.
+ * Prepara el archivo subido para el proveedor: Claude recibe el PDF tal cual; el resto (MiniMax, Grok,
+ * DeepSeek), el texto extraído. Las imágenes van en base64, salvo con un modelo que no las lee.
  */
-export async function prepareFile(file: Buffer, provider: DocumentAiProviderName): Promise<DocumentInput> {
+export async function prepareFile(
+  file: Buffer,
+  config: Pick<DocumentAiConfig, 'provider' | 'model'>
+): Promise<DocumentInput> {
+  const { provider } = config;
   if (file.length > MAX_DOCUMENT_BYTES) throw new DocumentAiError('FILE_TOO_LARGE');
   const kind = detectFileKind(file);
   if (!kind) throw new DocumentAiError('UNSUPPORTED_FILE');
 
   if (kind !== 'pdf') {
+    if (!modelReadsImages(provider, config.model)) throw new DocumentAiError('MODEL_NO_IMAGES');
     if (provider === 'anthropic' && base64Length(file.length) > CLAUDE_MAX_IMAGE_BASE64_BYTES) {
       throw new DocumentAiError('IMAGE_TOO_LARGE');
     }
     return { kind: 'image', mediaType: kind, base64: file.toString('base64') };
   }
 
-  const text = await readPdf(file, provider === 'minimax');
+  const text = await readPdf(file, provider !== 'anthropic');
   if (provider === 'anthropic') return { kind: 'pdf', base64: file.toString('base64') };
 
   if (text.replace(/\s/g, '').length < MIN_TEXT_CHARS) throw new DocumentAiError('SCANNED_PDF');

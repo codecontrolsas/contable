@@ -68,9 +68,13 @@ export function _PurchaseInvoiceFromFileGuide() {
             Un PDF con contraseña o dañado no se puede abrir: sacale la contraseña o subí una foto.
           </li>
           <li>
-            Si tu sistema lee con MiniMax, un PDF que es una <strong>imagen escaneada</strong> no
+            Si tu sistema lee con MiniMax, Grok o DeepSeek, un PDF que es una <strong>imagen escaneada</strong> no
             se puede leer: el sistema te avisa y, si está disponible, te ofrece leerlo con Claude
             (ver más abajo). Si no te lo ofrece, subí una foto de la factura.
+          </li>
+          <li>
+            Si tu empresa lee con <strong>DeepSeek V4 Pro</strong>, las fotos no se pueden leer (solo
+            los PDF): el sistema te avisa y te ofrece leerla con Claude, o podés subir un PDF.
           </li>
           <li>
             Una foto muy pesada puede no poder leerse: el sistema te avisa y te pide una foto de
@@ -180,7 +184,7 @@ export function _PurchaseInvoiceFromFileGuide() {
 
         <p>
           <strong>Leer con otro modelo:</strong> en algunos casos (por ejemplo un PDF escaneado o
-          un archivo rechazado) el sistema te ofrece leer con otro modelo de Claude. Eso{' '}
+          un archivo rechazado) el sistema te ofrece leer con Claude. Eso{' '}
           <strong>siempre te pide autorización</strong> en una ventana, cada vez, porque el archivo
           se envía a otro servicio y puede tener un costo adicional. Nunca se hace solo.
         </p>

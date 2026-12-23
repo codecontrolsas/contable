@@ -3,24 +3,20 @@ import 'server-only';
 import { logger } from '@/shared/lib/logger';
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
+import OpenAI from 'openai';
 import { z } from 'zod';
+import { CLIENT_OPTIONS, DEADLINE_MS } from './client-options';
 import { DocumentAiError, type DocumentAiErrorCode } from './errors';
+import { askGrok, createXaiClient } from './extract-xai.server';
 import type { DocumentAiConfig, DocumentInput } from './types';
 
 const MINIMAX_BASE_URL = 'https://api.minimax.io/anthropic';
+const DEEPSEEK_BASE_URL = 'https://api.deepseek.com/anthropic';
 const ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
 const TOOL_NAME = 'entregar_datos';
 const MAX_ATTEMPTS = 2;
-/** Tiempo máximo de toda la lectura: intentos, reintentos del SDK y sus esperas. */
-const DEADLINE_MS = 120_000;
 /** Con menos tiempo que esto no se empieza otro intento. */
 const MIN_ATTEMPT_MS = 20_000;
-const CLIENT_OPTIONS = {
-  timeout: DEADLINE_MS,
-  maxRetries: 1,
-  // El SDK, con ANTHROPIC_LOG=debug, escribe en consola el contenido de los pedidos.
-  logLevel: 'off',
-} as const;
 
 interface ExtractArgs<T extends z.ZodType> {
   config: DocumentAiConfig;
@@ -28,7 +24,7 @@ interface ExtractArgs<T extends z.ZodType> {
   schema: T;
   instructions: string;
   maxTokens: number;
-  /** Completa lo que falte en la salida de MiniMax antes de validarla (Claude ya cumple el esquema). */
+  /** Completa lo que falte en la salida de MiniMax, DeepSeek y Grok antes de validarla (Claude ya cumple el esquema). */
   fillMissing?: (output: unknown) => unknown;
   /** Con Claude, marca el documento para la caché de prompts (varias lecturas del mismo archivo). MiniMax lo ignora. */
   cacheDocument?: boolean;
@@ -38,7 +34,10 @@ interface ExtractArgs<T extends z.ZodType> {
 
 /** `data` es `null` si la respuesta no cumple el esquema. */
 interface Reply<T extends z.ZodType> {
-  message: Pick<Anthropic.Message, 'stop_reason' | 'usage'>;
+  message: {
+    stop_reason: Anthropic.Message['stop_reason'];
+    usage?: { input_tokens: number; output_tokens: number };
+  };
   data: z.infer<T> | null;
 }
 
@@ -84,17 +83,27 @@ export function createClaudeClient(apiKey: string): Anthropic {
   });
 }
 
-/** Cliente de MiniMax (API compatible con la de Anthropic). */
-export function createMiniMaxClient(apiKey: string): Anthropic {
+/** Cliente de un proveedor con API compatible con la de Anthropic (Bearer, sin claves del entorno). */
+function createCompatibleClient(baseURL: string, apiKey: string): Anthropic {
   return new Anthropic({
     ...CLIENT_OPTIONS,
-    baseURL: MINIMAX_BASE_URL,
+    baseURL,
     authToken: apiKey,
-    // Que nunca viaje a MiniMax una clave de Anthropic del entorno: ni ANTHROPIC_API_KEY ni la que
+    // Que nunca viaje a otro proveedor una clave de Anthropic del entorno: ni ANTHROPIC_API_KEY ni la que
     // pueda traer ANTHROPIC_CUSTOM_HEADERS, que el SDK agrega solo y estos encabezados pisan.
     apiKey: null,
     defaultHeaders: { Authorization: `Bearer ${apiKey}`, 'X-Api-Key': null },
   });
+}
+
+/** Cliente de MiniMax (API compatible con la de Anthropic). */
+export function createMiniMaxClient(apiKey: string): Anthropic {
+  return createCompatibleClient(MINIMAX_BASE_URL, apiKey);
+}
+
+/** Cliente de DeepSeek (API compatible con la de Anthropic). */
+export function createDeepSeekClient(apiKey: string): Anthropic {
+  return createCompatibleClient(DEEPSEEK_BASE_URL, apiKey);
 }
 
 async function askClaude<T extends z.ZodType>(
@@ -130,16 +139,17 @@ async function askClaude<T extends z.ZodType>(
   return { message, data: message.parsed_output };
 }
 
-async function askMiniMax<T extends z.ZodType>(
+/** MiniMax y DeepSeek: misma herramienta, sin `thinking` ni `output_config`. */
+async function askWithTool<T extends z.ZodType>(
+  client: Anthropic,
   args: ExtractArgs<T>,
   signal: AbortSignal
 ): Promise<Reply<T>> {
-  const client = createMiniMaxClient(args.config.apiKey);
   const message = await client.messages.create(
     {
       model: args.config.model,
       max_tokens: args.maxTokens,
-      // Solo acepta tool_choice 'auto': la herramienta se pide en las instrucciones.
+      // Con 'auto' alcanza para ambos (DeepSeek rechaza 'any' y 'tool' en su modo por defecto): la herramienta se pide en las instrucciones.
       system: `${args.instructions}\n\nEntregá el resultado llamando una sola vez a la herramienta ${TOOL_NAME}, sin responder con texto.`,
       messages: [{ role: 'user', content: userContent(args.input, false, args.requestText) }],
       tools: [
@@ -159,6 +169,33 @@ async function askMiniMax<T extends z.ZodType>(
   );
   const output = args.fillMissing ? args.fillMissing(call?.input) : call?.input;
   const parsed = args.schema.safeParse(output);
+  return { message, data: parsed.success ? parsed.data : null };
+}
+
+/** Grok: JSON estricto por la Responses API de xAI. */
+async function askXai<T extends z.ZodType>(args: ExtractArgs<T>, signal: AbortSignal): Promise<Reply<T>> {
+  const reply = await askGrok(
+    createXaiClient(args.config.apiKey),
+    {
+      model: args.config.model,
+      schema: args.schema,
+      instructions: args.instructions,
+      maxTokens: args.maxTokens,
+      input: args.input,
+      requestText: args.requestText ?? 'Extraé los datos de este documento.',
+    },
+    signal
+  );
+  const message = { stop_reason: reply.stopReason, usage: reply.usage };
+  // Cortada o rechazada: no hay datos que validar.
+  if (reply.stopReason !== 'end_turn') return { message, data: null };
+  let output: unknown;
+  try {
+    output = JSON.parse(reply.text);
+  } catch {
+    return { message, data: null };
+  }
+  const parsed = args.schema.safeParse(args.fillMissing ? args.fillMissing(output) : output);
   return { message, data: parsed.success ? parsed.data : null };
 }
 
@@ -188,7 +225,7 @@ const ACCOUNT_ERROR_CODES: Record<string, AccountCause> = {
  * crédito o por el límite de gasto que fija la organización no traen código: se reconocen por el
  * comienzo del mensaje que documenta Anthropic. Si la redacción cambia, queda FILE_NOT_ACCEPTED.
  */
-function accountCauseOf(error: InstanceType<typeof Anthropic.APIError>): AccountCause | null {
+export function accountCauseOf(error: InstanceType<typeof Anthropic.APIError>): AccountCause | null {
   const byCode = error.errorCode ? ACCOUNT_ERROR_CODES[error.errorCode] : undefined;
   if (byCode) return byCode;
   if (error.status === 402 || error.type === 'billing_error') return 'BILLING';
@@ -202,7 +239,13 @@ function accountCauseOf(error: InstanceType<typeof Anthropic.APIError>): Account
 }
 
 /** Código para el usuario y motivo para el log (una categoría fija, nunca el mensaje). */
-function classifyError(error: unknown): { code: DocumentAiErrorCode; reason?: string } {
+export function classifyError(error: unknown): { code: DocumentAiErrorCode; reason?: string } {
+  // Grok: 400 es el archivo o la forma del pedido; sus otros errores no se distinguen.
+  if (error instanceof OpenAI.APIError) {
+    return error.status === 400
+      ? { code: 'FILE_NOT_ACCEPTED', reason: 'INVALID_REQUEST' }
+      : { code: 'PROVIDER_ERROR' };
+  }
   if (!(error instanceof Anthropic.APIError)) return { code: 'PROVIDER_ERROR' };
   const cause = accountCauseOf(error);
   if (cause) return { code: 'ACCOUNT_LIMIT', reason: cause };
@@ -213,10 +256,32 @@ function classifyError(error: unknown): { code: DocumentAiErrorCode; reason?: st
   return { code: 'PROVIDER_ERROR' };
 }
 
+/** Nombre fijo (no depende de los nombres de clase del bundle) de un error del SDK de OpenAI. */
+function openAiErrorName(error: InstanceType<typeof OpenAI.APIError>): string {
+  const classes = [
+    [OpenAI.APIConnectionTimeoutError, 'APIConnectionTimeoutError'],
+    [OpenAI.APIConnectionError, 'APIConnectionError'],
+    [OpenAI.APIUserAbortError, 'APIUserAbortError'],
+    [OpenAI.BadRequestError, 'BadRequestError'],
+    [OpenAI.AuthenticationError, 'AuthenticationError'],
+    [OpenAI.PermissionDeniedError, 'PermissionDeniedError'],
+    [OpenAI.NotFoundError, 'NotFoundError'],
+    [OpenAI.ConflictError, 'ConflictError'],
+    [OpenAI.UnprocessableEntityError, 'UnprocessableEntityError'],
+    [OpenAI.RateLimitError, 'RateLimitError'],
+    [OpenAI.InternalServerError, 'InternalServerError'],
+  ] as const;
+  return classes.find(([cls]) => error instanceof cls)?.[1] ?? 'APIError';
+}
+
 /** Nombre del error para el log, sin su mensaje. */
 function errorTypeOf(error: unknown, deadline: AbortSignal): string {
-  const answered = error instanceof Anthropic.APIError && error.status !== undefined;
+  const answered =
+    (error instanceof Anthropic.APIError || error instanceof OpenAI.APIError) && error.status !== undefined;
   if (deadline.aborted && !answered) return 'DeadlineExceeded';
+  // Los errores del SDK de OpenAI no fijan `name`, y los nombres de clase pueden minificarse: se
+  // deriva con instanceof.
+  if (error instanceof OpenAI.APIError) return openAiErrorName(error);
   return error instanceof Error ? error.name : 'desconocido';
 }
 
@@ -229,9 +294,15 @@ async function attempt<T extends z.ZodType>(
   const startedAt = Date.now();
   let reply: Reply<T>;
   try {
-    reply = await (provider === 'anthropic'
-      ? askClaude(args, deadline)
-      : askMiniMax(args, deadline));
+    if (provider === 'anthropic') reply = await askClaude(args, deadline);
+    else if (provider === 'xai') reply = await askXai(args, deadline);
+    else {
+      const client =
+        provider === 'deepseek'
+          ? createDeepSeekClient(args.config.apiKey)
+          : createMiniMaxClient(args.config.apiKey);
+      reply = await askWithTool(client, args, deadline);
+    }
   } catch (error) {
     const { code, reason } = classifyError(error);
     // El mensaje del proveedor no se registra: puede citar el documento.
@@ -247,6 +318,12 @@ async function attempt<T extends z.ZodType>(
           status: error.status,
           apiErrorType: error.type,
           errorCode: error.errorCode,
+          requestId: error.requestID,
+        }),
+        // De xAI no se registra `code`: puede traer texto del error.
+        ...(error instanceof OpenAI.APIError && {
+          status: error.status,
+          apiErrorType: error.type,
           requestId: error.requestID,
         }),
       },

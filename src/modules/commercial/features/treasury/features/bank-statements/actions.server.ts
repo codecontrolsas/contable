@@ -19,6 +19,7 @@ import {
   type DocumentAiAlternative,
   type ReadStatementPage,
 } from '@/shared/lib/document-ai';
+import { modelReadsImages } from '@/shared/lib/document-ai/models';
 import { detectFileKind, type FileKind } from '@/shared/lib/document-ai/prepare-file.server';
 import { logger } from '@/shared/lib/logger';
 import { checkPermission } from '@/shared/lib/permissions';
@@ -99,6 +100,10 @@ export async function startStatementReading(
       const buffer = Buffer.from(await file.arrayBuffer());
       const kind = detectFileKind(buffer);
       if (!kind) throw new UserFacingError(DOCUMENT_AI_MESSAGES.UNSUPPORTED_FILE);
+      // Foto con un modelo que no lee imágenes: cortar antes de subir, no dejar un archivo huérfano.
+      if (kind !== 'pdf' && !modelReadsImages(config.provider, config.model)) {
+        throw new DocumentAiError('MODEL_NO_IMAGES');
+      }
       const pages = await countDocumentPages(buffer);
       if (pages > MAX_STATEMENT_PAGES) {
         throw new UserFacingError(`El resumen tiene ${pages} hojas; el máximo es ${MAX_STATEMENT_PAGES}.`);

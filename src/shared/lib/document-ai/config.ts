@@ -7,8 +7,7 @@ const BACKUP_ANTHROPIC_MODEL = 'claude-opus-4-8';
 export interface StoredDocumentAiSettings {
   provider: DocumentAiProviderName;
   model: string;
-  anthropicKey: string | null;
-  minimaxKey: string | null;
+  keys: Record<DocumentAiProviderName, string | null>;
 }
 
 function build(
@@ -31,15 +30,15 @@ export function resolveDocumentAiConfig(
 ): DocumentAiConfig | null {
   if (!settings) return null;
   if (alternative === 'anthropic') {
-    return build('anthropic', DEFAULT_DOCUMENT_AI_MODEL.anthropic, settings.anthropicKey);
+    return build('anthropic', DEFAULT_DOCUMENT_AI_MODEL.anthropic, settings.keys.anthropic);
   }
   if (alternative === 'anthropic-backup') {
-    return build('anthropic', BACKUP_ANTHROPIC_MODEL, settings.anthropicKey);
+    return build('anthropic', BACKUP_ANTHROPIC_MODEL, settings.keys.anthropic);
   }
 
   const { provider } = settings;
   const model = isModelOfProvider(provider, settings.model)
     ? settings.model
     : DEFAULT_DOCUMENT_AI_MODEL[provider];
-  return build(provider, model, provider === 'anthropic' ? settings.anthropicKey : settings.minimaxKey);
+  return build(provider, model, settings.keys[provider]);
 }

@@ -69,7 +69,7 @@ export function _SalesInvoiceFromFileGuide() {
           <strong>10 MB</strong>, de una factura por vez. Las fotos tienen que verse nítidas y
           completas. Un PDF con contraseña o dañado no se puede abrir, y uno escaneado como imagen
           puede no poder leerse con todos los modelos (el sistema te avisa qué hacer). El archivo se
-          envía a un servicio externo para leerlo, <strong>Claude o MiniMax</strong>, según lo que
+          envía a un servicio externo para leerlo, <strong>Claude, MiniMax, Grok o DeepSeek</strong>, según lo que
           haya configurado tu empresa (se indica en la pantalla).
         </p>
 

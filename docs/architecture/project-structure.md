@@ -222,7 +222,7 @@ src/shared/
 │   ├── company.ts                 # Multi-tenancy (getActiveCompanyId)
 │   ├── logger.ts                  # Logger (reemplaza console.*)
 │   ├── storage.ts                 # S3 presigned URLs
-│   ├── document-ai/               # Lectura de comprobantes con IA (Claude / MiniMax): config por empresa, archivo, extracción, factura de compra
+│   ├── document-ai/               # Lectura de comprobantes con IA (Claude / MiniMax / Grok / DeepSeek): config por empresa, archivo, extracción, factura de compra
 │   ├── crypto/                    # Cifrado AES-256-GCM de credenciales (ARCA_ENCRYPTION_KEY): ARCA y claves de IA
 │   ├── attachments.server.ts      # Lectura/validación de FormData y borrado seguro de adjuntos
 │   ├── utils.ts                   # cn() y utilidades generales

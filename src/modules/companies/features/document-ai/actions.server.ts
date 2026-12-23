@@ -10,11 +10,17 @@ import {
 } from '@/shared/lib/crypto/credentials.server';
 import { getCurrentUserId } from '@/shared/lib/current-user';
 import {
+  DOCUMENT_AI_KEY_COLUMNS,
   loadDocumentAiSettings,
   loadDocumentAiSettingsWithMeta,
 } from '@/shared/lib/document-ai/company-config.server';
 import { testDocumentAiConnection } from '@/shared/lib/document-ai/connection.server';
-import { DEFAULT_DOCUMENT_AI_MODEL, DOCUMENT_AI_PROVIDER_LABELS } from '@/shared/lib/document-ai/models';
+import {
+  DEFAULT_DOCUMENT_AI_MODEL,
+  DOCUMENT_AI_PROVIDER_LABELS,
+  DOCUMENT_AI_PROVIDERS,
+} from '@/shared/lib/document-ai/models';
+import type { DocumentAiProviderName } from '@/shared/lib/document-ai/types';
 import { logger } from '@/shared/lib/logger';
 import { checkPermission } from '@/shared/lib/permissions';
 import { prisma } from '@/shared/lib/prisma';
@@ -54,13 +60,20 @@ export async function getDocumentAiSettings(): Promise<DocumentAiSettingsView> {
   // Sin la clave maestra no se descifra: lo explica el aviso de ARCA_ENCRYPTION_KEY, no "clave ilegible".
   const stored = await loadDocumentAiSettingsWithMeta(companyId, { decrypt: encryptionReady });
 
+  const keys = Object.fromEntries(
+    DOCUMENT_AI_PROVIDERS.map((name) => [
+      name,
+      {
+        last4: stored?.keyLast4[name] ?? null,
+        unreadable: encryptionReady && Boolean(stored?.keyStored[name]) && !stored?.settings.keys[name],
+      },
+    ])
+  ) as DocumentAiSettingsView['keys'];
+
   return {
     provider: stored?.settings.provider ?? 'anthropic',
     model: stored?.settings.model ?? DEFAULT_DOCUMENT_AI_MODEL.anthropic,
-    anthropicKeyLast4: stored?.anthropicKeyLast4 ?? null,
-    minimaxKeyLast4: stored?.minimaxKeyLast4 ?? null,
-    anthropicKeyUnreadable: encryptionReady && Boolean(stored?.anthropicKeyStored) && !stored?.settings.anthropicKey,
-    minimaxKeyUnreadable: encryptionReady && Boolean(stored?.minimaxKeyStored) && !stored?.settings.minimaxKey,
+    keys,
     encryptionReady,
   };
 }
@@ -76,27 +89,26 @@ export async function saveDocumentAiSettings(input: unknown): Promise<ActionResu
       if (!isCredentialEncryptionReady()) throw new UserFacingError(CREDENTIAL_ENCRYPTION_MISSING);
 
       const stored = await loadDocumentAiSettings(companyId);
-      const keepAnthropic = !data.clearAnthropicKey && Boolean(data.anthropicKey ?? stored?.anthropicKey);
-      const keepMinimax = !data.clearMinimaxKey && Boolean(data.minimaxKey ?? stored?.minimaxKey);
-      const activeHasKey = data.provider === 'anthropic' ? keepAnthropic : keepMinimax;
-      if (!activeHasKey) {
+      const keepsKey = (name: DocumentAiProviderName) =>
+        Boolean(data.keys[name]) || (!data.clearKeys[name] && Boolean(stored?.keys[name]));
+      if (!keepsKey(data.provider)) {
         throw new UserFacingError(`Para usar ${DOCUMENT_AI_PROVIDER_LABELS[data.provider]} cargá su clave`);
       }
 
       const keyChanges: Record<string, Uint8Array<ArrayBuffer> | string | null> = {};
-      if (data.anthropicKey) {
-        keyChanges.anthropicKey = new Uint8Array(encryptCredential(Buffer.from(data.anthropicKey, 'utf8')));
-        keyChanges.anthropicKeyLast4 = data.anthropicKey.slice(-4);
-      } else if (data.clearAnthropicKey) {
-        keyChanges.anthropicKey = null;
-        keyChanges.anthropicKeyLast4 = null;
-      }
-      if (data.minimaxKey) {
-        keyChanges.minimaxKey = new Uint8Array(encryptCredential(Buffer.from(data.minimaxKey, 'utf8')));
-        keyChanges.minimaxKeyLast4 = data.minimaxKey.slice(-4);
-      } else if (data.clearMinimaxKey) {
-        keyChanges.minimaxKey = null;
-        keyChanges.minimaxKeyLast4 = null;
+      const keysChanged: DocumentAiProviderName[] = [];
+      for (const name of DOCUMENT_AI_PROVIDERS) {
+        const columns = DOCUMENT_AI_KEY_COLUMNS[name];
+        const typed = data.keys[name];
+        if (typed) {
+          keyChanges[columns.key] = new Uint8Array(encryptCredential(Buffer.from(typed, 'utf8')));
+          keyChanges[columns.last4] = typed.slice(-4);
+          keysChanged.push(name);
+        } else if (data.clearKeys[name]) {
+          keyChanges[columns.key] = null;
+          keyChanges[columns.last4] = null;
+          keysChanged.push(name);
+        }
       }
 
       const settings = { provider: data.provider, model: data.model, updatedBy: userId, ...keyChanges };
@@ -111,8 +123,7 @@ export async function saveDocumentAiSettings(input: unknown): Promise<ActionResu
           companyId,
           provider: data.provider,
           model: data.model,
-          anthropicKeyChanged: 'anthropicKey' in keyChanges,
-          minimaxKeyChanged: 'minimaxKey' in keyChanges,
+          keysChanged,
         },
       });
       for (const path of PATHS) revalidatePath(path);
@@ -131,13 +142,11 @@ export async function testDocumentAiSettings(input: unknown): Promise<ActionResu
     async () => {
       const data = parseInput(input);
       const label = DOCUMENT_AI_PROVIDER_LABELS[data.provider];
-      const typed = data.provider === 'anthropic' ? data.anthropicKey : data.minimaxKey;
-      let apiKey = typed ?? null;
-      const cleared = data.provider === 'anthropic' ? data.clearAnthropicKey : data.clearMinimaxKey;
+      let apiKey = data.keys[data.provider] ?? null;
       // Si la clave se marcó para quitar y no se escribió otra, no se prueba la guardada.
-      if (!apiKey && !cleared) {
+      if (!apiKey && !data.clearKeys[data.provider]) {
         const stored = await loadDocumentAiSettings(companyId);
-        apiKey = (data.provider === 'anthropic' ? stored?.anthropicKey : stored?.minimaxKey) ?? null;
+        apiKey = stored?.keys[data.provider] ?? null;
       }
       if (!apiKey) throw new UserFacingError(`Cargá la clave de ${label} para probarla`);
 
