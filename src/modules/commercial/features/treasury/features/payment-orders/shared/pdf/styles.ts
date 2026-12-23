@@ -117,6 +117,14 @@ export const styles = StyleSheet.create({
   paymentCol2: { width: '40%' },
   paymentCol3: { width: '35%', textAlign: 'right' },
 
+  roundingRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: 10,
+    marginTop: 8,
+    fontSize: 10,
+  },
+
   grandTotal: {
     flexDirection: 'row',
     justifyContent: 'space-between',

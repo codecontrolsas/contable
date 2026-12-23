@@ -14,6 +14,7 @@ type PaymentOrderData = {
   fullNumber: string;
   date: Date;
   totalAmount: any;
+  roundingAdjustment: unknown;
   notes: string | null;
   status: string;
   supplier: {
@@ -151,6 +152,7 @@ export function mapPaymentOrderDataForPDF(
     }),
 
     totalAmount: Number(paymentOrder.totalAmount),
+    roundingAdjustment: Number(paymentOrder.roundingAdjustment),
     notes: paymentOrder.notes || undefined,
   };
 }

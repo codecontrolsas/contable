@@ -71,6 +71,8 @@ export interface PaymentOrderPDFData {
 
   // Total
   totalAmount: number;
+  // Ajuste por redondeo (positivo: se cobró/pagó de menos; negativo: de más)
+  roundingAdjustment: number;
 
   // Observaciones
   notes?: string;

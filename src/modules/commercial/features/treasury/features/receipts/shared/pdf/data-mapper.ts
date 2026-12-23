@@ -14,6 +14,7 @@ type ReceiptData = {
   fullNumber: string;
   date: Date;
   totalAmount: any;
+  roundingAdjustment: unknown;
   notes: string | null;
   status: string;
   customer: {
@@ -149,6 +150,7 @@ export function mapReceiptDataForPDF(
     }),
 
     totalAmount: Number(receipt.totalAmount),
+    roundingAdjustment: Number(receipt.roundingAdjustment),
     notes: receipt.notes || undefined,
   };
 }
