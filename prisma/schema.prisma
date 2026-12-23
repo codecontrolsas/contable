@@ -334,6 +334,7 @@ model Account {
   settingsAsDefaultBankAccount  AccountingSettings[] @relation("DefaultBankAccount")
   settingsAsExpensesAccount     AccountingSettings[] @relation("ExpensesAccount")
   settingsAsResultAccount       AccountingSettings[] @relation("ResultAccount")
+  settingsAsRoundingDifferences AccountingSettings[] @relation("RoundingDifferencesAccount")
   settingsAsWhIvaEmitted        AccountingSettings[] @relation("WhIvaEmittedAccount")
   settingsAsWhGananciasEmitted  AccountingSettings[] @relation("WhGananciasEmittedAccount")
   settingsAsWhIibbEmitted       AccountingSettings[] @relation("WhIibbEmittedAccount")
@@ -521,6 +522,9 @@ model AccountingSettings {
   // Cuenta de resultado del ejercicio (para cierre fiscal)
   resultAccountId String? @map("result_account_id") @db.Uuid // Resultado del Ejercicio (patrimonio)
 
+  // Cuenta de diferencias por redondeo (ajuste de hasta $1 en OP y recibos)
+  roundingDifferencesAccountId String? @map("rounding_differences_account_id") @db.Uuid
+
   // Cuentas de Retenciones - Emitidas (pasivo, por pagar a AFIP)
   withholdingIvaEmittedAccountId       String? @map("withholding_iva_emitted_account_id") @db.Uuid
   withholdingGananciasEmittedAccountId String? @map("withholding_ganancias_emitted_account_id") @db.Uuid
@@ -544,6 +548,7 @@ model AccountingSettings {
   defaultBankAccount Account? @relation("DefaultBankAccount", fields: [defaultBankAccountId], references: [id])
   expensesAccount    Account? @relation("ExpensesAccount", fields: [expensesAccountId], references: [id])
   resultAccount      Account? @relation("ResultAccount", fields: [resultAccountId], references: [id])
+  roundingDifferencesAccount Account? @relation("RoundingDifferencesAccount", fields: [roundingDifferencesAccountId], references: [id])
 
   // Relaciones de cuentas de retenciones
   withholdingIvaEmittedAccount        Account? @relation("WhIvaEmittedAccount", fields: [withholdingIvaEmittedAccountId], references: [id])
@@ -3260,6 +3265,7 @@ model Receipt {
   date       DateTime
 
   totalAmount Decimal @map("total_amount") @db.Decimal(15, 2)
+  roundingAdjustment Decimal @default(0) @map("rounding_adjustment") @db.Decimal(15, 2) // Ajuste por redondeo (hasta $1)
   notes       String? @db.Text
 
   status ReceiptStatus @default(DRAFT)
@@ -3357,6 +3363,7 @@ model PaymentOrder {
   date       DateTime
 
   totalAmount Decimal @map("total_amount") @db.Decimal(15, 2)
+  roundingAdjustment Decimal @default(0) @map("rounding_adjustment") @db.Decimal(15, 2) // Ajuste por redondeo (hasta $1)
   notes       String? @db.Text
 
   status PaymentOrderStatus @default(DRAFT)
