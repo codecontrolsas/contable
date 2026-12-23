@@ -425,7 +425,7 @@ export function _TreasuryGuide() {
             <strong>Ajuste por redondeo</strong> en ámbar (en el ejemplo, −$0,08) y te deja
             guardar: la factura queda cobrada por completo y la diferencia va a la cuenta de
             Diferencias por Redondeo. Si la diferencia supera $1, el recibo no se puede
-            guardar. Para confirmar con ajuste, la empresa debe tener configurada esa cuenta en{' '}
+            guardar. Si la empresa lleva la contabilidad en el sistema, para confirmar con ajuste debe tener configurada esa cuenta en{' '}
             <strong>Contabilidad → Configuración</strong>.
           </p>
 
@@ -538,8 +538,8 @@ export function _TreasuryGuide() {
             $86.024,92 pagado con una transferencia de $86.025), se muestra{' '}
             <strong>Ajuste por redondeo</strong> en ámbar (−$0,08) y podés guardar: la factura
             queda pagada por completo y la diferencia se registra en la cuenta de Diferencias
-            por Redondeo. Si supera $1, no se puede guardar. Para confirmar con ajuste, la
-            empresa debe tener esa cuenta configurada en{' '}
+            por Redondeo. Si supera $1, no se puede guardar. Si la
+            empresa lleva la contabilidad en el sistema, para confirmar con ajuste debe tener esa cuenta configurada en{' '}
             <strong>Contabilidad → Configuración</strong>. El detalle y el PDF muestran el
             ajuste cuando existe.
           </p>

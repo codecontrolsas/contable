@@ -40,8 +40,7 @@ describe('buildRoundingLine', () => {
 
 describe('assertRoundingAccountReady', () => {
   const findSettings = vi.fn();
-  const findCompany = vi.fn();
-  const tx = { accountingSettings: { findUnique: findSettings }, company: { findUnique: findCompany } };
+  const tx = { accountingSettings: { findUnique: findSettings } };
   const run = (adjustment: number, kind: 'PAYMENT_ORDER' | 'RECEIPT' = 'PAYMENT_ORDER') =>
     assertRoundingAccountReady({ companyId: 'c1', kind, adjustment }, tx as never);
 
@@ -51,7 +50,6 @@ describe('assertRoundingAccountReady', () => {
       receivablesAccountId: 'cli',
       roundingDifferencesAccountId: null,
     });
-    findCompany.mockReset().mockResolvedValue({ activeModules: [] });
   });
 
   it('no hace nada con ajuste 0', async () => {
@@ -64,9 +62,9 @@ describe('assertRoundingAccountReady', () => {
     await expect(run(0.08)).resolves.toBeUndefined();
   });
 
-  it('no exige cuenta si el módulo Contabilidad está inactivo', async () => {
-    findCompany.mockResolvedValue({ activeModules: ['commercial'] });
-    await expect(run(0.08)).resolves.toBeUndefined();
+  it('rechaza aunque el módulo Contabilidad no esté activo si hay configuración y cuenta de Proveedores', async () => {
+    // El armador del asiento no mira activeModules: el chequeo tampoco
+    await expect(run(0.08)).rejects.toThrow(ROUNDING_ACCOUNT_MISSING_MESSAGE);
   });
 
   it('no exige cuenta si falta la de Proveedores (OP)', async () => {

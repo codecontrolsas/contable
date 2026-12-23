@@ -188,7 +188,8 @@ export function _AccountingGuide() {
                 Sin la cuenta de percepciones sufridas de IVA o de IIBB, una factura de compra con
                 esa percepción no se puede confirmar: el sistema avisa y la deja en borrador. Lo
                 mismo pasa con una orden de pago o un recibo con ajuste por redondeo si falta la
-                cuenta de Diferencias por Redondeo.
+                cuenta de Diferencias por Redondeo y la empresa tiene la configuración contable
+                (cuenta de Proveedores o de Clientes).
               </p>
             </li>
             <li>

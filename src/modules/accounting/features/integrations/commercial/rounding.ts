@@ -6,7 +6,6 @@
  * "Diferencias por redondeo" para que el asiento cierre en cero.
  */
 
-import { isModuleActiveForCompany } from '@/shared/lib/modules/constants';
 import { UserFacingError } from '@/shared/utils/action-result';
 import type { JournalEntryLineInput, PrismaTransactionClient } from './types';
 
@@ -45,9 +44,11 @@ export function buildRoundingLine(args: {
 
 /**
  * Verifica, antes de confirmar, que exista la cuenta de redondeo cuando el
- * documento va a generar asiento. Si la empresa no usa contabilidad (sin
- * configuración, módulo inactivo o sin cuenta de Proveedores/Clientes) no
- * bloquea: confirmar no puede depender de algo que no puede configurar.
+ * documento va a generar asiento. Bloquea exactamente cuando el asiento se va
+ * a armar: hay configuración contable y cuenta de Proveedores (OP) / Clientes
+ * (recibo), falta la de redondeo y el ajuste es ≠ 0. Sin configuración o sin
+ * esa cuenta no bloquea: no se genera asiento, como antes. No depende de que
+ * el módulo Contabilidad esté activo porque los armadores de asiento tampoco.
  */
 export async function assertRoundingAccountReady(
   args: { companyId: string; kind: RoundingDocumentKind; adjustment: number },
@@ -56,16 +57,12 @@ export async function assertRoundingAccountReady(
   const { companyId, kind, adjustment } = args;
   if (adjustment === 0) return;
 
-  const [settings, company] = await Promise.all([
-    tx.accountingSettings.findUnique({
-      where: { companyId },
-      select: { payablesAccountId: true, receivablesAccountId: true, roundingDifferencesAccountId: true },
-    }),
-    tx.company.findUnique({ where: { id: companyId }, select: { activeModules: true } }),
-  ]);
+  const settings = await tx.accountingSettings.findUnique({
+    where: { companyId },
+    select: { payablesAccountId: true, receivablesAccountId: true, roundingDifferencesAccountId: true },
+  });
 
   if (!settings) return;
-  if (!isModuleActiveForCompany('accounting', company?.activeModules ?? [])) return;
 
   const counterpartAccountId = kind === 'PAYMENT_ORDER' ? settings.payablesAccountId : settings.receivablesAccountId;
   if (!counterpartAccountId) return;

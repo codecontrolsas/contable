@@ -199,11 +199,14 @@ export async function createReceipt(rawData: CreateReceiptFormData) {
     );
     // Ajuste por redondeo (total − pagos − retenciones): se calcula acá, nunca se toma del navegador.
     // Sin pagos ni retenciones el recibo queda pendiente de vincular y el ajuste es 0.
-    const adjustmentCents = computeRoundingAdjustmentCents({
-      itemsCents: toCents(totalAmount),
-      paymentsCents: data.payments.reduce((sum, p) => sum + toCents(p.amount), 0),
-      withholdingsCents: data.withholdings.reduce((sum, w) => sum + toCents(w.amount), 0),
-    });
+    const adjustmentCents =
+      data.payments.length === 0 && data.withholdings.length === 0
+        ? 0
+        : computeRoundingAdjustmentCents({
+            itemsCents: toCents(totalAmount),
+            paymentsCents: data.payments.reduce((sum, p) => sum + toCents(p.amount), 0),
+            withholdingsCents: data.withholdings.reduce((sum, w) => sum + toCents(w.amount), 0),
+          });
     if (adjustmentCents === null) throw new Error(ROUNDING_TOLERANCE_MESSAGE);
     const roundingAdjustment = new Prisma.Decimal((adjustmentCents / 100).toFixed(2));
 

@@ -7,6 +7,7 @@ export const ROUNDING_TOLERANCE_CENTS = 100;
 export const ROUNDING_TOLERANCE_MESSAGE = 'La diferencia entre facturas y pagos + retenciones supera $1 de redondeo';
 
 // Convierte un monto a centavos enteros evitando errores de punto flotante
+// Un valor no numérico (ej: '1,5') da NaN; las funciones de ajuste lo tratan como inválido (null)
 export function toCents(value: string | number): number {
   if (value === '') return 0;
   return Math.round(Number(value) * 100);
@@ -23,8 +24,8 @@ export function computeRoundingAdjustmentCents(args: {
   withholdingsCents: number;
 }): number | null {
   const { itemsCents, paymentsCents, withholdingsCents } = args;
-  // Sin pagos ni retenciones el documento queda pendiente de vincular: no hay ajuste
-  if (paymentsCents === 0 && withholdingsCents === 0) return 0;
+  // Cualquier entrada no finita (monto mal tipeado) es inválida
+  if (![itemsCents, paymentsCents, withholdingsCents].every(Number.isFinite)) return null;
   const adjustment = itemsCents - (paymentsCents + withholdingsCents);
   return Math.abs(adjustment) > ROUNDING_TOLERANCE_CENTS ? null : adjustment;
 }
@@ -36,6 +37,7 @@ export function documentAdjustmentCents(args: {
   withholdings: { amount: string }[];
 }): number | null {
   const { itemsTotal, payments, withholdings } = args;
+  // Sin pagos ni retenciones el documento queda pendiente de vincular: no hay ajuste
   if (payments.length === 0 && withholdings.length === 0) return 0;
   return computeRoundingAdjustmentCents({
     itemsCents: toCents(itemsTotal),

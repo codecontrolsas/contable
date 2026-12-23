@@ -31,8 +31,12 @@ describe('computeRoundingAdjustmentCents', () => {
     expect(calc(10000, 10101)).toBeNull();
   });
 
-  it('sin pagos ni retenciones no hay ajuste', () => {
-    expect(calc(10000, 0, 0)).toBe(0);
+  it('sumas en cero contra ítems no nulos devuelven la diferencia real (null si supera $1)', () => {
+    expect(computeRoundingAdjustmentCents({ itemsCents: 10000, paymentsCents: 0, withholdingsCents: 0 })).toBeNull();
+  });
+
+  it('entradas no finitas devuelven null', () => {
+    expect(calc(10000, NaN)).toBeNull();
   });
 
   it('suma retenciones a los pagos', () => {
@@ -43,6 +47,14 @@ describe('computeRoundingAdjustmentCents', () => {
 describe('documentAdjustmentCents', () => {
   it('suma pagos y retenciones en centavos', () => {
     expect(documentAdjustmentCents({ itemsTotal: 1234567.89, payments: [{ amount: '1234568' }], withholdings: [] })).toBe(-11);
+  });
+
+  it('un pago con monto vacío no muestra ajuste 0', () => {
+    expect(documentAdjustmentCents({ itemsTotal: 100, payments: [{ amount: '' }], withholdings: [] })).toBeNull();
+  });
+
+  it('un monto no numérico (coma decimal) devuelve null', () => {
+    expect(documentAdjustmentCents({ itemsTotal: 100, payments: [{ amount: '1,5' }], withholdings: [] })).toBeNull();
   });
 
   it('sin pagos ni retenciones devuelve 0', () => {
