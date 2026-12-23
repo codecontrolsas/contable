@@ -1,6 +1,8 @@
 import type { InvoiceLineType, SupplierTaxCondition } from '@/generated/prisma/enums';
 import { VoucherType } from '@/generated/prisma/enums';
 import moment from 'moment';
+
+import { normalizeCuit } from '@/shared/utils/cuit';
 import type { RawInvoice, ReviewField } from './invoice-schema';
 
 /** Factura leída: `null` = no se leyó o no es válido. Las fechas van en YYYY-MM-DD. */
@@ -62,7 +64,6 @@ const DATE_FORMATS = [
 ];
 const MIN_DATE = '2000-01-01';
 const MAX_YEARS_AHEAD = 5;
-const CUIT_WEIGHTS = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
 const VOUCHER_PREFIXES = {
   INVOICE: 'FACTURA',
   CREDIT_NOTE: 'NOTA_CREDITO',
@@ -159,14 +160,7 @@ function parseRate(raw: string): number | null {
   return rate <= 100 ? rate : null;
 }
 
-/** CUIT en 11 dígitos, sin guiones; `null` si el dígito verificador no coincide. */
-export function normalizeCuit(raw: string): string | null {
-  const digits = raw.replace(/\D/g, '');
-  if (!/^[1-9]\d{10}$/.test(digits)) return null;
-  const sum = CUIT_WEIGHTS.reduce((acc, weight, i) => acc + weight * Number(digits[i]), 0);
-  const checkDigit = (11 - (sum % 11)) % 11; // 10 no existe como dígito: nunca coincide
-  return checkDigit === Number(digits[10]) ? digits : null;
-}
+export { normalizeCuit };
 
 /** Un DNI (7 u 8 dígitos) no es un CUIT: se descarta sin dudar. */
 function isDni(raw: string): boolean {

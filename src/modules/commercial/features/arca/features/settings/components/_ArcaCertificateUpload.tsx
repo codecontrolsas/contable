@@ -10,6 +10,8 @@ import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
 import { Textarea } from '@/shared/components/ui/textarea';
 
+import { unwrapActionResult } from '@/shared/utils/action-result';
+
 import { uploadArcaCertificate } from '../actions.server';
 import { ARCA_PEM_MAX_CHARS } from '../constants';
 
@@ -24,7 +26,8 @@ export function ArcaCertificateUpload({ credentialId, onDone }: Props) {
   const [pem, setPem] = useState('');
 
   const mutation = useMutation({
-    mutationFn: () => uploadArcaCertificate({ credentialId, certificatePem: pem }),
+    mutationFn: async () =>
+      unwrapActionResult(await uploadArcaCertificate({ credentialId, certificatePem: pem })),
     onSuccess: () => {
       toast.success('Certificado cargado correctamente');
       setPem('');
