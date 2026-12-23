@@ -87,10 +87,12 @@ describe('getDocumentAiSettings', () => {
   });
 
   it('clave guardada que no descifra → unreadable, sin devolver la clave', async () => {
-    loadMeta.mockResolvedValue(meta({
+    loadMeta.mockResolvedValue(
+      meta({
         keyLast4: { anthropic: '4f2a', minimax: null, xai: null, deepseek: null },
         keyStored: { anthropic: true, minimax: false, xai: false, deepseek: false },
-      }));
+      })
+    );
     const view = await getDocumentAiSettings();
     expect(view.anthropicKeyUnreadable).toBe(true);
     expect(view.minimaxKeyUnreadable).toBe(false);
@@ -99,10 +101,12 @@ describe('getDocumentAiSettings', () => {
 
   it('sin cifrado en el servidor no marca las claves como ilegibles', async () => {
     encryptionReady.mockReturnValue(false);
-    loadMeta.mockResolvedValue(meta({
+    loadMeta.mockResolvedValue(
+      meta({
         keyLast4: { anthropic: '4f2a', minimax: null, xai: null, deepseek: null },
         keyStored: { anthropic: true, minimax: false, xai: false, deepseek: false },
-      }));
+      })
+    );
     const view = await getDocumentAiSettings();
     expect(view).toMatchObject({ anthropicKeyUnreadable: false, anthropicKeyLast4: '4f2a', encryptionReady: false });
   });

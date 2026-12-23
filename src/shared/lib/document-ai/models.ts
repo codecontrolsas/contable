@@ -1,8 +1,6 @@
 import type { DocumentAiProviderName } from './types';
 
-/** Orden en que se muestran los proveedores. Sin dependencias de servidor: lo importa también el formulario del cliente. */
-export const DOCUMENT_AI_PROVIDERS: readonly DocumentAiProviderName[] = ['anthropic', 'minimax', 'xai', 'deepseek'];
-
+/** Sin dependencias de servidor: lo importa también el formulario del cliente. */
 export const DOCUMENT_AI_MODELS: Record<DocumentAiProviderName, readonly { id: string; label: string }[]> = {
   anthropic: [
     { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 (recomendado)' },
@@ -30,9 +28,15 @@ export const DEFAULT_DOCUMENT_AI_MODEL: Record<DocumentAiProviderName, string> =
 export const DOCUMENT_AI_PROVIDER_LABELS: Record<DocumentAiProviderName, string> = {
   anthropic: 'Claude',
   minimax: 'MiniMax',
-  xai: 'Grok',
+  xai: 'Grok (xAI)',
   deepseek: 'DeepSeek',
 };
+
+/**
+ * Orden en que se muestran los proveedores. Sale de las etiquetas (un Record exhaustivo): agregar un proveedor
+ * al enum sin etiqueta no compila, y esta lista no puede quedar desalineada.
+ */
+export const DOCUMENT_AI_PROVIDERS = Object.keys(DOCUMENT_AI_PROVIDER_LABELS) as readonly DocumentAiProviderName[];
 
 export function isModelOfProvider(provider: DocumentAiProviderName, model: string): boolean {
   return DOCUMENT_AI_MODELS[provider].some((option) => option.id === model);
