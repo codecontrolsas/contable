@@ -328,6 +328,8 @@ export interface PaymentOrderWithDetails extends Record<string, unknown> {
   fullNumber: string;
   date: Date;
   totalAmount: number;
+  // Ajuste por redondeo (imputado − pagos − retenciones); hasta ±$1
+  roundingAdjustment: number;
   notes: string | null;
   status: PaymentOrderStatus;
   documentUrl: string | null;

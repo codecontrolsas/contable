@@ -11,9 +11,10 @@ import { buildFiltersWhere, buildDateRangeFiltersWhere, parseSearchParams, state
 import { CREDIT_NOTE_TYPES, isCreditNote } from '@/modules/commercial/shared/voucher-utils';
 import moment from 'moment';
 import type { CreatePaymentOrderFormData, PartnerRepaymentFormData } from '../../shared/validators';
-import { partnerRepaymentSchema, FUNDS_MOVING_PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from '../../shared/validators';
+import { createPaymentOrderSchema, partnerRepaymentSchema, FUNDS_MOVING_PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from '../../shared/validators';
 import type { PendingPurchaseInvoice, PaymentOrderListItem, PaymentOrderWithDetails } from '../../shared/types';
-import { createJournalEntryForPaymentOrder } from '@/modules/accounting/features/integrations/commercial';
+import { assertRoundingAccountReady, createJournalEntryForPaymentOrder } from '@/modules/accounting/features/integrations/commercial';
+import { documentAdjustmentCents, ROUNDING_TOLERANCE_MESSAGE, toCents } from '../../shared/rounding';
 import { checkPermission } from '@/shared/lib/permissions';
 import { toActionResult, UserFacingError, type ActionResult } from '@/shared/utils/action-result';
 import type { MovementChoices } from '../../shared/bank-movement-usage/types';
@@ -313,16 +314,34 @@ export async function createPartnerRepaymentOrder(data: PartnerRepaymentFormData
   }
 }
 
+// Ajuste por redondeo (imputado − pagos − retenciones) en pesos, listo para guardar.
+// El schema ya rechazó lo que supera la tolerancia, por eso null no debería ocurrir.
+function calculateRoundingAdjustment(data: CreatePaymentOrderFormData): Prisma.Decimal {
+  const cents = documentAdjustmentCents({
+    itemsTotal: data.items.reduce((sum, item) => sum + toCents(item.amount), 0) / 100,
+    payments: data.payments,
+    withholdings: data.withholdings,
+  });
+  if (cents === null) throw new Error(ROUNDING_TOLERANCE_MESSAGE);
+  return new Prisma.Decimal((cents / 100).toFixed(2));
+}
+
 /**
  * Crea una nueva orden de pago (borrador)
  */
-export async function createPaymentOrder(data: CreatePaymentOrderFormData) {
+export async function createPaymentOrder(rawData: CreatePaymentOrderFormData) {
   await checkPermission('commercial.treasury.payment-orders', 'create', { redirect: true });
   const userId = await getCurrentUserId();
   if (!userId) throw new Error('No autenticado');
 
   const companyId = await getActiveCompanyId();
   if (!companyId) throw new Error('No hay empresa activa');
+
+  // Se valida en el servidor (tolerancia de $1) y el ajuste se calcula acá, nunca se toma del navegador
+  const parsed = createPaymentOrderSchema.safeParse(rawData);
+  if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? 'Datos de la orden de pago inválidos');
+  const data = parsed.data;
+  const roundingAdjustment = calculateRoundingAdjustment(data);
 
   try {
     // Obtener el siguiente número de orden de pago
@@ -349,6 +368,7 @@ export async function createPaymentOrder(data: CreatePaymentOrderFormData) {
           fullNumber,
           date: data.date,
           totalAmount: new Prisma.Decimal(totalAmount),
+          roundingAdjustment,
           notes: data.notes || null,
           status: 'DRAFT',
           createdBy: userId,
@@ -491,6 +511,15 @@ async function confirmPaymentOrderOrThrow(paymentOrderId: string, movementChoice
           confirmedAt: new Date(),
         },
       });
+
+      // 1b. El ajuste por redondeo necesita su cuenta contable: se verifica antes de mover fondos
+      // y fuera del try/catch del asiento, que tragaría el error. Las OP de socio no generan asiento.
+      if (!paymentOrder.partnerId) {
+        await assertRoundingAccountReady(
+          { companyId, kind: 'PAYMENT_ORDER', adjustment: Number(paymentOrder.roundingAdjustment) },
+          tx
+        );
+      }
 
       // 2. Actualizar estado de facturas y gastos
       for (const item of paymentOrder.items) {
@@ -1008,6 +1037,7 @@ export async function getPaymentOrder(id: string): Promise<PaymentOrderWithDetai
         fullNumber: true,
         date: true,
         totalAmount: true,
+        roundingAdjustment: true,
         notes: true,
         status: true,
         documentUrl: true,
@@ -1102,6 +1132,7 @@ export async function getPaymentOrder(id: string): Promise<PaymentOrderWithDetai
     return {
       ...paymentOrder,
       totalAmount: Number(paymentOrder.totalAmount),
+      roundingAdjustment: Number(paymentOrder.roundingAdjustment),
       items: paymentOrder.items.map((item) => ({
         ...item,
         amount: Number(item.amount),
@@ -1189,11 +1220,17 @@ export async function deletePaymentOrder(paymentOrderId: string) {
  */
 export async function updatePaymentOrder(
   paymentOrderId: string,
-  data: CreatePaymentOrderFormData
+  rawData: CreatePaymentOrderFormData
 ) {
   await checkPermission('commercial.treasury.payment-orders', 'update', { redirect: true });
   const companyId = await getActiveCompanyId();
   if (!companyId) throw new Error('No hay empresa activa');
+
+  // Se valida en el servidor (tolerancia de $1) y el ajuste se calcula acá, nunca se toma del navegador
+  const parsed = createPaymentOrderSchema.safeParse(rawData);
+  if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? 'Datos de la orden de pago inválidos');
+  const data = parsed.data;
+  const roundingAdjustment = calculateRoundingAdjustment(data);
 
   try {
     // Verificar que la OP existe, es de la empresa y está en DRAFT
@@ -1221,6 +1258,7 @@ export async function updatePaymentOrder(
           supplierId: data.supplierId || null,
           date: data.date,
           totalAmount: new Prisma.Decimal(totalAmount),
+          roundingAdjustment,
           notes: data.notes || null,
         },
       });
