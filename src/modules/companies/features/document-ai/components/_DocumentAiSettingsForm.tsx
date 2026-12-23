@@ -32,6 +32,13 @@ import { _ApiKeyField } from './_ApiKeyField';
 const MISSING_ENCRYPTION =
   'Falta configurar ARCA_ENCRYPTION_KEY en el servidor (64 caracteres hexadecimales).';
 const PROVIDERS: DocumentAiProviderName[] = ['anthropic', 'minimax'];
+const EMPTY_KEYS: Record<DocumentAiProviderName, string> = { anthropic: '', minimax: '', xai: '', deepseek: '' };
+const NOT_CLEARED: Record<DocumentAiProviderName, boolean> = {
+  anthropic: false,
+  minimax: false,
+  xai: false,
+  deepseek: false,
+};
 
 export function _DocumentAiSettingsForm({ initial }: { initial: DocumentAiSettingsView }) {
   const { hasPermission } = usePermissions();
@@ -40,15 +47,23 @@ export function _DocumentAiSettingsForm({ initial }: { initial: DocumentAiSettin
   const [model, setModel] = useState(
     isModelOfProvider(initial.provider, initial.model) ? initial.model : DEFAULT_DOCUMENT_AI_MODEL[initial.provider]
   );
-  const [keys, setKeys] = useState<Record<DocumentAiProviderName, string>>({ anthropic: '', minimax: '' });
-  const [cleared, setCleared] = useState<Record<DocumentAiProviderName, boolean>>({
-    anthropic: false,
-    minimax: false,
-  });
+  const [keys, setKeys] = useState<Record<DocumentAiProviderName, string>>(EMPTY_KEYS);
+  const [cleared, setCleared] = useState<Record<DocumentAiProviderName, boolean>>(NOT_CLEARED);
   const [busy, setBusy] = useState<'save' | 'test' | null>(null);
 
-  const last4 = { anthropic: initial.anthropicKeyLast4, minimax: initial.minimaxKeyLast4 };
-  const unreadable = { anthropic: initial.anthropicKeyUnreadable, minimax: initial.minimaxKeyUnreadable };
+  // Grok y DeepSeek se agregan a la pantalla en la tarea siguiente.
+  const last4: Record<DocumentAiProviderName, string | null> = {
+    anthropic: initial.anthropicKeyLast4,
+    minimax: initial.minimaxKeyLast4,
+    xai: null,
+    deepseek: null,
+  };
+  const unreadable: Record<DocumentAiProviderName, boolean> = {
+    anthropic: initial.anthropicKeyUnreadable,
+    minimax: initial.minimaxKeyUnreadable,
+    xai: false,
+    deepseek: false,
+  };
   const providerLabel = DOCUMENT_AI_PROVIDER_LABELS[provider];
 
   const payload = () => ({
@@ -70,8 +85,8 @@ export function _DocumentAiSettingsForm({ initial }: { initial: DocumentAiSettin
         toast.success('La conexión funciona');
       } else {
         toast.success('Configuración guardada');
-        setKeys({ anthropic: '', minimax: '' });
-        setCleared({ anthropic: false, minimax: false });
+        setKeys(EMPTY_KEYS);
+        setCleared(NOT_CLEARED);
       }
     } catch {
       toast.error(kind === 'save' ? 'No se pudo guardar la configuración' : 'No se pudo probar la conexión');

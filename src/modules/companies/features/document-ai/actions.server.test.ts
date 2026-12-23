@@ -51,12 +51,18 @@ beforeEach(() => {
   testConnection.mockResolvedValue({ ok: true });
 });
 
+const keys = (over: Record<string, string | null> = {}) => ({
+  anthropic: null,
+  minimax: null,
+  xai: null,
+  deepseek: null,
+  ...over,
+});
+
 const meta = (over: Record<string, unknown> = {}) => ({
-  settings: { ...claude, anthropicKey: null, minimaxKey: null },
-  anthropicKeyLast4: null,
-  minimaxKeyLast4: null,
-  anthropicKeyStored: false,
-  minimaxKeyStored: false,
+  settings: { ...claude, keys: keys() },
+  keyLast4: { anthropic: null, minimax: null, xai: null, deepseek: null },
+  keyStored: { anthropic: false, minimax: false, xai: false, deepseek: false },
   ...over,
 });
 
@@ -81,7 +87,10 @@ describe('getDocumentAiSettings', () => {
   });
 
   it('clave guardada que no descifra → unreadable, sin devolver la clave', async () => {
-    loadMeta.mockResolvedValue(meta({ anthropicKeyLast4: '4f2a', anthropicKeyStored: true }));
+    loadMeta.mockResolvedValue(meta({
+        keyLast4: { anthropic: '4f2a', minimax: null, xai: null, deepseek: null },
+        keyStored: { anthropic: true, minimax: false, xai: false, deepseek: false },
+      }));
     const view = await getDocumentAiSettings();
     expect(view.anthropicKeyUnreadable).toBe(true);
     expect(view.minimaxKeyUnreadable).toBe(false);
@@ -90,7 +99,10 @@ describe('getDocumentAiSettings', () => {
 
   it('sin cifrado en el servidor no marca las claves como ilegibles', async () => {
     encryptionReady.mockReturnValue(false);
-    loadMeta.mockResolvedValue(meta({ anthropicKeyLast4: '4f2a', anthropicKeyStored: true }));
+    loadMeta.mockResolvedValue(meta({
+        keyLast4: { anthropic: '4f2a', minimax: null, xai: null, deepseek: null },
+        keyStored: { anthropic: true, minimax: false, xai: false, deepseek: false },
+      }));
     const view = await getDocumentAiSettings();
     expect(view).toMatchObject({ anthropicKeyUnreadable: false, anthropicKeyLast4: '4f2a', encryptionReady: false });
   });
@@ -98,9 +110,9 @@ describe('getDocumentAiSettings', () => {
   it('clave legible → últimos 4 y no unreadable', async () => {
     loadMeta.mockResolvedValue(
       meta({
-        settings: { provider: 'minimax', model: 'MiniMax-M4', anthropicKey: null, minimaxKey: 'k'.repeat(30) },
-        minimaxKeyLast4: 'abcd',
-        minimaxKeyStored: true,
+        settings: { provider: 'minimax', model: 'MiniMax-M4', keys: keys({ minimax: 'k'.repeat(30) }) },
+        keyLast4: { anthropic: null, minimax: 'abcd', xai: null, deepseek: null },
+        keyStored: { anthropic: false, minimax: true, xai: false, deepseek: false },
       })
     );
     const view = await getDocumentAiSettings();
@@ -150,20 +162,20 @@ describe('saveDocumentAiSettings', () => {
   });
 
   it('quitar la clave del proveedor activo → no guarda', async () => {
-    loadSettings.mockResolvedValue({ ...claude, anthropicKey: TRIMMED, minimaxKey: null });
+    loadSettings.mockResolvedValue({ ...claude, keys: keys({ anthropic: TRIMMED, minimax: null }) });
     const result = await saveDocumentAiSettings({ ...claude, clearAnthropicKey: true });
     expect(result).toEqual({ ok: false, error: 'Para usar Claude cargá su clave' });
     expect(upsert).not.toHaveBeenCalled();
   });
 
   it('quitar la clave del otro proveedor la deja en null (clave y last4)', async () => {
-    loadSettings.mockResolvedValue({ ...claude, anthropicKey: TRIMMED, minimaxKey: 'm'.repeat(30) });
+    loadSettings.mockResolvedValue({ ...claude, keys: keys({ anthropic: TRIMMED, minimax: 'm'.repeat(30) }) });
     await saveDocumentAiSettings({ ...claude, clearMinimaxKey: true });
     expect(upsert.mock.calls[0][0].update).toMatchObject({ minimaxKey: null, minimaxKeyLast4: null });
   });
 
   it('conserva la clave guardada si no se escribe otra', async () => {
-    loadSettings.mockResolvedValue({ ...claude, anthropicKey: TRIMMED, minimaxKey: null });
+    loadSettings.mockResolvedValue({ ...claude, keys: keys({ anthropic: TRIMMED, minimax: null }) });
     const result = await saveDocumentAiSettings({ ...claude, model: 'claude-haiku-5-5' });
     expect(result.ok).toBe(true);
     expect(upsert.mock.calls[0][0].update).not.toHaveProperty('anthropicKey');
@@ -207,14 +219,14 @@ describe('saveDocumentAiSettings', () => {
 
 describe('testDocumentAiSettings', () => {
   it('usa la clave escrita (recortada) si la hay', async () => {
-    loadSettings.mockResolvedValue({ ...claude, anthropicKey: 'guardada'.repeat(4), minimaxKey: null });
+    loadSettings.mockResolvedValue({ ...claude, keys: keys({ anthropic: 'guardada'.repeat(4), minimax: null }) });
     const result = await testDocumentAiSettings({ ...claude, anthropicKey: RAW_KEY });
     expect(result).toEqual({ ok: true, data: null });
     expect(testConnection).toHaveBeenCalledWith({ provider: 'anthropic', model: 'claude-opus-5-5', apiKey: TRIMMED });
   });
 
   it('si no se escribió, usa la guardada', async () => {
-    loadSettings.mockResolvedValue({ ...claude, anthropicKey: 'guardada'.repeat(4), minimaxKey: null });
+    loadSettings.mockResolvedValue({ ...claude, keys: keys({ anthropic: 'guardada'.repeat(4), minimax: null }) });
     await testDocumentAiSettings(claude);
     expect(testConnection).toHaveBeenCalledWith({ provider: 'anthropic', model: 'claude-opus-5-5', apiKey: 'guardada'.repeat(4) });
   });
@@ -226,14 +238,14 @@ describe('testDocumentAiSettings', () => {
   });
 
   it('clave del proveedor marcada como quitada y sin clave nueva → no usa la guardada', async () => {
-    loadSettings.mockResolvedValue({ ...claude, anthropicKey: 'guardada'.repeat(4), minimaxKey: null });
+    loadSettings.mockResolvedValue({ ...claude, keys: keys({ anthropic: 'guardada'.repeat(4), minimax: null }) });
     const result = await testDocumentAiSettings({ ...claude, clearAnthropicKey: true });
     expect(result).toEqual({ ok: false, error: 'Cargá la clave de Claude para probarla' });
     expect(testConnection).not.toHaveBeenCalled();
   });
 
   it('marcada como quitada pero con clave nueva escrita → prueba la nueva', async () => {
-    loadSettings.mockResolvedValue({ ...claude, anthropicKey: 'guardada'.repeat(4), minimaxKey: null });
+    loadSettings.mockResolvedValue({ ...claude, keys: keys({ anthropic: 'guardada'.repeat(4), minimax: null }) });
     await testDocumentAiSettings({ ...claude, clearAnthropicKey: true, anthropicKey: RAW_KEY });
     expect(testConnection).toHaveBeenCalledWith({ provider: 'anthropic', model: 'claude-opus-5-5', apiKey: TRIMMED });
   });

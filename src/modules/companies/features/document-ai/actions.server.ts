@@ -57,10 +57,10 @@ export async function getDocumentAiSettings(): Promise<DocumentAiSettingsView> {
   return {
     provider: stored?.settings.provider ?? 'anthropic',
     model: stored?.settings.model ?? DEFAULT_DOCUMENT_AI_MODEL.anthropic,
-    anthropicKeyLast4: stored?.anthropicKeyLast4 ?? null,
-    minimaxKeyLast4: stored?.minimaxKeyLast4 ?? null,
-    anthropicKeyUnreadable: encryptionReady && Boolean(stored?.anthropicKeyStored) && !stored?.settings.anthropicKey,
-    minimaxKeyUnreadable: encryptionReady && Boolean(stored?.minimaxKeyStored) && !stored?.settings.minimaxKey,
+    anthropicKeyLast4: stored?.keyLast4.anthropic ?? null,
+    minimaxKeyLast4: stored?.keyLast4.minimax ?? null,
+    anthropicKeyUnreadable: encryptionReady && Boolean(stored?.keyStored.anthropic) && !stored?.settings.keys.anthropic,
+    minimaxKeyUnreadable: encryptionReady && Boolean(stored?.keyStored.minimax) && !stored?.settings.keys.minimax,
     encryptionReady,
   };
 }
@@ -76,8 +76,8 @@ export async function saveDocumentAiSettings(input: unknown): Promise<ActionResu
       if (!isCredentialEncryptionReady()) throw new UserFacingError(CREDENTIAL_ENCRYPTION_MISSING);
 
       const stored = await loadDocumentAiSettings(companyId);
-      const keepAnthropic = !data.clearAnthropicKey && Boolean(data.anthropicKey ?? stored?.anthropicKey);
-      const keepMinimax = !data.clearMinimaxKey && Boolean(data.minimaxKey ?? stored?.minimaxKey);
+      const keepAnthropic = !data.clearAnthropicKey && Boolean(data.anthropicKey ?? stored?.keys.anthropic);
+      const keepMinimax = !data.clearMinimaxKey && Boolean(data.minimaxKey ?? stored?.keys.minimax);
       const activeHasKey = data.provider === 'anthropic' ? keepAnthropic : keepMinimax;
       if (!activeHasKey) {
         throw new UserFacingError(`Para usar ${DOCUMENT_AI_PROVIDER_LABELS[data.provider]} cargá su clave`);
@@ -137,7 +137,7 @@ export async function testDocumentAiSettings(input: unknown): Promise<ActionResu
       // Si la clave se marcó para quitar y no se escribió otra, no se prueba la guardada.
       if (!apiKey && !cleared) {
         const stored = await loadDocumentAiSettings(companyId);
-        apiKey = (data.provider === 'anthropic' ? stored?.anthropicKey : stored?.minimaxKey) ?? null;
+        apiKey = (data.provider === 'anthropic' ? stored?.keys.anthropic : stored?.keys.minimax) ?? null;
       }
       if (!apiKey) throw new UserFacingError(`Cargá la clave de ${label} para probarla`);
 

@@ -291,6 +291,17 @@ describe('extractStructured con MiniMax', () => {
   });
 });
 
+describe('Grok y DeepSeek (todavía sin conectar)', () => {
+  it.each([
+    ['xai', 'grok-4.7'],
+    ['deepseek', 'deepseek-flash'],
+  ] as const)('%s da PROVIDER_ERROR sin llamar a la red', async (provider, model) => {
+    const args = { ...minimaxArgs, config: { provider, model, apiKey: 'clave' } };
+    await expect(extractStructured(args)).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('errores del proveedor', () => {
   it.each([
     [400, 'invalid_request_error', 'FILE_NOT_ACCEPTED', 'BadRequestError'],

@@ -48,7 +48,7 @@ export function offerAlternative(
   if (!used) return null;
 
   let offered: DocumentAiAlternative | null = null;
-  if (code === 'SCANNED_PDF' && used.provider !== 'anthropic') offered = 'anthropic';
+  if ((code === 'SCANNED_PDF' || code === 'MODEL_NO_IMAGES') && used.provider !== 'anthropic') offered = 'anthropic';
   if (code === 'REFUSED') {
     const backup = resolve('anthropic-backup');
     if (backup && !(backup.provider === used.provider && backup.model === used.model)) {

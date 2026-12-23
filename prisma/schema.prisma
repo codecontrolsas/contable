@@ -4478,6 +4478,8 @@ model ArcaCredential {
 enum DocumentAiProvider {
   anthropic
   minimax
+  xai
+  deepseek
 
   @@map("document_ai_provider")
 }
@@ -4492,6 +4494,10 @@ model CompanyDocumentAiSettings {
   anthropicKeyLast4 String?            @map("anthropic_key_last4")
   minimaxKey        Bytes?             @map("minimax_key")
   minimaxKeyLast4   String?            @map("minimax_key_last4")
+  xaiKey            Bytes?             @map("xai_key")
+  xaiKeyLast4       String?            @map("xai_key_last4")
+  deepseekKey       Bytes?             @map("deepseek_key")
+  deepseekKeyLast4  String?            @map("deepseek_key_last4")
   updatedBy         String?            @map("updated_by")
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)

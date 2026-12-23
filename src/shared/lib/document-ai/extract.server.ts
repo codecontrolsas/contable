@@ -226,6 +226,8 @@ async function attempt<T extends z.ZodType>(
   deadline: AbortSignal
 ): Promise<z.infer<T> | null> {
   const { provider, model } = args.config;
+  // Grok y DeepSeek se conectan en las tareas siguientes: hasta entonces, error explícito.
+  if (provider === 'xai' || provider === 'deepseek') throw new DocumentAiError('PROVIDER_ERROR');
   const startedAt = Date.now();
   let reply: Reply<T>;
   try {

@@ -53,14 +53,14 @@ describe('readDocumentFile', () => {
   });
 
   it('proveedor activo sin clave tampoco llama al lector', async () => {
-    loadDocumentAiSettings.mockResolvedValue({ provider: 'minimax', model: 'MiniMax-M4', anthropicKey: 'k', minimaxKey: null });
+    loadDocumentAiSettings.mockResolvedValue({ provider: 'minimax', model: 'MiniMax-M4', keys: { anthropic: 'k', minimax: null, xai: null, deepseek: null } });
     const result = await readDocumentFile(form(), parts);
     expect(result).toMatchObject({ ok: false, alternative: null });
     expect(readInvoice).not.toHaveBeenCalled();
   });
 
   it('con configuración lee con la config resuelta y no registra la clave', async () => {
-    loadDocumentAiSettings.mockResolvedValue({ provider: 'anthropic', model: 'claude-haiku-5-5', anthropicKey: 'sk-secreta', minimaxKey: null });
+    loadDocumentAiSettings.mockResolvedValue({ provider: 'anthropic', model: 'claude-haiku-5-5', keys: { anthropic: 'sk-secreta', minimax: null, xai: null, deepseek: null } });
     readInvoice.mockResolvedValue(reading);
     const result = await readDocumentFile(form(), parts);
     expect(result).toMatchObject({ ok: true, data: { reading, companyTaxId: '30111111118' } });
@@ -69,7 +69,7 @@ describe('readDocumentFile', () => {
   });
 
   it('la alternativa autorizada usa la clave de Claude con el modelo de respaldo', async () => {
-    loadDocumentAiSettings.mockResolvedValue({ provider: 'minimax', model: 'MiniMax-M4', anthropicKey: 'sk-a', minimaxKey: 'mk' });
+    loadDocumentAiSettings.mockResolvedValue({ provider: 'minimax', model: 'MiniMax-M4', keys: { anthropic: 'sk-a', minimax: 'mk', xai: null, deepseek: null } });
     readInvoice.mockResolvedValue(reading);
     const data = form();
     data.set('alternative', 'anthropic-backup');

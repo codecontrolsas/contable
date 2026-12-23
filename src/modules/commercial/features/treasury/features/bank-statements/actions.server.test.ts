@@ -50,7 +50,7 @@ const { startStatementReading, readStatementPageAction, getStatementReview, appl
 
 const FOLDER = 'acme-sa/comercial/resumenes-bancarios/123-456-7';
 const KEY = `${FOLDER}/resumen-1766400000000-ab12cd.pdf`;
-const CLAUDE = { provider: 'anthropic', model: 'claude-haiku-5-5', anthropicKey: 'sk-secreta', minimaxKey: null };
+const CLAUDE = { provider: 'anthropic', model: 'claude-haiku-5-5', keys: { anthropic: 'sk-secreta', minimax: null, xai: null, deepseek: null } };
 
 const form = () => {
   const data = new FormData();
@@ -153,7 +153,7 @@ describe('readStatementPageAction', () => {
   });
 
   it('falla de una hoja ofrece alternativa y no la usa', async () => {
-    loadDocumentAiSettings.mockResolvedValue({ provider: 'minimax', model: 'MiniMax-M4', anthropicKey: 'sk-a', minimaxKey: 'mk' });
+    loadDocumentAiSettings.mockResolvedValue({ provider: 'minimax', model: 'MiniMax-M4', keys: { anthropic: 'sk-a', minimax: 'mk', xai: null, deepseek: null } });
     readStatementPage.mockRejectedValue(new DocumentAiError('SCANNED_PDF'));
     const result = await readStatementPageAction(input);
     expect(result).toEqual({
@@ -166,7 +166,7 @@ describe('readStatementPageAction', () => {
   });
 
   it('la alternativa autorizada se usa solo cuando viene en el pedido', async () => {
-    loadDocumentAiSettings.mockResolvedValue({ provider: 'minimax', model: 'MiniMax-M4', anthropicKey: 'sk-a', minimaxKey: 'mk' });
+    loadDocumentAiSettings.mockResolvedValue({ provider: 'minimax', model: 'MiniMax-M4', keys: { anthropic: 'sk-a', minimax: 'mk', xai: null, deepseek: null } });
     readStatementPage.mockResolvedValue(page);
     await readStatementPageAction({ ...input, alternative: 'anthropic' });
     expect(readStatementPage.mock.calls[0][2]).toMatchObject({ provider: 'anthropic' });
