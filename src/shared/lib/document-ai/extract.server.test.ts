@@ -336,11 +336,143 @@ describe('extractStructured con DeepSeek', () => {
   });
 });
 
-describe('Grok (todavía sin conectar)', () => {
-  it('xai da PROVIDER_ERROR sin llamar a la red', async () => {
-    const args = { ...minimaxArgs, config: { provider: 'xai' as const, model: 'grok-4.7', apiKey: 'clave' } };
-    await expect(extractStructured(args)).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
-    expect(fetchMock).not.toHaveBeenCalled();
+describe('extractStructured con Grok', () => {
+  const grokConfig = { provider: 'xai' as const, model: 'grok-4.7', apiKey: 'clave-xai' };
+  const grokArgs = { ...base, config: grokConfig, input: { kind: 'text' as const, text: SECRET } };
+  const grokImageArgs = {
+    ...base,
+    config: grokConfig,
+    input: { kind: 'image' as const, mediaType: 'image/png' as const, base64: 'iVBORw0=' },
+  };
+  const grokReply = (text: string, extra: object = {}) => ({
+    id: 'resp_1',
+    object: 'response',
+    status: 'completed',
+    incomplete_details: null,
+    output: [
+      { type: 'message', id: 'm1', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text, annotations: [] }] },
+    ],
+    usage: { input_tokens: 11, output_tokens: 22, total_tokens: 33 },
+    ...extra,
+  });
+  const grokError = (status: number, message = SECRET) =>
+    reply({ code: 'Client specified an invalid argument', error: message }, status);
+
+  it('manda el pedido estricto, sin guardar, a la URL y con la clave de la empresa', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'clave-openai-del-entorno');
+    vi.stubEnv('OPENAI_BASE_URL', 'https://otro-host.example/v1');
+    vi.stubEnv('OPENAI_ORG_ID', 'org-del-entorno');
+    vi.stubEnv('OPENAI_PROJECT_ID', 'proj-del-entorno');
+    vi.stubEnv('OPENAI_ADMIN_KEY', 'admin-del-entorno');
+    vi.stubEnv('OPENAI_CUSTOM_HEADERS', 'X-Interno: secreto\nX-Otro: valor');
+    vi.stubEnv('OPENAI_LOG', 'debug');
+    reply(grokReply(JSON.stringify(validRaw)));
+    await expect(extractStructured({ ...grokArgs, requestText: 'Pedido' })).resolves.toEqual(validRaw);
+
+    const { url, headers, body } = firstRequest();
+    expect(url).toBe('https://api.grok.com/v1/responses');
+    expect(headers.get('authorization')).toBe('Bearer clave-xai');
+    expect(headers.get('openai-organization')).toBeNull();
+    expect(headers.get('openai-project')).toBeNull();
+    expect(headers.get('x-interno')).toBeNull();
+    expect(headers.get('x-otro')).toBeNull();
+    expect(JSON.stringify([...headers.entries()])).not.toMatch(/del-entorno|secreto/);
+    expect(body).toMatchObject({
+      model: 'grok-4.7',
+      store: false,
+      instructions: 'Leé la factura',
+      max_output_tokens: 16000,
+      text: { format: { type: 'json_schema', name: 'datos', strict: true } },
+      input: [
+        {
+          role: 'user',
+          content: [
+            { type: 'input_text', text: `<documento>\n${SECRET}\n</documento>` },
+            { type: 'input_text', text: 'Pedido' },
+          ],
+        },
+      ],
+    });
+    expect(body.text.format.schema).toMatchObject({ type: 'object', additionalProperties: false });
+    expect(log.info).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ data: expect.objectContaining({ provider: 'xai', inputTokens: 11, outputTokens: 22, result: 'OK' }) })
+    );
+    expect(JSON.stringify(log.info.mock.calls)).not.toContain(SECRET);
+  });
+
+  it('la foto va como data URL con detalle alto', async () => {
+    reply(grokReply(JSON.stringify(validRaw)));
+    await extractStructured(grokImageArgs);
+    expect(firstRequest().body.input[0].content[0]).toEqual({
+      type: 'input_image',
+      image_url: 'data:image/png;base64,iVBORw0=',
+      detail: 'high',
+    });
+  });
+
+  it('completa lo que falte antes de validar', async () => {
+    reply(grokReply(JSON.stringify({ ...validRaw, notes: undefined })));
+    const fillMissing = vi.fn((o: unknown) => ({ ...(o as object), ...validRaw }));
+    await expect(extractStructured({ ...grokArgs, fillMissing })).resolves.toEqual(validRaw);
+    expect(fillMissing).toHaveBeenCalledTimes(1);
+  });
+
+  it('respuesta incompleta = TOO_LONG, sin reintentar', async () => {
+    reply(grokReply('{"a"', { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } }));
+    await expect(extractStructured(grokArgs)).rejects.toMatchObject({ code: 'TOO_LONG' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('rechazo = REFUSED, sin reintentar', async () => {
+    reply(
+      grokReply('', {
+        output: [{ type: 'message', id: 'm1', role: 'assistant', status: 'completed', content: [{ type: 'refusal', refusal: 'no' }] }],
+      })
+    );
+    await expect(extractStructured(grokArgs)).rejects.toMatchObject({ code: 'REFUSED' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('JSON inválido dos veces = NOT_READABLE (reintenta una vez)', async () => {
+    reply(grokReply('esto no es json'));
+    reply(grokReply(JSON.stringify({ nada: true })));
+    await expect(extractStructured(grokArgs)).rejects.toMatchObject({ code: 'NOT_READABLE' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('JSON inválido y después válido: devuelve el segundo', async () => {
+    reply(grokReply('{'));
+    reply(grokReply(JSON.stringify(validRaw)));
+    await expect(extractStructured(grokArgs)).resolves.toEqual(validRaw);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('400 = FILE_NOT_ACCEPTED y el log no trae el mensaje del proveedor', async () => {
+    grokError(400);
+    await expect(extractStructured(grokArgs)).rejects.toMatchObject({ code: 'FILE_NOT_ACCEPTED' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(log.error).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        data: expect.objectContaining({
+          provider: 'xai',
+          result: 'FILE_NOT_ACCEPTED',
+          reason: 'INVALID_REQUEST',
+          status: 400,
+          errorType: 'BadRequestError',
+        }),
+      })
+    );
+    expect(JSON.stringify(log.error.mock.calls)).not.toContain(SECRET);
+    expect(JSON.stringify(log.error.mock.calls)).not.toContain('invalid argument');
+  });
+
+  it.each([401, 429, 500])('%s = PROVIDER_ERROR', async (status) => {
+    grokError(status);
+    await expect(extractStructured(grokArgs)).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(log.error.mock.calls)).not.toContain(SECRET);
   });
 });
 
