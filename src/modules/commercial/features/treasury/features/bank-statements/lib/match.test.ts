@@ -164,6 +164,32 @@ describe('matchStatementRows', () => {
     const cands = [cand('m1', '2026-01-11', 50), cand('m2', '2026-01-09', 50)];
     const res = matchStatementRows([a, b], cands, []);
     expect(res[a.key]).toEqual({ kind: 'AMBIGUOUS', movementIds: ['m1', 'm2'] });
+    // b solo cruza con los retenidos: también es ambiguo (como nuevo duplicaría el movimiento que se elija)
+    expect(res[b.key]).toEqual({ kind: 'AMBIGUOUS', movementIds: ['m1', 'm2'] });
+  });
+
+  it('un renglón que solo cruza con uno de los retenidos ofrece ese', () => {
+    const a = row('2026-01-10', 50);
+    const b = row('2026-01-15', 50);
+    const cands = [cand('m1', '2026-01-11', 50), cand('m2', '2026-01-09', 50)];
+    const res = matchStatementRows([a, b], cands, []);
+    expect(res[a.key]).toEqual({ kind: 'AMBIGUOUS', movementIds: ['m1', 'm2'] });
+    expect(res[b.key]).toEqual({ kind: 'AMBIGUOUS', movementIds: ['m1'] });
+  });
+
+  it('un renglón con candidato libre propio no se vuelve ambiguo por los retenidos', () => {
+    const a = row('2026-01-10', 50);
+    const b = row('2026-01-20', 50);
+    const cands = [cand('m1', '2026-01-11', 50), cand('m2', '2026-01-09', 50), cand('m3', '2026-01-20', 50)];
+    const res = matchStatementRows([a, b], cands, []);
+    expect(res[a.key]).toEqual({ kind: 'AMBIGUOUS', movementIds: ['m1', 'm2'] });
+    expect(res[b.key]).toMatchObject({ kind: 'ALREADY_RECORDED', movementId: 'm3' });
+  });
+
+  it('un renglón sin relación con los retenidos sigue nuevo', () => {
+    const a = row('2026-01-10', 50);
+    const b = row('2026-01-10', 70);
+    const res = matchStatementRows([a, b], [cand('m1', '2026-01-11', 50), cand('m2', '2026-01-09', 50)], []);
     expect(res[b.key]).toEqual({ kind: 'NEW' });
   });
 

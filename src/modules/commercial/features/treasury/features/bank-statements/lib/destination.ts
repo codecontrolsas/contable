@@ -1,4 +1,5 @@
 import type { BankMovementType } from '@/generated/prisma/enums';
+import { INCOMING_DOCUMENT_TYPES, OUTGOING_DOCUMENT_TYPES } from '../../../shared/bank-movement-usage/rules';
 import type { MergedStatementRow } from './types';
 
 export type RowDestination = 'ACCOUNT' | 'PAYMENT_ORDER' | 'RECEIPT' | 'NONE';
@@ -13,6 +14,22 @@ export function allowedMovementTypes(amount: number): BankMovementType[] {
 
 export function allowedDestinations(amount: number): RowDestination[] {
   return isIncome(amount) ? ['ACCOUNT', 'RECEIPT', 'NONE'] : ['ACCOUNT', 'PAYMENT_ORDER', 'NONE'];
+}
+
+/**
+ * Solo los egresos que generan orden de pago (extracción, transferencia enviada, débito) pueden ir a
+ * "Orden de pago", y solo los ingresos que generan recibo (depósito, transferencia recibida) a "Recibo".
+ * Cuenta contable y "sin asiento" valen para cualquier tipo. La pantalla y el servidor usan esta regla.
+ */
+export function documentDestinationAllowed(destination: RowDestination, type: BankMovementType): boolean {
+  if (destination === 'PAYMENT_ORDER') return (OUTGOING_DOCUMENT_TYPES as readonly string[]).includes(type);
+  if (destination === 'RECEIPT') return (INCOMING_DOCUMENT_TYPES as readonly string[]).includes(type);
+  return true;
+}
+
+/** Destinos que admite un renglón nuevo según el signo del importe y el tipo de movimiento elegido. */
+export function allowedDestinationsFor(amount: number, type: BankMovementType): RowDestination[] {
+  return allowedDestinations(amount).filter((destination) => documentDestinationAllowed(destination, type));
 }
 
 export function suggestDestination(row: MergedStatementRow): RowDestination {

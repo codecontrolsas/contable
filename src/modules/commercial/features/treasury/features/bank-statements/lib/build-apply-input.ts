@@ -1,6 +1,6 @@
 import type { BankMovementType } from '@/generated/prisma/enums';
 
-import type { ReviewRow, StatementReview } from '../review.server';
+import type { AmbiguousOption, ReviewRow, StatementReview } from '../review.server';
 import type { ApplyRow, ApplyStatementInput } from '../validators';
 import type { RowDestination } from './destination';
 
@@ -14,9 +14,16 @@ export interface RowEdit {
   chosenMovementId: string | null;
 }
 
-/** El renglón no se puede aplicar: tiene un problema de lectura o ya está en otro resumen. */
-export const isRowLocked = (row: ReviewRow) =>
-  row.problems.length > 0 || row.match.kind === 'ALREADY_IN_STATEMENT';
+/** Renglón ambiguo cuyos candidatos ya están todos en otro resumen: no queda nada libre para elegir. */
+export const hasNoFreeOption = (row: ReviewRow, options: AmbiguousOption[] | undefined) =>
+  row.match.kind === 'AMBIGUOUS' && (options?.length ?? 0) === 0;
+
+/**
+ * El renglón no se puede aplicar: tiene un problema de lectura, ya está en otro resumen o es ambiguo
+ * sin opciones libres (se trata igual que "ya cargado en otro resumen"). `options`: las del renglón.
+ */
+export const isRowLocked = (row: ReviewRow, options: AmbiguousOption[] | undefined) =>
+  row.problems.length > 0 || row.match.kind === 'ALREADY_IN_STATEMENT' || hasNoFreeOption(row, options);
 
 /** Propuesta inicial: todo tildado salvo lo bloqueado y lo ambiguo (hasta que se elija). */
 export function defaultRowEdits(review: StatementReview): Record<string, RowEdit> {
@@ -24,7 +31,7 @@ export function defaultRowEdits(review: StatementReview): Record<string, RowEdit
     review.rows.map((row) => [
       row.key,
       {
-        checked: !isRowLocked(row) && row.match.kind !== 'AMBIGUOUS',
+        checked: !isRowLocked(row, review.ambiguousOptions[row.key]) && row.match.kind !== 'AMBIGUOUS',
         movementType: row.movementType,
         destination: row.destination,
         accountId: row.suggestedAccountId,
@@ -34,8 +41,8 @@ export function defaultRowEdits(review: StatementReview): Record<string, RowEdit
   );
 }
 
-function actionFor(row: ReviewRow, edit: RowEdit): ApplyRow['action'] {
-  if (isRowLocked(row) || !edit.checked) return { kind: 'SKIP' };
+function actionFor(row: ReviewRow, edit: RowEdit, options: AmbiguousOption[] | undefined): ApplyRow['action'] {
+  if (isRowLocked(row, options) || !edit.checked) return { kind: 'SKIP' };
   const { match } = row;
   switch (match.kind) {
     case 'ALREADY_RECORDED':
@@ -86,7 +93,7 @@ export function buildApplyInput(args: {
       reference: row.reference,
       amount: row.amount,
       counterpartyTaxId: row.counterpartyTaxId,
-      action: actionFor(row, edits[row.key]),
+      action: actionFor(row, edits[row.key], review.ambiguousOptions[row.key]),
     })),
   };
 }
@@ -106,7 +113,7 @@ export function incompleteRows(review: StatementReview, edits: Record<string, Ro
   return review.rows
     .filter((row) => {
       const edit = edits[row.key];
-      const action = actionFor(row, edit);
+      const action = actionFor(row, edit, review.ambiguousOptions[row.key]);
       return action.kind === 'NEW' && action.destination === 'ACCOUNT' && !action.accountId;
     })
     .map((row) => row.key);

@@ -3186,6 +3186,10 @@ model BankMovement {
   pendingDocument   BankMovementPendingDocument? @map("pending_document")
   counterpartyTaxId String?                      @map("counterparty_tax_id")
 
+  // Pata de una transferencia entre cuentas propias (banco→banco o banco→caja): su asiento se
+  // registra con la transferencia, así que no genera OP/recibo ni se le asigna cuenta
+  internalTransfer Boolean @default(false) @map("internal_transfer")
+
   bankAccount         BankAccount          @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
   company             Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
   receipt             Receipt?             @relation(fields: [receiptId], references: [id])

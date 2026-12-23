@@ -285,7 +285,7 @@ Resolucion: Owner/Developer → acceso total. Otros → rol base + overrides ind
 | Modelo | Descripcion |
 |--------|-------------|
 | `BankAccount` | Cuenta bancaria (type, status, balance) |
-| `BankMovement` | Movimiento bancario (type: DEBIT/CREDIT, amount). Suma `statementId` (resumen de origen), `journalEntryId` (asiento propio, único), `pendingDocument` (`PAYMENT_ORDER`/`RECEIPT`: documento que falta) y `counterpartyTaxId` |
+| `BankMovement` | Movimiento bancario (type: DEBIT/CREDIT, amount). Suma `statementId` (resumen de origen), `journalEntryId` (asiento propio, único), `pendingDocument` (`PAYMENT_ORDER`/`RECEIPT`: documento que falta), `counterpartyTaxId` e `internalTransfer` (pata de una transferencia entre cuentas propias: no genera OP/recibo ni se le asigna cuenta; migración `20261222200000` la marca en los existentes por la referencia `TRF-AAAAMMDD-…` o por el asiento "Transferencia bancaria - …"/"Transferencia banco→caja - …") |
 | `BankStatement` | Resumen bancario cargado: empresa, cuenta, período, saldos inicial/final, `balanceConfirmed`, archivo (`fileKey`, `fileName`), usuario y fecha. 1←N `BankMovement` |
 | `Receipt` | Recibo de cobro (clientId, status, total) |
 | `ReceiptItem` | Facturas aplicadas al recibo; en facturas USD guarda exchangeRate (TC de cobro), foreignAmount y exchangeDifference |

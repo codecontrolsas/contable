@@ -11,11 +11,7 @@ import { describeError } from '@/shared/utils/describe-error';
 import { parseImportedDate } from '@/shared/utils/import-dates';
 
 import { buildMovementRowUsage } from '../../shared/bank-movement-usage/row-usage';
-import {
-  INCOMING_DOCUMENT_TYPES,
-  MATCH_WINDOW_DAYS,
-  OUTGOING_DOCUMENT_TYPES,
-} from '../../shared/bank-movement-usage/rules';
+import { MATCH_WINDOW_DAYS } from '../../shared/bank-movement-usage/rules';
 import type { MovementDocumentKind, MovementPrefill } from '../../shared/bank-movement-usage/types';
 import {
   createJournalEntryForBankMovement,
@@ -24,7 +20,7 @@ import {
 import { isIncomeBankMovementType } from '../bank-movements/lib/movement-direction';
 import { suggestPartiesByTaxId } from '../bank-movements/lib/suggest-party.server';
 import { checkStatementBalance } from './lib/balance';
-import { allowedDestinations, allowedMovementTypes } from './lib/destination';
+import { allowedDestinations, allowedMovementTypes, documentDestinationAllowed } from './lib/destination';
 import { matchStatementRows } from './lib/match';
 import type { MergedStatementRow } from './lib/types';
 import { loadStatementCandidates, type StatementCandidate, type StatementCandidates } from './review.server';
@@ -86,11 +82,22 @@ function checkNewRow(row: AppliedRow): void {
   if (!allowedDestinations(row.amount).includes(destination)) {
     throw fail(`El destino no corresponde a un ${sense}`);
   }
-  if (destination === 'PAYMENT_ORDER' && !(OUTGOING_DOCUMENT_TYPES as readonly string[]).includes(type)) {
-    throw fail('Solo los egresos (extracción, transferencia enviada o débito) pueden generar una orden de pago');
+  if (!documentDestinationAllowed(destination, type)) {
+    throw fail(
+      destination === 'PAYMENT_ORDER'
+        ? 'Solo los egresos (extracción, transferencia enviada o débito) pueden generar una orden de pago'
+        : 'Solo los ingresos (depósito o transferencia recibida) pueden generar un recibo'
+    );
   }
-  if (destination === 'RECEIPT' && !(INCOMING_DOCUMENT_TYPES as readonly string[]).includes(type)) {
-    throw fail('Solo los ingresos (depósito o transferencia recibida) pueden generar un recibo');
+}
+
+/** Un error para el usuario al registrar un renglón (período cerrado, cuenta no imputable) dice cuál es. */
+async function withRowLabel<T>(row: AppliedRow, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (error) {
+    if (error instanceof UserFacingError) throw new UserFacingError(`${rowLabel(row)}: ${error.message}`);
+    throw error;
   }
 }
 
@@ -358,19 +365,22 @@ export async function applyStatementForCompany(
       const isIncome = isIncomeBankMovementType(action.type);
       let journalEntryId: string | null = null;
       if (action.destination === 'ACCOUNT' && action.accountId && bankLedgerAccountId) {
-        const entry = await createJournalEntryForBankMovement(
-          {
-            companyId,
-            date,
-            description: row.description,
-            amount: amount.toNumber(),
-            isIncome,
-            bankAccountId: bankLedgerAccountId,
-            counterpartAccountId: action.accountId,
-            bankName: account.bankName,
-            accountNumber: account.accountNumber,
-          },
-          tx
+        const counterpartAccountId = action.accountId;
+        const entry = await withRowLabel(row, () =>
+          createJournalEntryForBankMovement(
+            {
+              companyId,
+              date,
+              description: row.description,
+              amount: amount.toNumber(),
+              isIncome,
+              bankAccountId: bankLedgerAccountId,
+              counterpartAccountId,
+              bankName: account.bankName,
+              accountNumber: account.accountNumber,
+            },
+            tx
+          )
         );
         if (!entry) throw new UserFacingError('Falta la configuración contable de la empresa');
         journalEntryId = entry.id;
@@ -477,6 +487,7 @@ async function describePending(
       receiptId: null,
       hasCheck: false,
       reservedBy: null,
+      internalTransfer: false,
       ownEntryNumber: null,
       pendingDocument: d.kind,
       suggestedPartyId: parties.get(d.id) ?? null,

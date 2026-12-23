@@ -18,3 +18,9 @@ export const DESTINATION_LABELS: Record<RowDestination, string> = {
   RECEIPT: 'Recibo',
   NONE: 'Sin asiento',
 };
+
+/** Aviso cuando falla una hoja: las anteriores ya leídas se conservan. */
+export const keptPagesText = (count: number) =>
+  count === 1
+    ? 'La hoja anterior ya está leída y se conserva.'
+    : `Las ${count} hojas anteriores ya están leídas y se conservan.`;

@@ -3,6 +3,7 @@ import type { Prisma } from '@/generated/prisma/client';
 import type { JournalEntryStatus } from '@/generated/prisma/enums';
 import type { prisma } from '@/shared/lib/prisma';
 import { reverseJournalEntryForDocument } from '@/modules/accounting/features/integrations/commercial';
+import { UserFacingError } from '@/shared/utils/action-result';
 import {
   INCOMING_DOCUMENT_TYPES,
   MATCH_WINDOW_DAYS,
@@ -45,6 +46,7 @@ export async function loadMovementUsage(
       description: true,
       paymentOrderId: true,
       receiptId: true,
+      internalTransfer: true,
       bankAccount: { select: { currency: true } },
       check: { select: { id: true } },
       journalEntry: { select: { id: true, number: true, status: true } },
@@ -80,6 +82,7 @@ export async function loadMovementUsage(
     receiptId: m.receiptId,
     hasCheck: m.check !== null,
     reservedBy,
+    internalTransfer: m.internalTransfer,
     journalEntry: m.journalEntry,
   };
 }
@@ -110,6 +113,7 @@ export async function findMatchingFreeMovements(
       paymentOrderId: null,
       receiptId: null,
       check: null,
+      internalTransfer: false,
       bankAccount: { currency: 'ARS' },
     },
     select: {
@@ -147,6 +151,7 @@ export async function findMatchingFreeMovements(
             receiptId: null,
             hasCheck: false,
             reservedBy: reserved,
+            internalTransfer: false,
           },
           direction
         ) === null
@@ -184,7 +189,7 @@ export async function claimMovementForDocument(
     usage.bankAccountId !== expected.bankAccountId ||
     !usage.amount.equals(expected.amount)
   ) {
-    throw new Error(CHANGED_MESSAGE);
+    throw new UserFacingError(CHANGED_MESSAGE);
   }
 
   const entry = usage.journalEntry;
@@ -195,7 +200,7 @@ export async function claimMovementForDocument(
         select: { lockedUntilDate: true },
       });
       if (settings?.lockedUntilDate && moment(usage.date).isSameOrBefore(moment(settings.lockedUntilDate), 'day')) {
-        throw new Error(
+        throw new UserFacingError(
           `El asiento N° ${entry.number} del movimiento es de un período cerrado; no se puede revertir`
         );
       }
@@ -225,7 +230,7 @@ export async function claimMovementForDocument(
       reconciledBy: userId,
     },
   });
-  if (result.count !== 1) throw new Error(CHANGED_MESSAGE);
+  if (result.count !== 1) throw new UserFacingError(CHANGED_MESSAGE);
 
   if (document.kind === 'PAYMENT_ORDER') {
     await tx.paymentOrderPayment.update({ where: { id: paymentId }, data: { bankMovementId: movementId } });

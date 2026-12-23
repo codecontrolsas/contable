@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Prisma } from '@/generated/prisma/client';
+import { UserFacingError } from '@/shared/utils/action-result';
 
 vi.mock('@/shared/lib/current-user', () => ({ getCurrentUserId: async () => 'user' }));
 vi.mock('@/shared/lib/company', () => ({ getActiveCompanyId: async () => 'co' }));
 vi.mock('@/shared/lib/permissions', () => ({ checkPermission: async () => undefined }));
 vi.mock('@/shared/lib/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+vi.mock('next/navigation', () => ({ unstable_rethrow: vi.fn() }));
 vi.mock('@/shared/components/common/DataTable/helpers', () => ({
   buildFiltersWhere: vi.fn(),
   buildDateRangeFiltersWhere: vi.fn(),
@@ -86,7 +88,7 @@ describe('confirmPaymentOrder con movimiento existente', () => {
   it('pago con movimiento vinculado no crea movimiento ni cambia saldo', async () => {
     state.order = order([payment({ bankMovementId: 'mov1' })]);
 
-    await confirmPaymentOrder('op1');
+    expect(await confirmPaymentOrder('op1')).toEqual({ ok: true, data: null });
 
     expect(tx.bankMovement.create).not.toHaveBeenCalled();
     expect(tx.bankAccount.update).not.toHaveBeenCalled();
@@ -122,7 +124,7 @@ describe('confirmPaymentOrder con movimiento existente', () => {
   it('elección con paymentId ajeno falla', async () => {
     state.order = order([payment()]);
 
-    await expect(confirmPaymentOrder('op1', { ajeno: 'mov' })).rejects.toThrow();
+    expect(await confirmPaymentOrder('op1', { ajeno: 'mov' })).toMatchObject({ ok: false });
     expect(claim).not.toHaveBeenCalled();
     expect(tx.paymentOrder.update).not.toHaveBeenCalled();
   });
@@ -137,8 +139,25 @@ describe('confirmPaymentOrder con movimiento existente', () => {
       })
     );
 
-    await expect(confirmPaymentOrder('op1')).rejects.toThrow(
-      'El movimiento ya está tomado por otro documento'
-    );
+    expect(await confirmPaymentOrder('op1')).toEqual({
+      ok: false,
+      error: 'El movimiento ya está tomado por otro documento',
+    });
+  });
+
+  it('el movimiento cambió: el mensaje vuelve como resultado, no como excepción', async () => {
+    state.order = order([payment({ bankMovementId: 'mov1' })]);
+    const message = 'El movimiento bancario cambió mientras se preparaba el documento: recargá la página';
+    claim.mockRejectedValue(new UserFacingError(message));
+
+    expect(await confirmPaymentOrder('op1')).toEqual({ ok: false, error: message });
+  });
+
+  it('período cerrado del asiento del movimiento: el mensaje vuelve como resultado', async () => {
+    state.order = order([payment({ bankMovementId: 'mov1' })]);
+    const message = 'El asiento N° 123 del movimiento es de un período cerrado; no se puede revertir';
+    claim.mockRejectedValue(new UserFacingError(message));
+
+    expect(await confirmPaymentOrder('op1')).toEqual({ ok: false, error: message });
   });
 });

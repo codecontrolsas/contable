@@ -47,12 +47,16 @@ export function _TreasuryStatementGuide() {
             </li>
             <li>
               <strong>Nuevo:</strong> no existe todavía. Se crea conciliado. Podés elegir el tipo y la
-              cuenta contable; con cuenta contable se genera el asiento, sin cuenta el movimiento queda sin
-              asiento.
+              cuenta contable (solo cuentas imputables, sin subcuentas); con cuenta contable se genera el
+              asiento, sin cuenta el movimiento queda sin asiento. «Orden de pago» solo se ofrece para
+              extracciones, transferencias enviadas y débitos; «Recibo», para depósitos y transferencias
+              recibidas.
             </li>
             <li>
               <strong>«{'{n}'} posibles: elegir»:</strong> hay más de un movimiento igual de parecido. El
-              renglón no se aplica hasta que elijas vos cuál corresponde.
+              renglón no se aplica hasta que elijas vos cuál corresponde. Si dos renglones iguales compiten
+              por los mismos movimientos, los dos piden elegir. Si todos los posibles ya están en otro
+              resumen, el renglón se muestra como «Ya cargado en otro resumen».
             </li>
             <li>
               <strong>Ya cargado en otro resumen:</strong> se saltea, para no duplicar períodos que se
@@ -112,7 +116,8 @@ export function _TreasuryStatementGuide() {
           </p>
           <p>
             No se pueden usar movimientos de cheques, de cuentas en otra moneda, ya vinculados a un
-            documento ni reservados por un borrador.
+            documento, reservados por un borrador ni transferencias entre cuentas propias (ya tienen el
+            asiento de la transferencia). Un movimiento tomado por un recibo se libera anulando el recibo.
           </p>
         </CardContent>
       </Card>
@@ -132,8 +137,9 @@ export function _TreasuryStatementGuide() {
             Sirve, por ejemplo, para registrar un anticipo hasta que llegue la factura.
           </p>
           <p>
-            No está disponible en movimientos de cheques, vinculados a un documento, reservados por un
-            borrador o que ya tienen asiento propio.
+            Solo se ofrecen cuentas imputables (sin subcuentas). No está disponible en movimientos de
+            cheques, vinculados a un documento, reservados por un borrador, transferencias entre cuentas
+            propias o que ya tienen asiento propio.
           </p>
           <Alert>
             <AlertDescription>

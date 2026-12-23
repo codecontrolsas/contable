@@ -34,6 +34,7 @@ import {
   resolveInvoiceStatusByPaidAmount,
 } from '@/modules/commercial/shared/sales-invoice-status';
 import { checkPermission } from '@/shared/lib/permissions';
+import { toActionResult, UserFacingError, type ActionResult } from '@/shared/utils/action-result';
 import type { MovementChoices } from '../../shared/bank-movement-usage/types';
 import { claimMovementForDocument } from '../../shared/bank-movement-usage/usage.server';
 import { splitReceiptMovements } from '../../shared/bank-movement-usage/rules';
@@ -289,13 +290,24 @@ export async function createReceipt(rawData: CreateReceiptFormData) {
 /**
  * Confirma un recibo de cobro (actualiza facturas y crea movimientos)
  */
-export async function confirmReceipt(receiptId: string, movementChoices: MovementChoices = {}) {
+export async function confirmReceipt(
+  receiptId: string,
+  movementChoices: MovementChoices = {}
+): Promise<ActionResult<null>> {
   await checkPermission('commercial.treasury.receipts', 'approve', { redirect: true });
+  // En producción Next oculta el mensaje de lo que se lanza: el motivo del rechazo vuelve en el resultado.
+  return toActionResult(async () => {
+    await confirmReceiptOrThrow(receiptId, movementChoices);
+    return null;
+  }, 'Error al confirmar recibo');
+}
+
+async function confirmReceiptOrThrow(receiptId: string, movementChoices: MovementChoices) {
   const userId = await getCurrentUserId();
-  if (!userId) throw new Error('No autenticado');
+  if (!userId) throw new UserFacingError('No autenticado');
 
   const companyId = await getActiveCompanyId();
-  if (!companyId) throw new Error('No hay empresa activa');
+  if (!companyId) throw new UserFacingError('No hay empresa activa');
 
   try {
     // Obtener recibo con todos sus datos
@@ -322,7 +334,7 @@ export async function confirmReceipt(receiptId: string, movementChoices: Movemen
     });
 
     if (!receipt) {
-      throw new Error('Recibo no encontrado o ya confirmado');
+      throw new UserFacingError('Recibo no encontrado o ya confirmado');
     }
 
     assertChoicesBelongToDocument(movementChoices, receipt.payments.map((p) => p.id));
@@ -352,7 +364,7 @@ export async function confirmReceipt(receiptId: string, movementChoices: Movemen
         const item = receipt.items.find((i) => i.invoiceId === planned.invoiceId)!;
         const invoice = item.invoice;
         if (invoice.exchangeRate == null || item.exchangeRate == null || item.foreignAmount == null) {
-          throw new Error(`Faltan los datos de tipo de cambio del cobro de la factura ${invoice.fullNumber}`);
+          throw new UserFacingError(`Faltan los datos de tipo de cambio del cobro de la factura ${invoice.fullNumber}`);
         }
 
         const document = await createExchangeDifferenceDocument(tx, {
@@ -432,7 +444,7 @@ export async function confirmReceipt(receiptId: string, movementChoices: Movemen
         // Un pago que mueve fondos debe tener destino. Sin él el recibo se confirmaría sin
         // movimiento de caja/banco y sin asiento contable, desfasando el saldo en silencio.
         if (FUNDS_MOVING_PAYMENT_METHODS.includes(payment.paymentMethod) && !payment.cashRegisterId && !payment.bankAccountId) {
-          throw new Error(
+          throw new UserFacingError(
             `El cobro con ${PAYMENT_METHOD_LABELS[payment.paymentMethod]} no tiene caja ni cuenta bancaria asignada. Corregí la forma de pago antes de confirmar.`
           );
         }
@@ -448,7 +460,7 @@ export async function confirmReceipt(receiptId: string, movementChoices: Movemen
           });
 
           if (!activeSession) {
-            throw new Error('No hay sesión abierta para la caja seleccionada');
+            throw new UserFacingError('No hay sesión abierta para la caja seleccionada');
           }
 
           // Movimiento de caja
@@ -499,7 +511,7 @@ export async function confirmReceipt(receiptId: string, movementChoices: Movemen
           });
 
           if (!bankAccount) {
-            throw new Error('La cuenta bancaria del cobro no existe. Corregí la forma de pago antes de confirmar.');
+            throw new UserFacingError('La cuenta bancaria del cobro no existe. Corregí la forma de pago antes de confirmar.');
           }
 
           await tx.bankMovement.create({
@@ -572,7 +584,7 @@ export async function confirmReceipt(receiptId: string, movementChoices: Movemen
       } catch (error) {
         // Re-lanzar errores de período bloqueado (el usuario debe saberlo)
         if (error instanceof Error && error.message.includes('período está cerrado')) {
-          throw error;
+          throw error instanceof UserFacingError ? error : new UserFacingError(error.message);
         }
         logger.warn('No se pudo generar asiento contable para recibo', {
           data: { receiptId, error },

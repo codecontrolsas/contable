@@ -148,8 +148,8 @@ describe('buildStatementReview', () => {
       FEE: {
         journalEntry: {
           lines: [
-            { accountId: 'bank-acc', account: { isActive: true } },
-            { accountId: 'gastos-bancarios', account: { isActive: true } },
+            { accountId: 'bank-acc', account: { isActive: true, isLeaf: true } },
+            { accountId: 'gastos-bancarios', account: { isActive: true, isLeaf: true } },
           ],
         },
       },
@@ -170,6 +170,24 @@ describe('buildStatementReview', () => {
         orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
       })
     );
+  });
+
+  it('no sugiere una cuenta que dejó de ser imputable (ahora tiene subcuentas)', async () => {
+    lastUsed = {
+      FEE: {
+        journalEntry: {
+          lines: [
+            { accountId: 'bank-acc', account: { isActive: true, isLeaf: true } },
+            { accountId: 'gastos', account: { isActive: true, isLeaf: false } },
+          ],
+        },
+      },
+    };
+    const review = await buildStatementReview('c1', {
+      bankAccountId: 'b1',
+      pages: pages([row({ description: 'COMISION', amount: -8500, kind: 'FEE' })]),
+    });
+    expect(review.rows[0]).toMatchObject({ movementType: 'FEE', suggestedAccountId: null });
   });
 
   it('propone proveedor por CUIT en un egreso', async () => {

@@ -263,7 +263,9 @@ export function _TreasuryGuide() {
           <p className="text-sm text-muted-foreground">
             La transferencia actualiza los saldos de ambas cuentas y genera
             el asiento contable correspondiente si ambas cuentas tienen
-            cuenta contable asociada.
+            cuenta contable asociada. Sus movimientos quedan marcados como
+            transferencia entre cuentas propias: no generan orden de pago ni
+            recibo ni se les asigna otra cuenta contable.
           </p>
         </CardContent>
       </Card>

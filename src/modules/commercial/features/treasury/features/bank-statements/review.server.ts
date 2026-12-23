@@ -12,7 +12,7 @@ import type { PrismaTransactionClient } from '../bank-movements/lib/journal-entr
 import { isIncomeBankMovementType } from '../bank-movements/lib/movement-direction';
 import { suggestPartiesByTaxId } from '../bank-movements/lib/suggest-party.server';
 import { checkStatementBalance, type BalanceCheck } from './lib/balance';
-import { suggestDestination, suggestMovementType, type RowDestination } from './lib/destination';
+import { allowedDestinationsFor, suggestDestination, suggestMovementType, type RowDestination } from './lib/destination';
 import { matchStatementRows, type MatchCandidate, type OwnCheckCandidate, type RowMatch } from './lib/match';
 import { mergeStatementPages } from './lib/merge';
 import type { MergedStatement, MergedStatementHeader, MergedStatementRow } from './lib/types';
@@ -158,7 +158,9 @@ async function lastUsedAccounts(
         where: { companyId, bankAccountId: account.id, type, journalEntryId: { not: null } },
         orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
         select: {
-          journalEntry: { select: { lines: { select: { accountId: true, account: { select: { isActive: true } } } } } },
+          journalEntry: {
+            select: { lines: { select: { accountId: true, account: { select: { isActive: true, isLeaf: true } } } } },
+          },
         },
       })
     )
@@ -166,7 +168,7 @@ async function lastUsedAccounts(
   const result = new Map<BankMovementType, string>();
   types.forEach((type, index) => {
     const counterpart = latest[index]?.journalEntry?.lines.find(
-      (line) => line.accountId !== account.accountId && line.account.isActive
+      (line) => line.accountId !== account.accountId && line.account.isActive && line.account.isLeaf
     );
     if (counterpart) result.set(type, counterpart.accountId);
   });
@@ -224,10 +226,13 @@ export async function buildStatementReview(companyId: string, input: StatementRe
 
   const proposals = rows.map((row) => {
     const destination = suggestDestination(row);
-    // Las órdenes de pago y los recibos son en pesos: en otra moneda no se proponen.
+    const movementType = suggestMovementType(row);
+    // Las órdenes de pago y los recibos son en pesos: en otra moneda no se proponen. Tampoco un destino
+    // que el tipo sugerido no admite (la misma regla que aplica el servidor al guardar).
     const documentInOtherCurrency =
       account.currency !== 'ARS' && (destination === 'PAYMENT_ORDER' || destination === 'RECEIPT');
-    return { row, destination: documentInOtherCurrency ? 'NONE' : destination, movementType: suggestMovementType(row) };
+    const fitsType = row.amount === null || allowedDestinationsFor(row.amount, movementType).includes(destination);
+    return { row, destination: documentInOtherCurrency || !fitsType ? 'NONE' : destination, movementType };
   });
 
   // Solo hace falta para lo que se va a crear: renglones nuevos o débitos de cheque no encontrados.

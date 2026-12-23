@@ -13,7 +13,11 @@ export interface MovementUsageFacts {
   receiptId: string | null;
   hasCheck: boolean;
   reservedBy: { paymentId: string; fullNumber: string } | null;
+  /** Pata de una transferencia entre cuentas propias: ya tiene el asiento de la transferencia. */
+  internalTransfer: boolean;
 }
+
+export const INTERNAL_TRANSFER_MESSAGE = 'Es una transferencia entre cuentas propias';
 
 export function directionOf(kind: MovementDocumentKind): MovementDirection {
   return kind === 'PAYMENT_ORDER' ? 'OUTGOING' : 'INCOMING';
@@ -28,6 +32,7 @@ export function movementBlocker(
   if (facts.currency !== 'ARS') return 'Solo se pueden usar movimientos de cuentas en pesos';
   if (facts.paymentOrderId || facts.receiptId) return 'El movimiento ya está vinculado a un documento';
   if (facts.hasCheck) return 'El movimiento es de un cheque: se gestiona desde Cheques';
+  if (facts.internalTransfer) return INTERNAL_TRANSFER_MESSAGE;
 
   const allowed: readonly string[] =
     direction === 'OUTGOING' ? OUTGOING_DOCUMENT_TYPES : INCOMING_DOCUMENT_TYPES;
@@ -51,6 +56,7 @@ export function assignAccountBlocker(facts: MovementUsageFacts, hasOwnEntry: boo
   if (facts.currency !== 'ARS') return 'Solo se pueden usar movimientos de cuentas en pesos';
   if (facts.paymentOrderId || facts.receiptId) return 'El movimiento ya está vinculado a un documento';
   if (facts.hasCheck || facts.type === 'CHECK') return 'El movimiento es de un cheque: se gestiona desde Cheques';
+  if (facts.internalTransfer) return INTERNAL_TRANSFER_MESSAGE;
   if (facts.reservedBy) return `El movimiento está reservado por ${facts.reservedBy.fullNumber} (borrador)`;
   if (hasOwnEntry) return 'El movimiento ya tiene asiento propio';
   return null;

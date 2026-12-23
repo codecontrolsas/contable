@@ -15,6 +15,7 @@ import { partnerRepaymentSchema, FUNDS_MOVING_PAYMENT_METHODS, PAYMENT_METHOD_LA
 import type { PendingPurchaseInvoice, PaymentOrderListItem, PaymentOrderWithDetails } from '../../shared/types';
 import { createJournalEntryForPaymentOrder } from '@/modules/accounting/features/integrations/commercial';
 import { checkPermission } from '@/shared/lib/permissions';
+import { toActionResult, UserFacingError, type ActionResult } from '@/shared/utils/action-result';
 import type { MovementChoices } from '../../shared/bank-movement-usage/types';
 import { claimMovementForDocument } from '../../shared/bank-movement-usage/usage.server';
 import {
@@ -433,13 +434,24 @@ export async function createPaymentOrder(data: CreatePaymentOrderFormData) {
 /**
  * Confirma una orden de pago (actualiza facturas y crea movimientos)
  */
-export async function confirmPaymentOrder(paymentOrderId: string, movementChoices: MovementChoices = {}) {
+export async function confirmPaymentOrder(
+  paymentOrderId: string,
+  movementChoices: MovementChoices = {}
+): Promise<ActionResult<null>> {
   await checkPermission('commercial.treasury.payment-orders', 'approve', { redirect: true });
+  // En producción Next oculta el mensaje de lo que se lanza: el motivo del rechazo vuelve en el resultado.
+  return toActionResult(async () => {
+    await confirmPaymentOrderOrThrow(paymentOrderId, movementChoices);
+    return null;
+  }, 'Error al confirmar orden de pago');
+}
+
+async function confirmPaymentOrderOrThrow(paymentOrderId: string, movementChoices: MovementChoices) {
   const userId = await getCurrentUserId();
-  if (!userId) throw new Error('No autenticado');
+  if (!userId) throw new UserFacingError('No autenticado');
 
   const companyId = await getActiveCompanyId();
-  if (!companyId) throw new Error('No hay empresa activa');
+  if (!companyId) throw new UserFacingError('No hay empresa activa');
 
   try {
     // Obtener orden de pago con todos sus datos
@@ -463,7 +475,7 @@ export async function confirmPaymentOrder(paymentOrderId: string, movementChoice
     });
 
     if (!paymentOrder) {
-      throw new Error('Orden de pago no encontrada o ya confirmada');
+      throw new UserFacingError('Orden de pago no encontrada o ya confirmada');
     }
 
     assertChoicesBelongToDocument(movementChoices, paymentOrder.payments.map((p) => p.id));
@@ -533,7 +545,7 @@ export async function confirmPaymentOrder(paymentOrderId: string, movementChoice
         // Un pago que mueve fondos debe tener destino. Sin él la OP se confirmaría sin
         // movimiento de caja/banco y sin asiento contable, desfasando el saldo en silencio.
         if (FUNDS_MOVING_PAYMENT_METHODS.includes(payment.paymentMethod) && !payment.cashRegisterId && !payment.bankAccountId) {
-          throw new Error(
+          throw new UserFacingError(
             `El pago con ${PAYMENT_METHOD_LABELS[payment.paymentMethod]} no tiene caja ni cuenta bancaria asignada. Corregí la forma de pago antes de confirmar.`
           );
         }
@@ -549,7 +561,7 @@ export async function confirmPaymentOrder(paymentOrderId: string, movementChoice
           });
 
           if (!activeSession) {
-            throw new Error('No hay sesión abierta para la caja seleccionada');
+            throw new UserFacingError('No hay sesión abierta para la caja seleccionada');
           }
 
           // Movimiento de caja (EXPENSE)
@@ -600,7 +612,7 @@ export async function confirmPaymentOrder(paymentOrderId: string, movementChoice
           });
 
           if (!bankAccount) {
-            throw new Error('La cuenta bancaria del pago no existe. Corregí la forma de pago antes de confirmar.');
+            throw new UserFacingError('La cuenta bancaria del pago no existe. Corregí la forma de pago antes de confirmar.');
           }
 
           await tx.bankMovement.create({
@@ -638,7 +650,7 @@ export async function confirmPaymentOrder(paymentOrderId: string, movementChoice
               select: { id: true },
             });
             if (!endorsed) {
-              throw new Error('El cheque de tercero seleccionado ya no está disponible en cartera');
+              throw new UserFacingError('El cheque de tercero seleccionado ya no está disponible en cartera');
             }
             await tx.check.update({
               where: { id: endorsed.id },
@@ -780,7 +792,7 @@ export async function confirmPaymentOrder(paymentOrderId: string, movementChoice
         } catch (error) {
           // Re-lanzar errores de período bloqueado (el usuario debe saberlo)
           if (error instanceof Error && error.message.includes('período está cerrado')) {
-            throw error;
+            throw error instanceof UserFacingError ? error : new UserFacingError(error.message);
           }
           logger.warn('No se pudo generar asiento contable para orden de pago', {
             data: { paymentOrderId, error },

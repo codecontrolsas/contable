@@ -530,7 +530,32 @@ describe('applyStatementForCompany', () => {
         ctx,
         input([row({ amount: -10, action: { kind: 'NEW', type: 'FEE', destination: 'ACCOUNT', accountId: 'gastos' } })])
       )
-    ).rejects.toThrow('El período está cerrado hasta el 30/11/2026: no se puede generar el asiento del movimiento');
+    ).rejects.toThrow(
+      '05/11/2026 RENGLON: El período está cerrado hasta el 30/11/2026: no se puede generar el asiento del movimiento'
+    );
+  });
+
+  it('cuenta no imputable: el mensaje nombra el renglón', async () => {
+    createEntry.mockRejectedValue(new UserFacingError('La cuenta 1.1.1 CAJA Y BANCOS no es imputable'));
+    await expect(
+      applyStatementForCompany(
+        ctx,
+        input([row({ amount: -10, action: { kind: 'NEW', type: 'FEE', destination: 'ACCOUNT', accountId: 'gastos' } })])
+      )
+    ).rejects.toThrow('05/11/2026 RENGLON: La cuenta 1.1.1 CAJA Y BANCOS no es imputable');
+  });
+
+  it('renglón cuyo único candidato quedó retenido por un ambiguo: no se crea como nuevo', async () => {
+    state.movements = [
+      movement({ id: 'm1', type: 'WITHDRAWAL', amount: new Prisma.Decimal(50), date: parseImportedDate('2026-11-06') as Date }),
+      movement({ id: 'm2', type: 'WITHDRAWAL', amount: new Prisma.Decimal(50), date: parseImportedDate('2026-11-04') as Date }),
+    ];
+    const rows = [
+      row({ key: 'p1-l0', date: '2026-11-05', amount: -50, action: { kind: 'SKIP' } }),
+      row({ key: 'p1-l1', date: '2026-11-09', amount: -50, action: { kind: 'NEW', type: 'DEBIT', destination: 'NONE', accountId: null } }),
+    ];
+    await expect(applyStatementForCompany(ctx, input(rows))).rejects.toThrow(CHANGED);
+    expect(writes()).toBe(0);
   });
 
   it('aplicar el mismo resumen dos veces no crea nada nuevo', async () => {

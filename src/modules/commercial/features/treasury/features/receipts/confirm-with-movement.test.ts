@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Prisma } from '@/generated/prisma/client';
+import { UserFacingError } from '@/shared/utils/action-result';
 
 vi.mock('server-only', () => ({}));
 vi.mock('@/modules/commercial/shared/exchange-difference-document', () => ({
@@ -10,6 +11,7 @@ vi.mock('@/shared/lib/company', () => ({ getActiveCompanyId: async () => 'co' })
 vi.mock('@/shared/lib/permissions', () => ({ checkPermission: async () => undefined }));
 vi.mock('@/shared/lib/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+vi.mock('next/navigation', () => ({ unstable_rethrow: vi.fn() }));
 vi.mock('@/shared/components/common/DataTable/helpers', () => ({
   buildFiltersWhere: vi.fn(),
   buildDateRangeFiltersWhere: vi.fn(),
@@ -87,7 +89,7 @@ describe('confirmReceipt con movimiento existente', () => {
   it('pago con movimiento vinculado no crea movimiento ni cambia saldo', async () => {
     state.receipt = receipt([payment({ bankMovementId: 'mov1' })]);
 
-    await confirmReceipt('r1');
+    expect(await confirmReceipt('r1')).toEqual({ ok: true, data: null });
 
     expect(tx.bankMovement.create).not.toHaveBeenCalled();
     expect(tx.bankAccount.update).not.toHaveBeenCalled();
@@ -120,7 +122,7 @@ describe('confirmReceipt con movimiento existente', () => {
   it('elección con paymentId ajeno falla', async () => {
     state.receipt = receipt([payment()]);
 
-    await expect(confirmReceipt('r1', { ajeno: 'mov' })).rejects.toThrow();
+    expect(await confirmReceipt('r1', { ajeno: 'mov' })).toMatchObject({ ok: false });
     expect(claim).not.toHaveBeenCalled();
     expect(tx.receipt.update).not.toHaveBeenCalled();
   });
@@ -135,6 +137,17 @@ describe('confirmReceipt con movimiento existente', () => {
       })
     );
 
-    await expect(confirmReceipt('r1')).rejects.toThrow('El movimiento ya está tomado por otro documento');
+    expect(await confirmReceipt('r1')).toEqual({
+      ok: false,
+      error: 'El movimiento ya está tomado por otro documento',
+    });
+  });
+
+  it('el movimiento cambió: el mensaje vuelve como resultado, no como excepción', async () => {
+    state.receipt = receipt([payment({ bankMovementId: 'mov1' })]);
+    const message = 'El movimiento bancario cambió mientras se preparaba el documento: recargá la página';
+    claim.mockRejectedValue(new UserFacingError(message));
+
+    expect(await confirmReceipt('r1')).toEqual({ ok: false, error: message });
   });
 });

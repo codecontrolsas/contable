@@ -21,10 +21,17 @@ const baseInput: BankMovementEntryInput = {
   accountNumber: '123',
 };
 
-function makeTx(settings: { lastEntryNumber: number; lockedUntilDate?: Date | null } | null) {
+type CounterpartRow = { code: string; name: string; isActive: boolean; isLeaf: boolean } | null;
+const LEAF: CounterpartRow = { code: '5.1.1', name: 'Gastos bancarios', isActive: true, isLeaf: true };
+
+function makeTx(
+  settings: { lastEntryNumber: number; lockedUntilDate?: Date | null } | null,
+  counterpart: CounterpartRow = LEAF
+) {
   const journalEntryCreate = vi.fn().mockResolvedValue({ id: 'entry-1' });
   const settingsUpdate = vi.fn().mockResolvedValue({});
   const tx = {
+    account: { findFirst: vi.fn().mockResolvedValue(counterpart) },
     accountingSettings: {
       findUnique: vi.fn().mockResolvedValue(settings),
       update: settingsUpdate,
@@ -85,6 +92,35 @@ describe('createJournalEntryForBankMovement', () => {
     expect(first.debit.toNumber()).toBe(1500);
     expect(second.accountId).toBe('acc-other');
     expect(second.credit.toNumber()).toBe(1500);
+  });
+
+  it('cuenta no imputable (con subcuentas): no crea asiento', async () => {
+    const { tx, journalEntryCreate } = makeTx(
+      { lastEntryNumber: 5 },
+      { code: '1.1.1', name: 'CAJA Y BANCOS', isActive: true, isLeaf: false }
+    );
+    await expect(createJournalEntryForBankMovement(baseInput, tx)).rejects.toThrow(
+      'La cuenta 1.1.1 CAJA Y BANCOS no es imputable'
+    );
+    expect(journalEntryCreate).not.toHaveBeenCalled();
+  });
+
+  it('cuenta inactiva: no crea asiento', async () => {
+    const { tx, journalEntryCreate } = makeTx(
+      { lastEntryNumber: 5 },
+      { code: '5.1.9', name: 'Vieja', isActive: false, isLeaf: true }
+    );
+    await expect(createJournalEntryForBankMovement(baseInput, tx)).rejects.toThrow('La cuenta 5.1.9 Vieja no es imputable');
+    expect(journalEntryCreate).not.toHaveBeenCalled();
+  });
+
+  it('cuenta de otra empresa: no crea asiento', async () => {
+    const { tx, journalEntryCreate } = makeTx({ lastEntryNumber: 5 }, null);
+    await expect(createJournalEntryForBankMovement(baseInput, tx)).rejects.toThrow('no es imputable');
+    expect(tx.account.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'acc-other', companyId: 'company-1' } })
+    );
+    expect(journalEntryCreate).not.toHaveBeenCalled();
   });
 
   it('sin configuración contable devuelve null y no crea asiento', async () => {

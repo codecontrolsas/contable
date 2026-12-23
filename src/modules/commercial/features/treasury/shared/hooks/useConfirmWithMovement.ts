@@ -3,13 +3,15 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 
+import type { ActionResult } from '@/shared/utils/action-result';
+
 import { getConfirmationMovementOptions } from '../bank-movement-usage/actions.server';
 import type { MovementChoices, MovementDocumentKind, PaymentMovementOptions } from '../bank-movement-usage/types';
 
 interface Args {
   kind: MovementDocumentKind;
-  /** Confirma el documento; lanza si falla */
-  confirm: (documentId: string, choices: MovementChoices) => Promise<unknown>;
+  /** Confirma el documento; el motivo del rechazo vuelve en el resultado (en producción Next oculta lo que se lanza) */
+  confirm: (documentId: string, choices: MovementChoices) => Promise<ActionResult<unknown>>;
   successMessage: string;
   errorMessage: string;
   onDone: () => void;
@@ -27,11 +29,15 @@ export function useConfirmWithMovement({ kind, confirm, successMessage, errorMes
   const run = async (id: string, choices: MovementChoices) => {
     setBusy(true);
     try {
-      await confirm(id, choices);
+      const result = await confirm(id, choices);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
       toast.success(successMessage);
       onDone();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : errorMessage);
+    } catch {
+      toast.error(errorMessage);
     } finally {
       setBusy(false);
       setOptions([]);
@@ -42,8 +48,15 @@ export function useConfirmWithMovement({ kind, confirm, successMessage, errorMes
   /** Busca candidatos y confirma (con o sin diálogo) */
   const start = async (id: string) => {
     setBusy(true);
-    const result = await getConfirmationMovementOptions(kind, id);
-    setBusy(false);
+    let result: Awaited<ReturnType<typeof getConfirmationMovementOptions>>;
+    try {
+      result = await getConfirmationMovementOptions(kind, id);
+    } catch {
+      toast.error(errorMessage);
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!result.ok) {
       toast.error(result.error);
       return;

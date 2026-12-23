@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import type { StatementReview, ReviewRow } from '../review.server';
-import { buildApplyInput, defaultRowEdits, summarizeApply, type RowEdit } from './build-apply-input';
+import type { AmbiguousOption, StatementReview, ReviewRow } from '../review.server';
+import { buildApplyInput, defaultRowEdits, isRowLocked, summarizeApply, type RowEdit } from './build-apply-input';
 
 const row = (overrides: Partial<ReviewRow> & { key: string }): ReviewRow => ({
   page: 1,
@@ -23,7 +23,13 @@ const row = (overrides: Partial<ReviewRow> & { key: string }): ReviewRow => ({
   ...overrides,
 });
 
-const review = (rows: ReviewRow[], status: 'OK' | 'MISMATCH' = 'OK'): StatementReview => ({
+const option = (movementId: string): AmbiguousOption => ({ movementId, label: movementId, date: '2026-11-05', amount: -100 });
+
+const review = (
+  rows: ReviewRow[],
+  status: 'OK' | 'MISMATCH' = 'OK',
+  ambiguousOptions: StatementReview['ambiguousOptions'] = {}
+): StatementReview => ({
   statement: {
     header: {
       bankName: 'Galicia',
@@ -39,7 +45,7 @@ const review = (rows: ReviewRow[], status: 'OK' | 'MISMATCH' = 'OK'): StatementR
   balance: { status, difference: 0, firstBreakIndex: null },
   accountMismatch: false,
   rows,
-  ambiguousOptions: {},
+  ambiguousOptions,
 });
 
 const build = (r: StatementReview, edits: Record<string, RowEdit>, balanceConfirmed = false) =>
@@ -69,16 +75,32 @@ describe('buildApplyInput', () => {
   });
 
   it('ambiguo elegido va como LINK; sin elegir, como SKIP', () => {
-    const r = review([
-      row({ key: 'a', match: { kind: 'AMBIGUOUS', movementIds: ['m1', 'm2'] } }),
-      row({ key: 'b', match: { kind: 'AMBIGUOUS', movementIds: ['m1', 'm2'] } }),
-    ]);
+    const options = [option('m1'), option('m2')];
+    const r = review(
+      [
+        row({ key: 'a', match: { kind: 'AMBIGUOUS', movementIds: ['m1', 'm2'] } }),
+        row({ key: 'b', match: { kind: 'AMBIGUOUS', movementIds: ['m1', 'm2'] } }),
+      ],
+      'OK',
+      { a: options, b: options }
+    );
     const edits = defaultRowEdits(r);
     expect(edits.a.checked).toBe(false);
     edits.a = { ...edits.a, checked: true, chosenMovementId: 'm2' };
     const input = build(r, edits);
     expect(input.rows[0].action).toEqual({ kind: 'LINK', movementId: 'm2' });
     expect(input.rows[1].action).toEqual({ kind: 'SKIP' });
+  });
+
+  it('ambiguo sin opciones libres (todas en otro resumen): bloqueado y SKIP aunque se tilde', () => {
+    const ambiguous = row({ key: 'a', match: { kind: 'AMBIGUOUS', movementIds: ['m1', 'm2'] } });
+    const r = review([ambiguous], 'OK', { a: [] });
+    expect(isRowLocked(ambiguous, [])).toBe(true);
+    expect(isRowLocked(ambiguous, [option('m1')])).toBe(false);
+    const edits = defaultRowEdits(r);
+    expect(edits.a.checked).toBe(false);
+    const input = build(r, { a: { ...edits.a, checked: true, chosenMovementId: 'm1' } });
+    expect(input.rows[0].action).toEqual({ kind: 'SKIP' });
   });
 
   it('con problema va como SKIP', () => {

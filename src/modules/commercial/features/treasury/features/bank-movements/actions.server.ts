@@ -271,6 +271,7 @@ export async function getBankMovementsPaginated(
           receiptId: true,
           pendingDocument: true,
           counterpartyTaxId: true,
+          internalTransfer: true,
           bankAccount: { select: { currency: true } },
           check: { select: { id: true } },
           journalEntry: { select: { number: true } },
@@ -345,6 +346,7 @@ export async function getBankMovementsPaginated(
               : receiptPayment?.receipt.status === 'DRAFT'
                 ? { paymentId: receiptPayment.id, fullNumber: receiptPayment.receipt.fullNumber }
                 : null,
+          internalTransfer: m.internalTransfer,
           ownEntryNumber: journalEntry?.number ?? null,
           pendingDocument: m.pendingDocument,
           suggestedPartyId: parties.get(m.id) ?? null,
@@ -449,7 +451,8 @@ export async function getBankMovementsTotals(
 }
 
 /**
- * Obtiene las cuentas contables disponibles para movimientos bancarios
+ * Obtiene las cuentas contables disponibles para movimientos bancarios: solo las imputables
+ * (hojas, sin subcuentas) y activas. El movimiento manual, el resumen y "Asignar cuenta" usan esta lista.
  */
 export async function getAccountsForBankMovement() {
   await checkPermission('commercial.treasury.bank-accounts', 'view', { redirect: true });
@@ -461,6 +464,7 @@ export async function getAccountsForBankMovement() {
       where: {
         companyId,
         isActive: true,
+        isLeaf: true,
       },
       select: {
         id: true,
@@ -860,7 +864,7 @@ export async function getUnlinkedPaymentOrders(bankAccountId: string) {
       fullNumber: po.fullNumber,
       date: po.date,
       totalAmount: Number(po.totalAmount),
-      supplierName: po.supplier.tradeName || po.supplier.businessName,
+      supplierName: po.supplier?.tradeName || po.supplier?.businessName || 'Sin proveedor',
       bankPaymentAmount: po.payments.reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount), 0),
       hasPayments: po.payments.length > 0,
     }));
@@ -936,12 +940,30 @@ export async function unlinkBankMovementFromDocument(movementId: string) {
   try {
     const movement = await prisma.bankMovement.findFirst({
       where: { id: movementId, companyId },
-      select: { id: true, receiptId: true, paymentOrderId: true },
+      select: {
+        id: true,
+        receiptId: true,
+        paymentOrderId: true,
+        paymentOrderPayment: { select: { paymentOrder: { select: { fullNumber: true } } } },
+        receiptPayment: { select: { receipt: { select: { fullNumber: true } } } },
+      },
     });
 
     if (!movement) throw new Error('Movimiento no encontrado');
     if (!movement.receiptId && !movement.paymentOrderId) {
       throw new Error('El movimiento no está vinculado a ningún documento');
+    }
+    // Tomado por una forma de pago (no vinculado a mano): desvincularlo dejaría el pago apuntando a un
+    // movimiento libre y permitiría registrarlo dos veces. Se libera anulando el documento.
+    if (movement.receiptPayment) {
+      throw new UserFacingError(
+        `Este movimiento lo usa el recibo ${movement.receiptPayment.receipt.fullNumber}: anulá el recibo para liberarlo`
+      );
+    }
+    if (movement.paymentOrderPayment) {
+      throw new UserFacingError(
+        `Este movimiento lo usa la orden de pago ${movement.paymentOrderPayment.paymentOrder.fullNumber}: no se puede desvincular`
+      );
     }
 
     await prisma.bankMovement.update({
@@ -1094,6 +1116,7 @@ export async function createBankTransfer(data: BankTransferFormData) {
             date: validated.date,
             description: validated.description,
             reference: validated.reference || transferRef,
+            internalTransfer: true,
             createdBy: userId,
           },
         });
@@ -1108,6 +1131,7 @@ export async function createBankTransfer(data: BankTransferFormData) {
             date: validated.date,
             description: validated.description,
             reference: validated.reference || transferRef,
+            internalTransfer: true,
             createdBy: userId,
           },
         });
@@ -1207,6 +1231,7 @@ export async function createBankTransfer(data: BankTransferFormData) {
             date: validated.date,
             description: validated.description,
             reference: validated.reference || transferRef,
+            internalTransfer: true,
             createdBy: userId,
           },
         });

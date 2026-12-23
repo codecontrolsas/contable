@@ -10,8 +10,9 @@ import { cn } from '@/shared/lib/utils';
 import { formatCurrency } from '@/shared/utils/formatters';
 
 import { isRowLocked, type RowEdit } from '../lib/build-apply-input';
-import { allowedDestinations, allowedMovementTypes } from '../lib/destination';
+import { allowedDestinationsFor, allowedMovementTypes } from '../lib/destination';
 import { DESTINATION_LABELS, MOVEMENT_TYPE_LABELS } from '../lib/labels';
+import { statementRowStatus } from '../lib/row-status';
 import type { AmbiguousOption, ReviewRow } from '../review.server';
 
 export interface AccountOption {
@@ -28,24 +29,6 @@ interface Props {
   onChange: (patch: Partial<RowEdit>) => void;
 }
 
-function statusText(row: ReviewRow): string {
-  const { match } = row;
-  switch (match.kind) {
-    case 'ALREADY_RECORDED':
-      return `Ya registrado: ${match.label}`;
-    case 'ALREADY_IN_STATEMENT':
-      return 'Ya cargado en otro resumen';
-    case 'AMBIGUOUS':
-      return `${match.movementIds.length} posibles: elegir`;
-    case 'OWN_CHECK':
-      return `Cheque propio N° ${row.checkNumber ?? ''}`.trim();
-    case 'OWN_CHECK_NOT_FOUND':
-      return `Cheque propio N° ${row.checkNumber ?? ''}: no está entre los entregados, se carga como débito`;
-    default:
-      return 'Nuevo';
-  }
-}
-
 const PROBLEM_TEXTS = {
   DATE: 'No se pudo leer la fecha: cargalo a mano',
   AMOUNT: 'No se pudo leer el importe: cargalo a mano',
@@ -54,9 +37,16 @@ const PROBLEM_TEXTS = {
 const problemText = (row: ReviewRow) =>
   row.problems.length > 0 ? row.problems.map((problem) => PROBLEM_TEXTS[problem]).join(' · ') : null;
 
+/** Cambiar el tipo deja el destino en "sin asiento" si el nuevo tipo no lo admite (una comisión no va a orden de pago). */
+function withMovementType(edit: RowEdit, amount: number, value: string): Partial<RowEdit> {
+  const movementType = value as RowEdit['movementType'];
+  const keeps = allowedDestinationsFor(amount, movementType).includes(edit.destination);
+  return keeps ? { movementType } : { movementType, destination: 'NONE', accountId: null };
+}
+
 /** Un renglón del resumen: casilla, estado y, si se crea, tipo, destino y cuenta. */
 export function _StatementRow({ row, edit, options, accounts, onChange }: Props) {
-  const locked = isRowLocked(row);
+  const locked = isRowLocked(row, options);
   const problem = problemText(row);
   const creates = !locked && (row.match.kind === 'NEW' || row.match.kind === 'OWN_CHECK_NOT_FOUND');
   const amount = row.amount ?? 0;
@@ -84,7 +74,7 @@ export function _StatementRow({ row, edit, options, accounts, onChange }: Props)
             {row.reference ? ` · Ref. ${row.reference}` : ''}
           </p>
           <p className={cn('text-sm', problem ? 'text-destructive' : 'text-muted-foreground')}>
-            {problem ?? statusText(row)}
+            {problem ?? statementRowStatus(row, options)}
           </p>
         </div>
       </div>
@@ -108,7 +98,7 @@ export function _StatementRow({ row, edit, options, accounts, onChange }: Props)
 
       {creates && edit.checked && (
         <div className="ml-7 grid gap-2 sm:grid-cols-3">
-          <Select value={edit.movementType} onValueChange={(v) => onChange({ movementType: v as RowEdit['movementType'] })}>
+          <Select value={edit.movementType} onValueChange={(v) => onChange(withMovementType(edit, amount, v))}>
             <SelectTrigger aria-label="Tipo de movimiento">
               <SelectValue />
             </SelectTrigger>
@@ -125,7 +115,7 @@ export function _StatementRow({ row, edit, options, accounts, onChange }: Props)
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {allowedDestinations(amount).map((destination) => (
+              {allowedDestinationsFor(amount, edit.movementType).map((destination) => (
                 <SelectItem key={destination} value={destination}>
                   {DESTINATION_LABELS[destination]}
                 </SelectItem>

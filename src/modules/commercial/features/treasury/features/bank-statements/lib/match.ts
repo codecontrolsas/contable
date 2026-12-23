@@ -76,6 +76,8 @@ export function matchStatementRows(
 ): Record<string, RowMatch> {
   const result: Record<string, RowMatch> = {};
   const used = new Set<string>();
+  /** Candidatos que se reservaron para que el usuario elija en un renglón ambiguo. */
+  const withheldAll = new Set<string>();
   let open = [...rows].sort(byPosition);
 
   // Los renglones se resuelven de a uno, siempre en el mismo orden, así el resultado no depende
@@ -105,9 +107,21 @@ export function matchStatementRows(
         result[b.row.key] = { kind: 'AMBIGUOUS', movementIds: ids };
         ids.forEach((id) => withheld.add(id));
       }
-      withheld.forEach((id) => used.add(id));
+      withheld.forEach((id) => {
+        used.add(id);
+        withheldAll.add(id);
+      });
       open = open.filter((r) => !(r.key in result));
     }
+  }
+
+  // Lo que quedó abierto no tiene candidatos libres. Si cruza con candidatos reservados por un ambiguo,
+  // también es ambiguo entre esos: como nuevo duplicaría el movimiento que el otro renglón no elija.
+  for (const row of open) {
+    const ids = pairsFor(row, candidates.filter((c) => withheldAll.has(c.id)), new Set())
+      .map((p) => p.candidate.id)
+      .sort();
+    if (ids.length > 0) result[row.key] = { kind: 'AMBIGUOUS', movementIds: ids };
   }
 
   // Cheques propios: solo para lo que no cruzó con ningún movimiento, por número e importe y sin ventana de días.

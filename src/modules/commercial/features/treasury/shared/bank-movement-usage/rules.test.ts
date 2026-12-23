@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { directionOf, movementBlocker, splitReceiptMovements, type MovementUsageFacts } from './rules';
+import {
+  assignAccountBlocker,
+  directionOf,
+  movementBlocker,
+  splitReceiptMovements,
+  type MovementUsageFacts,
+} from './rules';
 
 const free: MovementUsageFacts = {
   currency: 'ARS',
@@ -8,7 +14,10 @@ const free: MovementUsageFacts = {
   receiptId: null,
   hasCheck: false,
   reservedBy: null,
+  internalTransfer: false,
 };
+
+const INTERNAL = 'Es una transferencia entre cuentas propias';
 
 describe('movementBlocker', () => {
   it('cuenta en moneda extranjera', () => {
@@ -54,6 +63,14 @@ describe('movementBlocker', () => {
   it('libre devuelve null', () => {
     expect(movementBlocker(free, 'OUTGOING')).toBeNull();
     expect(movementBlocker({ ...free, type: 'TRANSFER_IN' }, 'INCOMING')).toBeNull();
+  });
+  it('transferencia entre cuentas propias: no genera OP ni recibo', () => {
+    expect(movementBlocker({ ...free, type: 'TRANSFER_OUT', internalTransfer: true }, 'OUTGOING')).toBe(INTERNAL);
+    expect(movementBlocker({ ...free, type: 'TRANSFER_IN', internalTransfer: true }, 'INCOMING')).toBe(INTERNAL);
+  });
+  it('transferencia entre cuentas propias: no se le asigna cuenta', () => {
+    expect(assignAccountBlocker({ ...free, type: 'TRANSFER_OUT', internalTransfer: true }, false)).toBe(INTERNAL);
+    expect(assignAccountBlocker({ ...free, type: 'TRANSFER_OUT' }, false)).toBeNull();
   });
   it('directionOf', () => {
     expect(directionOf('PAYMENT_ORDER')).toBe('OUTGOING');

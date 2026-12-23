@@ -23,6 +23,22 @@ export type BankMovementEntryInput = {
 };
 
 /**
+ * La contrapartida tiene que ser una cuenta imputable de la empresa: activa y sin subcuentas.
+ * Lo valida el servidor aunque la pantalla ya filtre la lista (movimiento manual, resumen y "Asignar cuenta").
+ */
+async function assertPostableAccount(tx: PrismaTransactionClient, companyId: string, accountId: string): Promise<void> {
+  const account = await tx.account.findFirst({
+    where: { id: accountId, companyId },
+    select: { code: true, name: true, isActive: true, isLeaf: true },
+  });
+  // De otra empresa o inexistente: no se muestran su código ni su nombre.
+  if (!account) throw new UserFacingError('La cuenta contable elegida no es imputable');
+  if (!account.isActive || !account.isLeaf) {
+    throw new UserFacingError(`La cuenta ${account.code} ${account.name} no es imputable`);
+  }
+}
+
+/**
  * Genera asiento contable para un movimiento bancario manual
  */
 export async function createJournalEntryForBankMovement(
@@ -43,6 +59,8 @@ export async function createJournalEntryForBankMovement(
     });
     return null;
   }
+
+  await assertPostableAccount(tx, companyId, counterpartAccountId);
 
   if (settings.lockedUntilDate && moment(date).isSameOrBefore(moment(settings.lockedUntilDate), 'day')) {
     throw new UserFacingError(

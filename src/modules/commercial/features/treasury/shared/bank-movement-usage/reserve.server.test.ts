@@ -31,8 +31,8 @@ function row(overrides: Record<string, unknown> = {}) {
   };
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const txWith = (r: unknown) => ({ bankMovement: { findFirst: vi.fn(async () => r) } }) as any;
+type Tx = Parameters<typeof assertMovementReservable>[0];
+const txWith = (r: unknown) => ({ bankMovement: { findFirst: vi.fn(async () => r) } }) as unknown as Tx;
 
 const args = {
   companyId: 'c',

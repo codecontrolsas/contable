@@ -18,6 +18,7 @@ import { Button } from '@/shared/components/ui/button';
 import { Card } from '@/shared/components/ui/card';
 import { Progress } from '@/shared/components/ui/progress';
 
+import { keptPagesText } from '../lib/labels';
 import type { ReadingState } from '../reading-state';
 
 interface Props {
@@ -65,7 +66,7 @@ export function _StatementReadingProgress({ state, providerLabel, onRetry, onAut
           <p className="text-sm text-muted-foreground">{state.error}</p>
           {pages.length > 0 && (
             <p className="text-sm text-muted-foreground">
-              Las {pages.length} hojas anteriores ya están leídas y se conservan.
+              {keptPagesText(pages.length)}
             </p>
           )}
         </div>

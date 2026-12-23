@@ -13,12 +13,20 @@ const free: MovementRowFacts = {
   receiptId: null,
   hasCheck: false,
   reservedBy: null,
+  internalTransfer: false,
   ownEntryNumber: null,
   pendingDocument: null,
   suggestedPartyId: 'sup1',
 };
 
 describe('buildMovementRowUsage', () => {
+  it('transferencia entre cuentas propias: sin generar documento ni asignar cuenta', () => {
+    const u = buildMovementRowUsage({ ...free, internalTransfer: true });
+    expect(u.canGeneratePaymentOrder).toBe(false);
+    expect(u.canGenerateReceipt).toBe(false);
+    expect(u.canAssignAccount).toBe(false);
+  });
+
   it('egreso libre en pesos puede generar OP y no recibo', () => {
     const u = buildMovementRowUsage(free);
     expect(u.canGeneratePaymentOrder).toBe(true);

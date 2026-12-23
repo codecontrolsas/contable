@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Prisma } from '@/generated/prisma/client';
+import { UserFacingError } from '@/shared/utils/action-result';
 
 vi.mock('@/shared/lib/prisma', () => ({ prisma: {} }));
 const reverse = vi.fn();
@@ -21,6 +22,7 @@ function movementRow(overrides: Record<string, unknown> = {}) {
     description: 'Pago',
     paymentOrderId: null,
     receiptId: null,
+    internalTransfer: false,
     bankAccount: { currency: 'ARS' },
     check: null,
     journalEntry: null,
@@ -53,8 +55,8 @@ const args = {
   expected: { bankAccountId: 'cta', amount: new Prisma.Decimal('1000') },
 };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const asTx = (tx: unknown) => tx as any;
+type Tx = Parameters<typeof claimMovementForDocument>[0];
+const asTx = (tx: unknown) => tx as Tx;
 
 describe('claimMovementForDocument', () => {
   beforeEach(() => reverse.mockReset());
@@ -158,6 +160,23 @@ describe('claimMovementForDocument', () => {
     await expect(claimMovementForDocument(asTx(tx), args)).rejects.toThrow(changed);
   });
 
+  it('los mensajes llegan al usuario (UserFacingError)', async () => {
+    const changedTx = buildTx(movementRow({ amount: new Prisma.Decimal('999') }));
+    await expect(claimMovementForDocument(asTx(changedTx), args)).rejects.toBeInstanceOf(UserFacingError);
+    const lockedTx = buildTx(movementRow({ journalEntry: { id: 'e1', number: 123, status: 'POSTED' } }), {
+      lockedUntilDate: MOVEMENT_DATE,
+    });
+    await expect(claimMovementForDocument(asTx(lockedTx), args)).rejects.toBeInstanceOf(UserFacingError);
+    const raceTx = buildTx(movementRow(), { count: 0 });
+    await expect(claimMovementForDocument(asTx(raceTx), args)).rejects.toBeInstanceOf(UserFacingError);
+  });
+
+  it('una transferencia entre cuentas propias no se toma', async () => {
+    const tx = buildTx(movementRow({ type: 'TRANSFER_OUT', internalTransfer: true }));
+    await expect(claimMovementForDocument(asTx(tx), args)).rejects.toThrow(changed);
+    expect(tx.bankMovement.updateMany).not.toHaveBeenCalled();
+  });
+
   it('la toma concurrente (count 0) también pide recargar', async () => {
     const tx = buildTx(movementRow(), { count: 0 });
     await expect(claimMovementForDocument(asTx(tx), args)).rejects.toThrow(changed);
@@ -184,6 +203,7 @@ describe('findMatchingFreeMovements', () => {
       paymentOrderId: null,
       receiptId: null,
       check: null,
+      internalTransfer: false,
     });
     const range = where.date as { gte: Date; lte: Date };
     expect(range.gte.getTime()).toBeLessThanOrEqual(new Date('2026-03-05T12:00:00').getTime());

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { STATEMENT_ROW_KINDS } from '@/shared/lib/document-ai/statement-schema';
-import { allowedDestinations, allowedMovementTypes, suggestDestination, suggestMovementType } from './destination';
+import {
+  allowedDestinations,
+  allowedDestinationsFor,
+  allowedMovementTypes,
+  documentDestinationAllowed,
+  suggestDestination,
+  suggestMovementType,
+} from './destination';
 import type { MergedStatementRow } from './types';
 
 const row = (o: Partial<MergedStatementRow>): MergedStatementRow => ({
@@ -73,5 +80,29 @@ describe('permitidos', () => {
     expect(allowedDestinations(-1)).not.toContain('RECEIPT');
     expect(allowedDestinations(1)).toContain('RECEIPT');
     expect(allowedDestinations(1)).not.toContain('PAYMENT_ORDER');
+  });
+});
+
+describe('destinos según el tipo de movimiento', () => {
+  it('una comisión no genera orden de pago', () => {
+    expect(allowedDestinationsFor(-100, 'FEE')).toEqual(['ACCOUNT', 'NONE']);
+    expect(documentDestinationAllowed('PAYMENT_ORDER', 'FEE')).toBe(false);
+  });
+
+  it('extracción, transferencia enviada y débito sí', () => {
+    for (const type of ['WITHDRAWAL', 'TRANSFER_OUT', 'DEBIT'] as const) {
+      expect(allowedDestinationsFor(-100, type)).toEqual(['ACCOUNT', 'PAYMENT_ORDER', 'NONE']);
+    }
+  });
+
+  it('un interés no genera recibo; depósito y transferencia recibida sí', () => {
+    expect(allowedDestinationsFor(100, 'INTEREST')).toEqual(['ACCOUNT', 'NONE']);
+    expect(allowedDestinationsFor(100, 'DEPOSIT')).toEqual(['ACCOUNT', 'RECEIPT', 'NONE']);
+    expect(allowedDestinationsFor(100, 'TRANSFER_IN')).toEqual(['ACCOUNT', 'RECEIPT', 'NONE']);
+  });
+
+  it('cuenta y sin asiento valen para cualquier tipo', () => {
+    expect(documentDestinationAllowed('ACCOUNT', 'FEE')).toBe(true);
+    expect(documentDestinationAllowed('NONE', 'INTEREST')).toBe(true);
   });
 });
