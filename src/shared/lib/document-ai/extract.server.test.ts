@@ -21,6 +21,11 @@ const minimaxArgs = {
   config: { provider: 'minimax' as const, model: 'MiniMax-M4', apiKey: 'clave-minimax' },
   input: { kind: 'text' as const, text: SECRET },
 };
+const deepseekArgs = {
+  ...base,
+  config: { provider: 'deepseek' as const, model: 'deepseek-v4-flash', apiKey: 'clave-deepseek' },
+  input: { kind: 'text' as const, text: SECRET },
+};
 const usage = { input_tokens: 10, output_tokens: 20 };
 const claudeReply = (text: string, stop_reason = 'end_turn') => ({
   type: 'message',
@@ -291,12 +296,49 @@ describe('extractStructured con MiniMax', () => {
   });
 });
 
-describe('Grok y DeepSeek (todavía sin conectar)', () => {
-  it.each([
-    ['xai', 'grok-4.7'],
-    ['deepseek', 'deepseek-flash'],
-  ] as const)('%s da PROVIDER_ERROR sin llamar a la red', async (provider, model) => {
-    const args = { ...minimaxArgs, config: { provider, model, apiKey: 'clave' } };
+describe('extractStructured con DeepSeek', () => {
+  it('manda la clave de DeepSeek como Bearer, sin la de Anthropic ni thinking', async () => {
+    vi.stubEnv('ANTHROPIC_BASE_URL', 'http://localhost:9999');
+    vi.stubEnv('ANTHROPIC_API_KEY', 'clave-del-entorno');
+    vi.stubEnv('ANTHROPIC_CUSTOM_HEADERS', 'X-Api-Key: clave-del-entorno');
+    reply(toolReply(validRaw));
+    await expect(extractStructured(deepseekArgs)).resolves.toEqual(validRaw);
+
+    const { url, headers, body } = firstRequest();
+    expect(url).toBe('https://api.deepseek.com/anthropic/v1/messages');
+    expect(headers.get('authorization')).toBe('Bearer clave-deepseek');
+    expect(headers.get('x-api-key')).toBeNull();
+    expect(JSON.stringify([...headers.entries()])).not.toContain('del-entorno');
+    expect(body).toMatchObject({ model: 'deepseek-v4-flash', tool_choice: { type: 'auto' } });
+    expect(body.tools).toHaveLength(1);
+    expect(body.tools[0]).toMatchObject({ name: 'entregar_datos', input_schema: { type: 'object' } });
+    expect(body.system).toContain('entregar_datos');
+    expect(body.messages[0].content[0].text).toContain(SECRET);
+    expect(body).not.toHaveProperty('thinking');
+    expect(body).not.toHaveProperty('output_config');
+  });
+
+  it('reintenta una vez si la salida no valida', async () => {
+    reply(toolReply({ basura: true }));
+    reply(toolReply(validRaw));
+    await expect(extractStructured(deepseekArgs)).resolves.toEqual(validRaw);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('402 (saldo insuficiente) es ACCOUNT_LIMIT y no reintenta', async () => {
+    apiError(402, 'authentication_error', 'Insufficient Balance');
+    await expect(extractStructured(deepseekArgs)).rejects.toMatchObject({ code: 'ACCOUNT_LIMIT' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(log.error).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ data: expect.objectContaining({ provider: 'deepseek', reason: 'BILLING', status: 402 }) })
+    );
+  });
+});
+
+describe('Grok (todavía sin conectar)', () => {
+  it('xai da PROVIDER_ERROR sin llamar a la red', async () => {
+    const args = { ...minimaxArgs, config: { provider: 'xai' as const, model: 'grok-4.7', apiKey: 'clave' } };
     await expect(extractStructured(args)).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
     expect(fetchMock).not.toHaveBeenCalled();
   });

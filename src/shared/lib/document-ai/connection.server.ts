@@ -5,21 +5,28 @@ import Anthropic from '@anthropic-ai/sdk';
 import { logger } from '@/shared/lib/logger';
 
 import { DOCUMENT_AI_MESSAGES } from './errors';
-import { createClaudeClient, createMiniMaxClient } from './extract.server';
+import { createClaudeClient, createDeepSeekClient, createMiniMaxClient } from './extract.server';
 import type { DocumentAiConfig } from './types';
 
 export type ConnectionTestResult = { ok: true } | { ok: false; error: string };
 
 /**
- * Comprueba que la clave funcione. Claude: consulta el modelo elegido (sin costo). MiniMax: un pedido de un
+ * Comprueba que la clave funcione. Claude: consulta el modelo elegido (sin costo). MiniMax y DeepSeek: un pedido de un
  * solo token. Nunca registra la clave ni el mensaje del proveedor.
  */
 export async function testDocumentAiConnection(config: DocumentAiConfig): Promise<ConnectionTestResult> {
   try {
     if (config.provider === 'anthropic') {
       await createClaudeClient(config.apiKey).models.retrieve(config.model);
+    } else if (config.provider === 'xai') {
+      // Grok se conecta en la tarea siguiente; mientras tanto no se manda su clave a otro proveedor.
+      return { ok: false, error: DOCUMENT_AI_MESSAGES.PROVIDER_ERROR };
     } else {
-      await createMiniMaxClient(config.apiKey).messages.create({
+      const client =
+        config.provider === 'deepseek'
+          ? createDeepSeekClient(config.apiKey)
+          : createMiniMaxClient(config.apiKey);
+      await client.messages.create({
         model: config.model,
         max_tokens: 1,
         messages: [{ role: 'user', content: 'ok' }],

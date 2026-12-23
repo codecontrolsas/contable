@@ -8,6 +8,7 @@ import { DocumentAiError, type DocumentAiErrorCode } from './errors';
 import type { DocumentAiConfig, DocumentInput } from './types';
 
 const MINIMAX_BASE_URL = 'https://api.minimax.io/anthropic';
+const DEEPSEEK_BASE_URL = 'https://api.deepseek.com/anthropic';
 const ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
 const TOOL_NAME = 'entregar_datos';
 const MAX_ATTEMPTS = 2;
@@ -28,7 +29,7 @@ interface ExtractArgs<T extends z.ZodType> {
   schema: T;
   instructions: string;
   maxTokens: number;
-  /** Completa lo que falte en la salida de MiniMax antes de validarla (Claude ya cumple el esquema). */
+  /** Completa lo que falte en la salida de MiniMax y DeepSeek antes de validarla (Claude ya cumple el esquema). */
   fillMissing?: (output: unknown) => unknown;
   /** Con Claude, marca el documento para la caché de prompts (varias lecturas del mismo archivo). MiniMax lo ignora. */
   cacheDocument?: boolean;
@@ -84,17 +85,27 @@ export function createClaudeClient(apiKey: string): Anthropic {
   });
 }
 
-/** Cliente de MiniMax (API compatible con la de Anthropic). */
-export function createMiniMaxClient(apiKey: string): Anthropic {
+/** Cliente de un proveedor con API compatible con la de Anthropic (Bearer, sin claves del entorno). */
+function createCompatibleClient(baseURL: string, apiKey: string): Anthropic {
   return new Anthropic({
     ...CLIENT_OPTIONS,
-    baseURL: MINIMAX_BASE_URL,
+    baseURL,
     authToken: apiKey,
-    // Que nunca viaje a MiniMax una clave de Anthropic del entorno: ni ANTHROPIC_API_KEY ni la que
+    // Que nunca viaje a otro proveedor una clave de Anthropic del entorno: ni ANTHROPIC_API_KEY ni la que
     // pueda traer ANTHROPIC_CUSTOM_HEADERS, que el SDK agrega solo y estos encabezados pisan.
     apiKey: null,
     defaultHeaders: { Authorization: `Bearer ${apiKey}`, 'X-Api-Key': null },
   });
+}
+
+/** Cliente de MiniMax (API compatible con la de Anthropic). */
+export function createMiniMaxClient(apiKey: string): Anthropic {
+  return createCompatibleClient(MINIMAX_BASE_URL, apiKey);
+}
+
+/** Cliente de DeepSeek (API compatible con la de Anthropic). */
+export function createDeepSeekClient(apiKey: string): Anthropic {
+  return createCompatibleClient(DEEPSEEK_BASE_URL, apiKey);
 }
 
 async function askClaude<T extends z.ZodType>(
@@ -130,16 +141,17 @@ async function askClaude<T extends z.ZodType>(
   return { message, data: message.parsed_output };
 }
 
-async function askMiniMax<T extends z.ZodType>(
+/** MiniMax y DeepSeek: misma herramienta, sin `thinking` ni `output_config`. */
+async function askWithTool<T extends z.ZodType>(
+  client: Anthropic,
   args: ExtractArgs<T>,
   signal: AbortSignal
 ): Promise<Reply<T>> {
-  const client = createMiniMaxClient(args.config.apiKey);
   const message = await client.messages.create(
     {
       model: args.config.model,
       max_tokens: args.maxTokens,
-      // Solo acepta tool_choice 'auto': la herramienta se pide en las instrucciones.
+      // Con 'auto' alcanza para ambos (DeepSeek rechaza 'any' y 'tool' en su modo por defecto): la herramienta se pide en las instrucciones.
       system: `${args.instructions}\n\nEntregá el resultado llamando una sola vez a la herramienta ${TOOL_NAME}, sin responder con texto.`,
       messages: [{ role: 'user', content: userContent(args.input, false, args.requestText) }],
       tools: [
@@ -226,14 +238,20 @@ async function attempt<T extends z.ZodType>(
   deadline: AbortSignal
 ): Promise<z.infer<T> | null> {
   const { provider, model } = args.config;
-  // Grok y DeepSeek se conectan en las tareas siguientes: hasta entonces, error explícito.
-  if (provider === 'xai' || provider === 'deepseek') throw new DocumentAiError('PROVIDER_ERROR');
+  // Grok se conecta en la tarea siguiente: hasta entonces, error explícito.
+  if (provider === 'xai') throw new DocumentAiError('PROVIDER_ERROR');
   const startedAt = Date.now();
   let reply: Reply<T>;
   try {
     reply = await (provider === 'anthropic'
       ? askClaude(args, deadline)
-      : askMiniMax(args, deadline));
+      : askWithTool(
+          provider === 'deepseek'
+            ? createDeepSeekClient(args.config.apiKey)
+            : createMiniMaxClient(args.config.apiKey),
+          args,
+          deadline
+        ));
   } catch (error) {
     const { code, reason } = classifyError(error);
     // El mensaje del proveedor no se registra: puede citar el documento.

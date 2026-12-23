@@ -14,6 +14,7 @@ const create = vi.spyOn(Anthropic.Messages.prototype, 'create');
 const SECRET = 'sk-secreta-123';
 const claude = { provider: 'anthropic' as const, model: 'claude-opus-5-5', apiKey: SECRET };
 const minimax = { provider: 'minimax' as const, model: 'MiniMax-M4', apiKey: SECRET };
+const deepseek = { provider: 'deepseek' as const, model: 'deepseek-v4-flash', apiKey: SECRET };
 const httpError = (status: number) => Anthropic.APIError.generate(status, { type: 'error' }, 'x', new Headers());
 
 afterEach(() => {
@@ -57,6 +58,17 @@ describe('testDocumentAiConnection', () => {
   it('MiniMax: 401 dice que la clave no es válida', async () => {
     create.mockRejectedValue(httpError(401));
     await expect(testDocumentAiConnection(minimax)).resolves.toEqual({ ok: false, error: 'La clave no es válida.' });
+  });
+
+  it('DeepSeek: pide un solo token', async () => {
+    create.mockResolvedValue({} as never);
+    await expect(testDocumentAiConnection(deepseek)).resolves.toEqual({ ok: true });
+    expect(create.mock.calls[0][0]).toMatchObject({ model: 'deepseek-v4-flash', max_tokens: 1 });
+  });
+
+  it('DeepSeek: 401 dice que la clave no es válida', async () => {
+    create.mockRejectedValue(httpError(401));
+    await expect(testDocumentAiConnection(deepseek)).resolves.toEqual({ ok: false, error: 'La clave no es válida.' });
   });
 
   it('un error de red da el mensaje de proveedor y no registra la clave', async () => {
