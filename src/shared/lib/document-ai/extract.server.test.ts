@@ -47,8 +47,8 @@ const reply = (body: unknown, status = 200) =>
       headers: { 'content-type': 'application/json', 'x-should-retry': 'false' },
     })
   );
-const apiError = (status: number, type: string) =>
-  reply({ type: 'error', error: { type, message: SECRET } }, status);
+const apiError = (status: number, type: string, message = SECRET, details?: object) =>
+  reply({ type: 'error', error: { type, message, ...(details && { details }) } }, status);
 const firstRequest = () => {
   const [url, init] = fetchMock.mock.calls[0];
   return {
@@ -315,6 +315,38 @@ describe('errores del proveedor', () => {
     await expect(extractStructured(claudeArgs)).rejects.toThrow(
       'El servicio de lectura no pudo procesar este archivo. Probá con otra foto o PDF, o cargala a mano. Si pasa con todos los archivos, avisale al administrador.'
     );
+  });
+
+  it.each([
+    [400, 'invalid_request_error', 'Your credit balance is too low to access the Anthropic API.', undefined, 'CREDIT_BALANCE'],
+    [400, 'invalid_request_error', 'You have reached your specified API usage limits. You will regain access on 2027-01-01.', undefined, 'SPEND_LIMIT'],
+    [400, 'invalid_request_error', 'You have reached your specified workspace API usage limits.', undefined, 'SPEND_LIMIT'],
+    [429, 'rate_limit_error', 'You have reached your API usage limits.', { error_code: 'enforced_spend_limit_reached' }, 'SPEND_LIMIT'],
+    [402, 'billing_error', 'Billing error', undefined, 'BILLING'],
+  ])('%s %s por la cuenta es ACCOUNT_LIMIT y el log dice el motivo sin el mensaje', async (status, type, message, details, reason) => {
+    apiError(status, type, message, details);
+    await expect(extractStructured(claudeArgs)).rejects.toMatchObject({ code: 'ACCOUNT_LIMIT' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(log.error).toHaveBeenCalledWith(expect.any(String), {
+      data: expect.objectContaining({ result: 'ACCOUNT_LIMIT', reason, status }),
+    });
+    expect(JSON.stringify(log.error.mock.calls)).not.toContain(message);
+  });
+
+  it('el mensaje de cuenta sin crédito no le echa la culpa al archivo', async () => {
+    apiError(400, 'invalid_request_error', 'Your credit balance is too low to access the Anthropic API.');
+    await expect(extractStructured(claudeArgs)).rejects.toThrow(
+      'La cuenta del proveedor de IA no tiene crédito disponible o alcanzó su límite de gasto. Avisale al administrador: se revisa en la consola del proveedor.'
+    );
+  });
+
+  it('otro 400 queda como FILE_NOT_ACCEPTED con motivo INVALID_REQUEST y el código de error', async () => {
+    apiError(400, 'invalid_request_error', SECRET, { error_code: 'media_processing_failed' });
+    await expect(extractStructured(claudeArgs)).rejects.toMatchObject({ code: 'FILE_NOT_ACCEPTED' });
+    expect(log.error).toHaveBeenCalledWith(expect.any(String), {
+      data: expect.objectContaining({ reason: 'INVALID_REQUEST', errorCode: 'media_processing_failed' }),
+    });
+    expect(JSON.stringify(log.error.mock.calls)).not.toContain(SECRET);
   });
 
   it('un corte de red o una respuesta que no es un mensaje es PROVIDER_ERROR', async () => {

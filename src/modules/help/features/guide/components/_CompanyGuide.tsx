@@ -241,6 +241,12 @@ export function _CompanyGuide() {
             botón <strong>Cargar desde archivo</strong> de compras y ventas aparece deshabilitado.
             Los archivos se envían al servicio elegido para leerlos.
           </p>
+          <p className="text-sm text-muted-foreground">
+            <strong>Probar conexión</strong> verifica la clave, pero no el saldo de la cuenta. Si al
+            leer un archivo aparece <em>“La cuenta del proveedor de IA no tiene crédito disponible o
+            alcanzó su límite de gasto”</em>, cargá crédito o subí el límite de gasto en la consola
+            del proveedor (en Claude: platform.claude.com, sección de facturación).
+          </p>
         </CardContent>
       </Card>
 

@@ -11,6 +11,7 @@ export type DocumentAiErrorCode =
   | 'IMAGE_TOO_LARGE'
   | 'REFUSED'
   | 'FILE_NOT_ACCEPTED'
+  | 'ACCOUNT_LIMIT'
   | 'PROVIDER_ERROR';
 
 export const DOCUMENT_AI_MESSAGES: Record<DocumentAiErrorCode, string> = {
@@ -28,6 +29,8 @@ export const DOCUMENT_AI_MESSAGES: Record<DocumentAiErrorCode, string> = {
   REFUSED: 'El modelo rechazó este archivo y no devolvió datos.',
   FILE_NOT_ACCEPTED:
     'El servicio de lectura no pudo procesar este archivo. Probá con otra foto o PDF, o cargala a mano. Si pasa con todos los archivos, avisale al administrador.',
+  ACCOUNT_LIMIT:
+    'La cuenta del proveedor de IA no tiene crédito disponible o alcanzó su límite de gasto. Avisale al administrador: se revisa en la consola del proveedor.',
   PROVIDER_ERROR: 'El servicio de lectura no respondió. Probá de nuevo en unos minutos.',
 };
 
