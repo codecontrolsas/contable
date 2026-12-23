@@ -95,14 +95,24 @@ export async function askGrok<T extends z.ZodType>(
     },
     { signal }
   );
-  const refused = response.output.some(
-    (item) => item.type === 'message' && item.content.some((part) => part.type === 'refusal')
-  );
+  // Una respuesta fallida no sirve ni reintentada: PROVIDER_ERROR (sin mensaje del proveedor).
+  if (response.status === 'failed') throw new Error('La respuesta de Grok falló');
+  const messages = response.output.flatMap((item) => (item.type === 'message' ? [item] : []));
+  const refused = messages.some((item) => item.content.some((part) => part.type === 'refusal'));
+  const filtered = response.incomplete_details?.reason === 'content_filter';
+  // Si el SDK no completó `output_text`, se arma con los textos de los mensajes.
+  const text =
+    response.output_text ||
+    messages
+      .flatMap((item) => item.content)
+      .map((part) => (part.type === 'output_text' ? part.text : ''))
+      .join('');
   return {
-    stopReason: response.status === 'incomplete' ? 'max_tokens' : refused ? 'refusal' : 'end_turn',
+    stopReason:
+      response.status === 'incomplete' && !filtered ? 'max_tokens' : refused || filtered ? 'refusal' : 'end_turn',
     usage: response.usage
       ? { input_tokens: response.usage.input_tokens, output_tokens: response.usage.output_tokens }
       : undefined,
-    text: response.output_text,
+    text,
   };
 }

@@ -256,13 +256,32 @@ function classifyError(error: unknown): { code: DocumentAiErrorCode; reason?: st
   return { code: 'PROVIDER_ERROR' };
 }
 
+/** Nombre fijo (no depende de los nombres de clase del bundle) de un error del SDK de OpenAI. */
+function openAiErrorName(error: InstanceType<typeof OpenAI.APIError>): string {
+  const classes = [
+    [OpenAI.APIConnectionTimeoutError, 'APIConnectionTimeoutError'],
+    [OpenAI.APIConnectionError, 'APIConnectionError'],
+    [OpenAI.APIUserAbortError, 'APIUserAbortError'],
+    [OpenAI.BadRequestError, 'BadRequestError'],
+    [OpenAI.AuthenticationError, 'AuthenticationError'],
+    [OpenAI.PermissionDeniedError, 'PermissionDeniedError'],
+    [OpenAI.NotFoundError, 'NotFoundError'],
+    [OpenAI.ConflictError, 'ConflictError'],
+    [OpenAI.UnprocessableEntityError, 'UnprocessableEntityError'],
+    [OpenAI.RateLimitError, 'RateLimitError'],
+    [OpenAI.InternalServerError, 'InternalServerError'],
+  ] as const;
+  return classes.find(([cls]) => error instanceof cls)?.[1] ?? 'APIError';
+}
+
 /** Nombre del error para el log, sin su mensaje. */
 function errorTypeOf(error: unknown, deadline: AbortSignal): string {
   const answered =
     (error instanceof Anthropic.APIError || error instanceof OpenAI.APIError) && error.status !== undefined;
   if (deadline.aborted && !answered) return 'DeadlineExceeded';
-  // Los errores del SDK de OpenAI no fijan `name`: sale de su clase (BadRequestError, etc.).
-  if (error instanceof OpenAI.APIError) return error.constructor.name;
+  // Los errores del SDK de OpenAI no fijan `name`, y los nombres de clase pueden minificarse: se
+  // deriva con instanceof.
+  if (error instanceof OpenAI.APIError) return openAiErrorName(error);
   return error instanceof Error ? error.name : 'desconocido';
 }
 

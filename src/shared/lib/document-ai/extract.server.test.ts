@@ -424,6 +424,26 @@ describe('extractStructured con Grok', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('incompleta por filtro de contenido = REFUSED, sin reintentar', async () => {
+    reply(grokReply('', { status: 'incomplete', incomplete_details: { reason: 'content_filter' } }));
+    await expect(extractStructured(grokArgs)).rejects.toMatchObject({ code: 'REFUSED' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("status 'failed' = PROVIDER_ERROR, sin reintentar y sin el mensaje del proveedor", async () => {
+    reply(grokReply('', { status: 'failed', error: { code: 'server_error', message: SECRET } }));
+    await expect(extractStructured(grokArgs)).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(log.error.mock.calls)).not.toContain(SECRET);
+  });
+
+  it('arma el texto con los mensajes si output_text no viene', async () => {
+    const body = grokReply(JSON.stringify(validRaw));
+    // Sin object: 'response' el SDK no completa output_text.
+    reply({ ...body, object: undefined, output_text: '' });
+    await expect(extractStructured(grokArgs)).resolves.toEqual(validRaw);
+  });
+
   it('rechazo = REFUSED, sin reintentar', async () => {
     reply(
       grokReply('', {
@@ -570,6 +590,22 @@ describe('tiempo máximo', () => {
     );
     await expectDeadlineError(args);
     expect(timeout).toHaveBeenCalledWith(120_000);
+  });
+
+  it('corta un pedido de Grok que nunca responde', { timeout: 1000 }, async () => {
+    shortDeadline();
+    fetchMock.mockImplementation(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+        })
+    );
+    const args = {
+      ...base,
+      config: { provider: 'xai' as const, model: 'grok-4.7', apiKey: 'clave-xai' },
+      input: { kind: 'text' as const, text: SECRET },
+    };
+    await expectDeadlineError(args as unknown as typeof minimaxArgs);
   });
 
   it('corta la espera de retry-after del SDK', { timeout: 1000 }, async () => {
