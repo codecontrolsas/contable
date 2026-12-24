@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const ensureRenewalOpportunities = vi.fn(async () => 0);
 const stopSequenceRuns = vi.fn(async () => 0);
+const autoStartSequence = vi.fn(async () => null);
+const recordCrmEvent = vi.fn(async () => undefined);
 
 const db = {
   contractor: { findFirst: vi.fn() },
@@ -11,7 +13,7 @@ const db = {
     updateMany: vi.fn(),
     deleteMany: vi.fn(),
   },
-  crmOpportunity: { count: vi.fn(), updateMany: vi.fn() },
+  crmOpportunity: { count: vi.fn(), updateMany: vi.fn(), findMany: vi.fn(async () => [] as { id: string; name?: string }[]) },
   $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn(db)),
 };
 
@@ -23,7 +25,8 @@ vi.mock('@/shared/lib/company', () => ({ getActiveCompanyId: vi.fn(async () => '
 vi.mock('@/shared/lib/current-user', () => ({ getCurrentUserId: vi.fn(async () => 'u1') }));
 vi.mock('@/shared/lib/permissions', () => ({ checkPermission: vi.fn(async () => undefined) }));
 vi.mock('@/shared/lib/followup/renewals.server', () => ({ ensureRenewalOpportunities }));
-vi.mock('@/shared/lib/followup/sequences.server', () => ({ stopSequenceRuns }));
+vi.mock('@/shared/lib/followup/sequences.server', () => ({ stopSequenceRuns, autoStartSequence }));
+vi.mock('@/shared/lib/followup/events.server', () => ({ recordCrmEvent }));
 
 const { createSubscription, updateSubscription, reactivateSubscription, cancelSubscription, deleteSubscription } = await import('./actions.server');
 
@@ -148,11 +151,61 @@ describe('reactivateSubscription', () => {
     expect(db.$transaction).toHaveBeenCalledTimes(1);
   });
 
+  it('con una renovación abierta arranca su secuencia de renovación en la misma transacción', async () => {
+    db.crmSubscription.findFirst.mockResolvedValue(existing({ status: 'NOT_RENEWED' }));
+    db.crmOpportunity.findMany.mockResolvedValueOnce([{ id: 'o1' }]);
+    await reactivateSubscription('s1', '2028-01-13');
+    expect(autoStartSequence).toHaveBeenCalledWith(db, {
+      companyId: 'c1',
+      trigger: 'RENEWAL',
+      target: { contractorId: 'k1', opportunityId: 'o1', subscriptionId: 's1' },
+      renewalEndKey: '2028-01-13',
+      today: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      createdBy: 'u1',
+    });
+    expect(db.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('sin renovación abierta no arranca nada (ensureRenewalOpportunities crea una con su arranque)', async () => {
+    db.crmSubscription.findFirst.mockResolvedValue(existing({ status: 'CANCELLED' }));
+    await reactivateSubscription('s1', '2028-01-13');
+    expect(autoStartSequence).not.toHaveBeenCalled();
+    expect(ensureRenewalOpportunities).toHaveBeenCalledWith('c1');
+  });
+
   it('un abono vigente no se reactiva', async () => {
     db.crmSubscription.findFirst.mockResolvedValue(existing());
     const result = await reactivateSubscription('s1', '2028-01-13');
     expect(result.ok).toBe(false);
     expect(db.crmSubscription.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('cancelSubscription (renovación abierta)', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('cierra la renovación abierta como perdida (Otro) con su evento, en la transacción', async () => {
+    db.crmSubscription.findFirst.mockResolvedValue(existing());
+    db.crmOpportunity.findMany.mockResolvedValueOnce([{ id: 'o1', name: 'Renovación — Mantenimiento 2027' }]);
+    await cancelSubscription('s1');
+    expect(db.crmOpportunity.updateMany).toHaveBeenCalledWith({
+      where: { id: 'o1', companyId: 'c1', stage: { notIn: ['WON', 'LOST'] } },
+      data: expect.objectContaining({ stage: 'LOST', lossReason: 'OTHER' }),
+    });
+    expect(recordCrmEvent).toHaveBeenCalledWith(
+      db,
+      expect.objectContaining({
+        opportunityId: 'o1',
+        event: 'OPPORTUNITY_LOST',
+        summary: 'Oportunidad perdida: Renovación — Mantenimiento 2027 (Otro)',
+      })
+    );
+  });
+
+  it('sin renovación abierta no toca oportunidades', async () => {
+    db.crmSubscription.findFirst.mockResolvedValue(existing());
+    await cancelSubscription('s1');
+    expect(db.crmOpportunity.updateMany).not.toHaveBeenCalled();
   });
 });
 

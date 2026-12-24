@@ -1,12 +1,14 @@
 'use server';
 
 import { getCurrentUserId } from '@/shared/lib/current-user';
-import { dateFromKey, dateKey } from '@/shared/lib/followup';
+import { dateFromKey, dateKey, todayKey } from '@/shared/lib/followup';
+import { recordCrmEvent } from '@/shared/lib/followup/events.server';
 import { ensureRenewalOpportunities } from '@/shared/lib/followup/renewals.server';
-import { stopSequenceRuns } from '@/shared/lib/followup/sequences.server';
+import { autoStartSequence, stopSequenceRuns } from '@/shared/lib/followup/sequences.server';
 import { checkPermission } from '@/shared/lib/permissions';
 import { prisma } from '@/shared/lib/prisma';
 import { UserFacingError, type ActionResult } from '@/shared/utils/action-result';
+import { lossReasonLabels } from '@/shared/utils/mappers';
 import { followupResult, requireCompanyId } from '@/modules/commercial/features/followup/helpers.server';
 import { revalidateFollowup } from '@/modules/commercial/features/followup/revalidate.server';
 import { subscriptionInputSchema, subscriptionEndDateSchema, type SubscriptionInput } from './validators';
@@ -101,6 +103,7 @@ export async function reactivateSubscription(id: string, endDate: string): Promi
     if (existing.status === 'ACTIVE') throw new UserFacingError('El abono ya está vigente');
     const previousEnd = dateKey(existing.endDate);
     if (newEnd <= previousEnd) throw new UserFacingError(REACTIVATE_ERROR);
+    const createdBy = (await getCurrentUserId()) ?? '';
     try {
       await prisma.$transaction(async (tx) => {
         await tx.crmSubscription.updateMany({
@@ -112,6 +115,22 @@ export async function reactivateSubscription(id: string, endDate: string): Promi
           where: { companyId, subscriptionId: id, stage: { notIn: ['WON', 'LOST'] } },
           data: { renewalOfEndDate: dateFromKey(newEnd), expectedCloseDate: dateFromKey(newEnd) },
         });
+        // La renovación que sigue abierta arranca su secuencia para el nuevo vencimiento
+        // (si no queda ninguna, ensureRenewalOpportunities crea una nueva con su arranque automático)
+        const open = await tx.crmOpportunity.findMany({
+          where: { companyId, subscriptionId: id, stage: { notIn: ['WON', 'LOST'] } },
+          select: { id: true },
+        });
+        for (const opportunity of open) {
+          await autoStartSequence(tx, {
+            companyId,
+            trigger: 'RENEWAL',
+            target: { contractorId: existing.contractorId, opportunityId: opportunity.id, subscriptionId: id },
+            renewalEndKey: newEnd,
+            today: todayKey(),
+            createdBy,
+          });
+        }
       });
     } catch (error) {
       if (isUniqueViolation(error)) throw new UserFacingError(DUPLICATE_RENEWAL_ERROR);
@@ -122,7 +141,7 @@ export async function reactivateSubscription(id: string, endDate: string): Promi
   }, 'Error al reactivar el abono', { id, endDate });
 }
 
-/** Baja: queda CANCELLED (se conserva la historia) y se detienen sus secuencias. */
+/** Baja: queda CANCELLED (se conserva la historia), se detienen sus secuencias y su renovación abierta se cierra como perdida. */
 export async function cancelSubscription(id: string): Promise<ActionResult<void>> {
   await checkPermission('commercial.subscriptions', 'delete', { redirect: true });
   return followupResult(async () => {
@@ -132,6 +151,25 @@ export async function cancelSubscription(id: string): Promise<ActionResult<void>
     await prisma.$transaction(async (tx) => {
       await tx.crmSubscription.updateMany({ where: { id, companyId }, data: { status: 'CANCELLED' } });
       await stopSequenceRuns(tx, { companyId, where: { subscriptionId: id }, reason: 'SUBSCRIPTION_CLOSED', createdBy });
+      const open = await tx.crmOpportunity.findMany({
+        where: { companyId, subscriptionId: id, stage: { notIn: ['WON', 'LOST'] } },
+        select: { id: true, name: true },
+      });
+      const now = new Date();
+      for (const opportunity of open) {
+        await tx.crmOpportunity.updateMany({
+          where: { id: opportunity.id, companyId, stage: { notIn: ['WON', 'LOST'] } },
+          data: { stage: 'LOST', stageChangedAt: now, closedAt: now, lossReason: 'OTHER', lossNote: 'Abono dado de baja' },
+        });
+        await recordCrmEvent(tx, {
+          companyId,
+          contractorId: existing.contractorId,
+          opportunityId: opportunity.id,
+          event: 'OPPORTUNITY_LOST',
+          summary: `Oportunidad perdida: ${opportunity.name} (${lossReasonLabels.OTHER})`,
+          createdBy,
+        });
+      }
     });
     revalidateFollowup({ leadId: null, contractorId: existing.contractorId });
   }, 'Error al dar de baja el abono', { id });
