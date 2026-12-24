@@ -8,7 +8,12 @@ import type { FollowupDb } from './types';
 /** Verifica que la oportunidad sea de la empresa y del mismo lead o cliente que la entidad que la referencia. */
 export async function assertOpportunityOwner(
   db: FollowupDb,
-  input: { companyId: string; opportunityId: string; leadId?: string | null; contractorId?: string | null }
+  input: {
+    companyId: string;
+    opportunityId: string;
+    leadId?: string | null;
+    contractorId?: string | null;
+  }
 ): Promise<void> {
   const opportunity = await db.crmOpportunity.findFirst({
     where: { id: input.opportunityId, companyId: input.companyId },
@@ -16,7 +21,8 @@ export async function assertOpportunityOwner(
   });
   const sameLead = !!input.leadId && opportunity?.leadId === input.leadId;
   const sameClient = !!input.contractorId && opportunity?.contractorId === input.contractorId;
-  if (!opportunity || (!sameLead && !sameClient)) throw new UserFacingError('La oportunidad no es de esta empresa');
+  if (!opportunity || (!sameLead && !sameClient))
+    throw new UserFacingError('La oportunidad no es de esta empresa');
 }
 
 /**

@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
 import type { Prisma } from '@/generated/prisma/client';
+import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 vi.mock('@/shared/lib/prisma', () => ({ prisma: {} }));
@@ -53,7 +53,9 @@ describe('transferLeadFollowupToClient', () => {
   it('registra el evento LEAD_CONVERTED con ambos ids', async () => {
     const tx = makeTx();
     await transferLeadFollowupToClient(tx as unknown as Prisma.TransactionClient, input);
-    const data = (tx.crmActivity.create.mock.calls[0] as unknown as [{ data: Record<string, unknown> }])[0].data;
+    const data = (
+      tx.crmActivity.create.mock.calls[0] as unknown as [{ data: Record<string, unknown> }]
+    )[0].data;
     expect(data).toMatchObject({
       systemEvent: 'LEAD_CONVERTED',
       leadId: 'l1',

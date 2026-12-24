@@ -10,7 +10,10 @@ function makeDb(lead: unknown, contractor: unknown) {
   const leadFind = vi.fn(async () => lead);
   const contractorFind = vi.fn(async () => contractor);
   return {
-    db: { lead: { findFirst: leadFind }, contractor: { findFirst: contractorFind } } as unknown as FollowupDb,
+    db: {
+      lead: { findFirst: leadFind },
+      contractor: { findFirst: contractorFind },
+    } as unknown as FollowupDb,
     leadFind,
     contractorFind,
   };
@@ -23,7 +26,9 @@ describe('resolveTargetIds', () => {
       leadId: 'l1',
       contractorId: 'k1',
     });
-    expect(leadFind).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'l1', companyId: 'c1' } }));
+    expect(leadFind).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'l1', companyId: 'c1' } })
+    );
   });
 
   it('un lead sin convertir devuelve contractorId null', async () => {
@@ -44,8 +49,12 @@ describe('resolveTargetIds', () => {
 
   it('lanza si el lead o el cliente no pertenecen a la empresa', async () => {
     const { db } = makeDb(null, null);
-    await expect(resolveTargetIds(db, 'c1', { kind: 'lead', id: 'x' })).rejects.toThrow('Lead no encontrado');
-    await expect(resolveTargetIds(db, 'c1', { kind: 'client', id: 'x' })).rejects.toThrow('Cliente no encontrado');
+    await expect(resolveTargetIds(db, 'c1', { kind: 'lead', id: 'x' })).rejects.toThrow(
+      'Lead no encontrado'
+    );
+    await expect(resolveTargetIds(db, 'c1', { kind: 'client', id: 'x' })).rejects.toThrow(
+      'Cliente no encontrado'
+    );
   });
 });
 
