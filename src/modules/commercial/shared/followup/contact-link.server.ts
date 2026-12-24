@@ -76,3 +76,53 @@ export async function unlinkContactFromOwner(
   });
   if (contact.isPrimary) await promoteOldestContact(db, { companyId: input.companyId, owner: contact, excludeId: contact.id });
 }
+
+export type ContactFormInput = {
+  firstName: string;
+  lastName: string;
+  email?: string;
+  phone?: string;
+  position?: string;
+};
+
+/**
+ * Aplica a un lead o cliente existente lo que pide su formulario sobre el contacto principal:
+ * desvincularlo (el siguiente lo reemplaza), vincular otro contacto existente como principal
+ * o crear/editar el principal con los datos del formulario. Debe correr dentro de una transacción.
+ */
+export async function applyEntityContactChanges(
+  db: FollowupDb,
+  input: {
+    companyId: string;
+    owner: ContactOwner;
+    currentPrimaryId: string | null;
+    unlinkContact?: boolean;
+    contactId?: string;
+    contact?: ContactFormInput;
+  },
+): Promise<void> {
+  const { companyId, owner, currentPrimaryId } = input;
+  if (input.unlinkContact && currentPrimaryId) {
+    await unlinkContactFromOwner(db, { companyId, contactId: currentPrimaryId });
+  } else if (input.contactId) {
+    if (input.contactId === currentPrimaryId) return;
+    // Primero el elegido (desmarca al anterior), después se suelta al anterior: así no se promueve a nadie de más
+    await linkContactToOwner(db, { companyId, contactId: input.contactId, owner, primary: 'force' });
+    if (currentPrimaryId) await unlinkContactFromOwner(db, { companyId, contactId: currentPrimaryId });
+  } else if (input.contact) {
+    const fields = {
+      firstName: input.contact.firstName,
+      lastName: input.contact.lastName,
+      email: input.contact.email || null,
+      phone: input.contact.phone || null,
+      position: input.contact.position || null,
+    };
+    if (currentPrimaryId) {
+      await db.contact.update({ where: { id: currentPrimaryId }, data: fields });
+    } else {
+      await db.contact.create({
+        data: { companyId, ...fields, leadId: owner.leadId ?? null, contractorId: owner.contractorId ?? null, isPrimary: true },
+      });
+    }
+  }
+}

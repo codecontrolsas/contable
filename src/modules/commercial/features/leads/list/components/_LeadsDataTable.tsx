@@ -128,7 +128,7 @@ export function _LeadsDataTable({
         externalCounts: facetCounts?.status ? new Map(Object.entries(facetCounts.status)) : undefined,
       },
       {
-        columnId: 'followup',
+        columnId: 'nextStep',
         title: 'Seguimiento',
         options: [
           { value: 'overdue', label: 'Vencidos' },

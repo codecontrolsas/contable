@@ -13,6 +13,8 @@ import { buildFollowupFilterWhere } from './followup-filter';
 import { recordCrmEvent } from '@/modules/commercial/shared/followup/events.server';
 import { transferLeadFollowupToClient } from '@/modules/commercial/shared/followup/transfer.server';
 import { revalidatePath } from 'next/cache';
+import { UserFacingError } from '@/shared/utils/action-result';
+import { applyEntityContactChanges, linkContactToOwner } from '@/modules/commercial/shared/followup/contact-link.server';
 
 interface GetLeadsParams {
   page?: number;
@@ -32,7 +34,7 @@ export async function getLeads(params: GetLeadsParams = {}) {
   if (!companyId) throw new Error('No hay empresa activa');
 
   try {
-    const filtersWhere = buildFiltersWhere(filters, { status: 'status' }, { exclude: ['name', 'email', 'phone', 'createdAt'] });
+    const filtersWhere = buildFiltersWhere(filters, { status: 'status' }, { exclude: ['name', 'email', 'phone', 'createdAt', 'nextStep'] });
 
     // Filtros de texto
     const textFields = ['name', 'email', 'phone'] as const;
@@ -45,7 +47,8 @@ export async function getLeads(params: GetLeadsParams = {}) {
     // Filtro de rango de fecha
     const dateFiltersWhere = buildDateRangeFiltersWhere(filters, ['createdAt']);
 
-    const followupValues = filters.followup ?? [];
+    // El facet "Seguimiento" vive en la columna 'nextStep' de la tabla
+    const followupValues = filters.nextStep ?? [];
     const today = dateFromKey(todayKey());
 
     const where = {
@@ -231,7 +234,7 @@ export async function createLead(input: CreateLeadInput) {
   if (!companyId) throw new Error('No hay empresa activa');
 
   try {
-    // Contacto nuevo: se crea como principal. Contacto existente: se vincula al terminar.
+    // Contacto nuevo: se crea como principal. Contacto existente: se vincula (de esta empresa) en la misma transacción.
     const contactData = input.contactId
       ? undefined
       : input.contact
@@ -248,33 +251,32 @@ export async function createLead(input: CreateLeadInput) {
           }
         : undefined;
 
-    const lead = await prisma.lead.create({
-      data: {
-        companyId,
-        name: input.name,
-        taxId: input.taxId || null,
-        email: input.email || null,
-        phone: input.phone || null,
-        address: input.address || null,
-        notes: input.notes || null,
-        contacts: contactData,
-      },
-      select: { id: true },
-    });
-
-    if (input.contactId) {
-      await prisma.contact.update({
-        where: { id: input.contactId },
-        data: { leadId: lead.id, isPrimary: true },
+    const lead = await prisma.$transaction(async (tx) => {
+      const created = await tx.lead.create({
+        data: {
+          companyId,
+          name: input.name,
+          taxId: input.taxId || null,
+          email: input.email || null,
+          phone: input.phone || null,
+          address: input.address || null,
+          notes: input.notes || null,
+          contacts: contactData,
+        },
+        select: { id: true },
       });
-    }
+      if (input.contactId) {
+        await linkContactToOwner(tx, { companyId, contactId: input.contactId, owner: { leadId: created.id }, primary: 'ifNone' });
+      }
+      return created;
+    });
 
     revalidatePath('/dashboard/company/commercial/leads');
     revalidatePath('/dashboard/company/commercial/contacts');
     return lead;
   } catch (error) {
     logger.error('Error creating lead', { data: { error, input } });
-    throw new Error('Error al crear el lead');
+    throw error instanceof UserFacingError ? error : new Error('Error al crear el lead');
   }
 }
 
@@ -312,54 +314,15 @@ export async function updateLead(id: string, input: UpdateLeadInput) {
     const primaryContact = existing.contacts[0] ?? null;
 
     // El contacto principal es el que ven las pantallas; los demás quedan intactos
-    if (input.unlinkContact && primaryContact) {
-      // Desvincular el principal (solo desvincula, no elimina)
-      await prisma.contact.update({
-        where: { id: primaryContact.id },
-        data: { leadId: null, isPrimary: false },
-      });
-    } else if (input.contactId) {
-      // Vincular un contacto existente diferente como principal
-      if (primaryContact && primaryContact.id !== input.contactId) {
-        await prisma.contact.update({
-          where: { id: primaryContact.id },
-          data: { leadId: null, isPrimary: false },
-        });
-      }
-      await prisma.contact.update({
-        where: { id: input.contactId },
-        data: { leadId: id, isPrimary: true },
-      });
-    } else if (input.contact) {
-      // Crear o actualizar el contacto principal inline
-      if (primaryContact) {
-        await prisma.contact.update({
-          where: { id: primaryContact.id },
-          data: {
-            firstName: input.contact.firstName,
-            lastName: input.contact.lastName,
-            email: input.contact.email || null,
-            phone: input.contact.phone || null,
-            position: input.contact.position || null,
-          },
-        });
-      } else {
-        await prisma.contact.create({
-          data: {
-            companyId,
-            firstName: input.contact.firstName,
-            lastName: input.contact.lastName,
-            email: input.contact.email || null,
-            phone: input.contact.phone || null,
-            position: input.contact.position || null,
-            leadId: id,
-            isPrimary: true,
-          },
-        });
-      }
-    }
-
     const lead = await prisma.$transaction(async (tx) => {
+      await applyEntityContactChanges(tx, {
+        companyId,
+        owner: { leadId: id },
+        currentPrimaryId: primaryContact?.id ?? null,
+        unlinkContact: input.unlinkContact,
+        contactId: input.contactId,
+        contact: input.contact,
+      });
       const updated = await tx.lead.update({
         where: { id },
         data: {
