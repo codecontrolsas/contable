@@ -1,5 +1,10 @@
 import { notFound } from 'next/navigation';
 
+import {
+  _EntityContactsPanel,
+  getEntityContacts,
+} from '@/modules/commercial/features/contacts/entity';
+import { FollowupSection } from '@/modules/commercial/features/followup';
 import { PermissionGuard } from '@/shared/components/common/PermissionGuard';
 import { Card, CardContent } from '@/shared/components/ui/card';
 import { UrlTabsContent } from '@/shared/components/ui/url-tabs';
@@ -38,9 +43,16 @@ export async function ClientDetail({ id, searchParams }: Props) {
   let deliveryNotes;
   let attachments;
   let quotes: ClientQuote[] = [];
+  const target = { kind: 'client', id } as const;
 
   // Sin permiso de presupuestos la pestaña queda vacía en lugar de redirigir
   const { allowed: canViewQuotes } = await checkPermission('commercial.quotes', 'view');
+
+  // La pestaña de seguimiento solo aparece con permiso (sin redirigir)
+  const { allowed: canViewFollowup } = await checkPermission('commercial.followup', 'view');
+  const canSeeContacts = canViewFollowup
+    ? (await checkPermission('commercial.contacts', 'view')).allowed
+    : false;
 
   try {
     [client, accountStatement, deliveryNotes, attachments, quotes] = await Promise.all([
@@ -74,6 +86,7 @@ export async function ClientDetail({ id, searchParams }: Props) {
     'deliveries',
     'account',
     'quotes',
+    ...(canViewFollowup ? (['followup'] as const) : []),
     'documents',
   ];
   const currentTab: ClientDetailTab = validTabs.includes(searchParams?.tab as ClientDetailTab)
@@ -90,6 +103,7 @@ export async function ClientDetail({ id, searchParams }: Props) {
           currentTab={currentTab}
           showVehicles={showVehicles}
           showEmployees={showEmployees}
+          showFollowup={canViewFollowup}
         >
           <UrlTabsContent value="general" className="mt-6">
             <_GeneralInfoTab client={client} />
@@ -118,6 +132,22 @@ export async function ClientDetail({ id, searchParams }: Props) {
           <UrlTabsContent value="quotes" className="mt-6">
             <_QuotesTab clientId={client.id} quotes={quotes} />
           </UrlTabsContent>
+
+          {canViewFollowup && (
+            <UrlTabsContent value="followup" className="mt-6">
+              <FollowupSection
+                target={target}
+                contactsSlot={
+                  canSeeContacts ? (
+                    <_EntityContactsPanel
+                      target={target}
+                      contacts={await getEntityContacts(target)}
+                    />
+                  ) : null
+                }
+              />
+            </UrlTabsContent>
+          )}
 
           <UrlTabsContent value="documents" className="mt-6">
             <_DocumentsTab clientId={client.id} attachments={attachments} />
