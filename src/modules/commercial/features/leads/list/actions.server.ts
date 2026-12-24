@@ -354,6 +354,9 @@ export async function updateLead(id: string, input: UpdateLeadInput) {
           summary: `Estado: ${leadStatusLabels[existing.status]} → ${leadStatusLabels[input.status]}`,
           createdBy,
         });
+        if (input.status === 'REJECTED') {
+          await stopSequenceRuns(tx, { companyId, where: { leadId: id }, reason: 'LEAD_REJECTED', createdBy });
+        }
       }
       return updated;
     });

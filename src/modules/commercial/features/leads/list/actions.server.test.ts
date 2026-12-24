@@ -64,6 +64,14 @@ describe('leads: eventos del historial', () => {
     expect(stopSequenceRuns).not.toHaveBeenCalled();
   });
 
+  it('updateLead a REJECTED detiene las secuencias del lead; a otro estado no', async () => {
+    await updateLead('l1', { name: 'Acme', status: 'REJECTED' });
+    expect(stopSequenceRuns).toHaveBeenCalledWith(tx, { companyId: 'c1', where: { leadId: 'l1' }, reason: 'LEAD_REJECTED', createdBy: 'u1' });
+    stopSequenceRuns.mockClear();
+    await updateLead('l1', { name: 'Acme', status: 'CONTACTED' });
+    expect(stopSequenceRuns).not.toHaveBeenCalled();
+  });
+
   it('createLead arranca la secuencia LEAD_CREATED del lead nuevo dentro de la transacción', async () => {
     await createLead({ name: 'Acme' } as Parameters<typeof createLead>[0]);
     expect(autoStartSequence).toHaveBeenCalledWith(
