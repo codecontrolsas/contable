@@ -24,6 +24,7 @@ import type { LeadStatus } from '@/generated/prisma/enums';
 import { _ConvertLeadModal } from '../../list/components/_ConvertLeadModal';
 import { _LeadFormModal } from '../../list/components/_LeadFormModal';
 import { updateLeadStatus } from '../../list/actions.server';
+import { _LeadDetails } from './_LeadDetails';
 import type { LeadDetailData } from '../actions.server';
 
 interface Props {
@@ -92,6 +93,7 @@ export function _LeadHeader({ lead }: Props) {
               )
             )}
           </div>
+          <_LeadDetails lead={lead} />
         </div>
       </div>
 
