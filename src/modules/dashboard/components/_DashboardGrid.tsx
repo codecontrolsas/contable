@@ -25,6 +25,8 @@ import { _PaymentMethodsWidget } from './_PaymentMethodsWidget';
 import { _TopDebtsWidget } from './_TopDebtsWidget';
 import { _TopProductsWidget } from './_TopProductsWidget';
 import { _UpcomingDueDatesWidget } from './_UpcomingDueDatesWidget';
+import { _FollowupWidget } from './_FollowupWidget';
+import type { FollowupSummary } from '../followup-summary';
 import { _CriticalStockList } from './_CriticalStockList';
 import { _AlertsList } from './_AlertsList';
 
@@ -130,6 +132,7 @@ interface DashboardGridProps {
   weeklySales: WeeklySalesData[];
   paymentMethods: PaymentMethodItem[];
   upcomingDueDates: DueItem[];
+  followup: FollowupSummary | null;
   displayPeriod: string;
   periodLabel: string;
   rangeLabel: string;
@@ -155,6 +158,7 @@ export function _DashboardGrid({
   weeklySales,
   paymentMethods,
   upcomingDueDates,
+  followup,
   displayPeriod,
   periodLabel,
   rangeLabel,
@@ -420,6 +424,11 @@ export function _DashboardGrid({
             <_UpcomingDueDatesWidget data={upcomingDueDates} defaultOpen={accordionsOpen} />
           )}
         </div>
+      )}
+
+      {/* Seguimiento comercial (solo con permiso y módulo activo) */}
+      {followup && isWidgetVisible('widget-followup') && (
+        <_FollowupWidget data={followup} defaultOpen={accordionsOpen} />
       )}
 
       {/* Bottom Row: Critical Stock + Alerts */}

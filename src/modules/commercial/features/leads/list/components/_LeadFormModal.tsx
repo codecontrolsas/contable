@@ -44,6 +44,12 @@ import {
   type LeadListItem,
 } from '../actions.server';
 
+/** Los datos del lead que usa el formulario: sirven tanto la fila de la tabla como la ficha. */
+export type LeadFormSource = Pick<
+  LeadListItem,
+  'id' | 'name' | 'taxId' | 'email' | 'phone' | 'address' | 'notes' | 'contact'
+>;
+
 const formSchema = z.object({
   name: z.string().min(2, 'El nombre debe tener al menos 2 caracteres'),
   taxId: z.string().optional(),
@@ -66,7 +72,7 @@ type FormData = z.infer<typeof formSchema>;
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  lead?: LeadListItem | null;
+  lead?: LeadFormSource | null;
   onSuccess: () => void;
 }
 

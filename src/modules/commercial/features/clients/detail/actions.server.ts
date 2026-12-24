@@ -23,7 +23,10 @@ export async function getClientDetailById(id: string) {
     const client = await prisma.contractor.findFirst({
       where: { id, companyId },
       include: {
-        contact: {
+        contacts: {
+          where: { isActive: true },
+          orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+          take: 1,
           select: {
             id: true,
             firstName: true,
@@ -76,8 +79,10 @@ export async function getClientDetailById(id: string) {
       }
     }
 
+    const { contacts, ...rest } = client;
     return {
-      ...client,
+      ...rest,
+      contact: contacts[0] ?? null,
       logoUrl,
     };
   } catch (error) {

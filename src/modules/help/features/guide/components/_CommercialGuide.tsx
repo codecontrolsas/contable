@@ -34,6 +34,7 @@ import { _PurchaseInvoiceFromFileGuide } from './_PurchaseInvoiceFromFileGuide';
 import { _SalesInvoiceFromFileGuide } from './_SalesInvoiceFromFileGuide';
 import { _QuotesGuideSection } from './_QuotesGuideSection';
 import { _ArcaGuide } from './_ArcaGuide';
+import { _CrmFollowupGuide } from './_CrmFollowupGuide';
 
 export function _CommercialGuide() {
   return (
@@ -1069,7 +1070,7 @@ export function _CommercialGuide() {
           </p>
           <ol className="list-decimal pl-6 space-y-2 text-muted-foreground">
             <li>
-              Ve a <strong>Comercial → CRM → Leads</strong>
+              Ve a <strong>Comercial → Ventas → Leads</strong>
             </li>
             <li>
               Haz clic en <strong>Nuevo Lead</strong>
@@ -1122,10 +1123,31 @@ export function _CommercialGuide() {
           </ul>
           <p className="text-sm text-muted-foreground mt-3">
             Al convertir un lead, el sistema crea automáticamente un registro de cliente con los
-            datos del lead.
+            datos del lead; el historial, los compromisos, los correos, los contactos y los
+            presupuestos pasan al cliente.
           </p>
+          <p className="mt-3">
+            <strong>Ficha y seguimiento:</strong>
+          </p>
+          <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
+            <li>
+              Haz clic en el nombre del lead para abrir su <strong>ficha</strong>, con el historial, los
+              compromisos, los correos y los contactos.
+            </li>
+            <li>
+              La tabla muestra el <strong>Próximo paso</strong> (con su fecha, en rojo si venció, o el aviso
+              &quot;Sin próximo paso&quot;) y la fecha del <strong>Último contacto</strong>.
+            </li>
+            <li>
+              Usa el filtro de seguimiento para ver solo los leads <strong>Sin próximo paso</strong> o con
+              compromisos <strong>Vencidos</strong>.
+            </li>
+          </ul>
         </CardContent>
       </Card>
+
+      {/* CRM - Seguimiento */}
+      <_CrmFollowupGuide />
 
       {/* CRM - Cotizaciones */}
       <Card>

@@ -6,7 +6,15 @@ import { logger } from '@/shared/lib/logger';
 import { checkPermission } from '@/shared/lib/permissions';
 import { prisma } from '@/shared/lib/prisma';
 import { buildFiltersWhere, buildDateRangeFiltersWhere } from '@/shared/components/common/DataTable/helpers';
+import { getCurrentUserId } from '@/shared/lib/current-user';
+import { leadStatusLabels } from '@/shared/utils/mappers';
+import { dateFromKey, dateKey, todayKey } from '@/shared/lib/followup';
+import { buildFollowupFilterWhere } from './followup-filter';
+import { recordCrmEvent } from '@/modules/commercial/shared/followup/events.server';
+import { transferLeadFollowupToClient } from '@/modules/commercial/shared/followup/transfer.server';
 import { revalidatePath } from 'next/cache';
+import { UserFacingError } from '@/shared/utils/action-result';
+import { applyEntityContactChanges, linkContactToOwner } from '@/modules/commercial/shared/followup/contact-link.server';
 
 interface GetLeadsParams {
   page?: number;
@@ -26,7 +34,7 @@ export async function getLeads(params: GetLeadsParams = {}) {
   if (!companyId) throw new Error('No hay empresa activa');
 
   try {
-    const filtersWhere = buildFiltersWhere(filters, { status: 'status' }, { exclude: ['name', 'email', 'phone', 'createdAt'] });
+    const filtersWhere = buildFiltersWhere(filters, { status: 'status' }, { exclude: ['name', 'email', 'phone', 'createdAt', 'nextStep'] });
 
     // Filtros de texto
     const textFields = ['name', 'email', 'phone'] as const;
@@ -39,9 +47,14 @@ export async function getLeads(params: GetLeadsParams = {}) {
     // Filtro de rango de fecha
     const dateFiltersWhere = buildDateRangeFiltersWhere(filters, ['createdAt']);
 
+    // El facet "Seguimiento" vive en la columna 'nextStep' de la tabla
+    const followupValues = filters.nextStep ?? [];
+    const today = dateFromKey(todayKey());
+
     const where = {
       companyId,
       isActive: true,
+      ...(followupValues.length > 0 && { AND: [buildFollowupFilterWhere(followupValues, today)] }),
       ...(status && { status }),
       ...filtersWhere,
       ...textWhere,
@@ -62,7 +75,10 @@ export async function getLeads(params: GetLeadsParams = {}) {
           notes: true,
           convertedAt: true,
           createdAt: true,
-          contact: {
+          contacts: {
+            where: { isActive: true },
+            orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+            take: 1,
             select: {
               id: true,
               firstName: true,
@@ -78,6 +94,18 @@ export async function getLeads(params: GetLeadsParams = {}) {
               name: true,
             },
           },
+          crmCommitments: {
+            where: { status: 'PENDING', party: 'US' },
+            orderBy: { dueDate: 'asc' },
+            take: 1,
+            select: { description: true, dueDate: true },
+          },
+          crmActivities: {
+            where: { type: { not: 'SYSTEM' } },
+            orderBy: { occurredAt: 'desc' },
+            take: 1,
+            select: { occurredAt: true },
+          },
         },
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * pageSize,
@@ -87,7 +115,14 @@ export async function getLeads(params: GetLeadsParams = {}) {
     ]);
 
     return {
-      data: leads,
+      data: leads.map(({ contacts, crmCommitments, crmActivities, ...lead }) => ({
+        ...lead,
+        contact: contacts[0] ?? null,
+        nextStep: crmCommitments[0]
+          ? { description: crmCommitments[0].description, dueDate: dateKey(crmCommitments[0].dueDate) }
+          : null,
+        lastContactAt: crmActivities[0]?.occurredAt ?? null,
+      })),
       pagination: {
         page,
         pageSize,
@@ -113,7 +148,11 @@ export async function getLeadById(id: string) {
     const lead = await prisma.lead.findFirst({
       where: { id, companyId },
       include: {
-        contact: true,
+        contacts: {
+          where: { isActive: true },
+          orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+          take: 1,
+        },
         convertedToClient: {
           select: {
             id: true,
@@ -124,7 +163,8 @@ export async function getLeadById(id: string) {
     });
 
     if (!lead) throw new Error('Lead no encontrado');
-    return lead;
+    const { contacts, ...rest } = lead;
+    return { ...rest, contact: contacts[0] ?? null };
   } catch (error) {
     logger.error('Error getting lead by id', { data: { error, id } });
     throw error instanceof Error ? error : new Error('Error al obtener el lead');
@@ -194,10 +234,9 @@ export async function createLead(input: CreateLeadInput) {
   if (!companyId) throw new Error('No hay empresa activa');
 
   try {
-    // Si se proporciona contactId, vincular el contacto existente
-    // Si se proporciona contact, crear uno nuevo
+    // Contacto nuevo: se crea como principal. Contacto existente: se vincula (de esta empresa) en la misma transacción.
     const contactData = input.contactId
-      ? { connect: { id: input.contactId } }
+      ? undefined
       : input.contact
         ? {
             create: {
@@ -207,22 +246,29 @@ export async function createLead(input: CreateLeadInput) {
               email: input.contact.email || null,
               phone: input.contact.phone || null,
               position: input.contact.position || null,
+              isPrimary: true,
             },
           }
         : undefined;
 
-    const lead = await prisma.lead.create({
-      data: {
-        companyId,
-        name: input.name,
-        taxId: input.taxId || null,
-        email: input.email || null,
-        phone: input.phone || null,
-        address: input.address || null,
-        notes: input.notes || null,
-        contact: contactData,
-      },
-      select: { id: true },
+    const lead = await prisma.$transaction(async (tx) => {
+      const created = await tx.lead.create({
+        data: {
+          companyId,
+          name: input.name,
+          taxId: input.taxId || null,
+          email: input.email || null,
+          phone: input.phone || null,
+          address: input.address || null,
+          notes: input.notes || null,
+          contacts: contactData,
+        },
+        select: { id: true },
+      });
+      if (input.contactId) {
+        await linkContactToOwner(tx, { companyId, contactId: input.contactId, owner: { leadId: created.id }, primary: 'ifNone' });
+      }
+      return created;
     });
 
     revalidatePath('/dashboard/company/commercial/leads');
@@ -230,7 +276,7 @@ export async function createLead(input: CreateLeadInput) {
     return lead;
   } catch (error) {
     logger.error('Error creating lead', { data: { error, input } });
-    throw new Error('Error al crear el lead');
+    throw error instanceof UserFacingError ? error : new Error('Error al crear el lead');
   }
 }
 
@@ -250,67 +296,63 @@ export async function updateLead(id: string, input: UpdateLeadInput) {
   try {
     const existing = await prisma.lead.findFirst({
       where: { id, companyId },
-      select: { id: true, contact: { select: { id: true } } },
+      select: {
+        id: true,
+        status: true,
+        contacts: {
+          where: { isActive: true },
+          orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+          take: 1,
+          select: { id: true },
+        },
+      },
     });
 
     if (!existing) throw new Error('Lead no encontrado');
+    const createdBy = (await getCurrentUserId()) ?? '';
 
-    // Determinar la operación de contacto
-    let contactData;
-    if (input.unlinkContact && existing.contact) {
-      // Desvincular el contacto actual (solo desvincula, no elimina)
-      contactData = { disconnect: true };
-    } else if (input.contactId) {
-      // Vincular un contacto existente diferente
-      if (existing.contact) {
-        // Primero desvincular el actual, luego conectar el nuevo
-        await prisma.lead.update({
-          where: { id },
-          data: { contact: { disconnect: true } },
+    const primaryContact = existing.contacts[0] ?? null;
+
+    // El contacto principal es el que ven las pantallas; los demás quedan intactos
+    const lead = await prisma.$transaction(async (tx) => {
+      await applyEntityContactChanges(tx, {
+        companyId,
+        owner: { leadId: id },
+        currentPrimaryId: primaryContact?.id ?? null,
+        unlinkContact: input.unlinkContact,
+        contactId: input.contactId,
+        contact: input.contact,
+      });
+      const updated = await tx.lead.update({
+        where: { id },
+        data: {
+          name: input.name,
+          taxId: input.taxId || null,
+          email: input.email || null,
+          phone: input.phone || null,
+          address: input.address || null,
+          notes: input.notes || null,
+          status: input.status,
+        },
+        select: { id: true },
+      });
+
+      if (input.status && input.status !== existing.status) {
+        await recordCrmEvent(tx, {
+          companyId,
+          leadId: id,
+          event: 'LEAD_STATUS_CHANGED',
+          summary: `Estado: ${leadStatusLabels[existing.status]} → ${leadStatusLabels[input.status]}`,
+          createdBy,
         });
       }
-      contactData = { connect: { id: input.contactId } };
-    } else if (input.contact) {
-      // Crear o actualizar contacto inline
-      contactData = existing.contact
-        ? {
-            update: {
-              firstName: input.contact.firstName,
-              lastName: input.contact.lastName,
-              email: input.contact.email || null,
-              phone: input.contact.phone || null,
-              position: input.contact.position || null,
-            },
-          }
-        : {
-            create: {
-              companyId,
-              firstName: input.contact.firstName,
-              lastName: input.contact.lastName,
-              email: input.contact.email || null,
-              phone: input.contact.phone || null,
-              position: input.contact.position || null,
-            },
-          };
-    }
-
-    const lead = await prisma.lead.update({
-      where: { id },
-      data: {
-        name: input.name,
-        taxId: input.taxId || null,
-        email: input.email || null,
-        phone: input.phone || null,
-        address: input.address || null,
-        notes: input.notes || null,
-        status: input.status,
-        contact: contactData,
-      },
-      select: { id: true },
+      return updated;
     });
 
     revalidatePath('/dashboard/company/commercial/leads');
+    revalidatePath(`/dashboard/company/commercial/leads/${id}`);
     revalidatePath('/dashboard/company/commercial/contacts');
+    revalidatePath('/dashboard/company/commercial/followup');
     return lead;
   } catch (error) {
     logger.error('Error updating lead', { data: { error, id, input } });
@@ -329,17 +371,28 @@ export async function updateLeadStatus(id: string, status: LeadStatus) {
   try {
     const existing = await prisma.lead.findFirst({
       where: { id, companyId },
-      select: { id: true },
+      select: { id: true, status: true },
     });
 
     if (!existing) throw new Error('Lead no encontrado');
 
-    await prisma.lead.update({
-      where: { id },
-      data: { status },
-    });
+    if (existing.status !== status) {
+      const createdBy = (await getCurrentUserId()) ?? '';
+      await prisma.$transaction(async (tx) => {
+        await tx.lead.update({ where: { id }, data: { status } });
+        await recordCrmEvent(tx, {
+          companyId,
+          leadId: id,
+          event: 'LEAD_STATUS_CHANGED',
+          summary: `Estado: ${leadStatusLabels[existing.status]} → ${leadStatusLabels[status]}`,
+          createdBy,
+        });
+      });
+    }
 
     revalidatePath('/dashboard/company/commercial/leads');
+    revalidatePath(`/dashboard/company/commercial/leads/${id}`);
+    revalidatePath('/dashboard/company/commercial/followup');
     return { success: true };
   } catch (error) {
     logger.error('Error updating lead status', { data: { error, id, status } });
@@ -364,11 +417,12 @@ export async function convertLeadToClient(id: string, additionalData?: ConvertLe
   try {
     const lead = await prisma.lead.findFirst({
       where: { id, companyId },
-      include: { contact: true },
     });
 
     if (!lead) throw new Error('Lead no encontrado');
     if (lead.status === 'CONVERTED') throw new Error('Este lead ya fue convertido');
+
+    const createdBy = (await getCurrentUserId()) ?? '';
 
     // Crear el cliente en una transacción
     const result = await prisma.$transaction(async (tx) => {
@@ -385,16 +439,13 @@ export async function convertLeadToClient(id: string, additionalData?: ConvertLe
         select: { id: true },
       });
 
-      // 2. Mover el contacto al cliente (si existe)
-      if (lead.contact) {
-        await tx.contact.update({
-          where: { id: lead.contact.id },
-          data: {
-            leadId: null,
-            contractorId: client.id,
-          },
-        });
-      }
+      // 2. Pasar al cliente el seguimiento, los presupuestos y los contactos del lead
+      await transferLeadFollowupToClient(tx, {
+        companyId,
+        leadId: lead.id,
+        contractorId: client.id,
+        createdBy,
+      });
 
       // 3. Actualizar el lead como convertido
       await tx.lead.update({
@@ -411,6 +462,8 @@ export async function convertLeadToClient(id: string, additionalData?: ConvertLe
 
     revalidatePath('/dashboard/company/commercial/leads');
     revalidatePath('/dashboard/company/commercial/clients');
+    revalidatePath(`/dashboard/company/commercial/leads/${id}`);
+    revalidatePath('/dashboard/company/commercial/followup');
 
     return result;
   } catch (error) {
@@ -457,14 +510,21 @@ export async function getLeadFacetCounts() {
   const companyId = await getActiveCompanyId();
   if (!companyId) throw new Error('No hay empresa activa');
 
-  const statusCounts = await prisma.lead.groupBy({
-    by: ['status'],
-    where: { companyId, isActive: true },
-    _count: { status: true },
-  });
+  const today = dateFromKey(todayKey());
+  const base = { companyId, isActive: true };
+  const [statusCounts, overdue, none] = await Promise.all([
+    prisma.lead.groupBy({
+      by: ['status'],
+      where: base,
+      _count: { status: true },
+    }),
+    prisma.lead.count({ where: { ...base, ...buildFollowupFilterWhere(['overdue'], today) } }),
+    prisma.lead.count({ where: { ...base, ...buildFollowupFilterWhere(['none'], today) } }),
+  ]);
 
   return {
     status: Object.fromEntries(statusCounts.map((s) => [s.status, s._count.status])),
+    followup: { overdue, none },
   };
 }
 

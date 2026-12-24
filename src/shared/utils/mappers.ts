@@ -4,6 +4,9 @@
  */
 
 import type {
+  CrmActivityType,
+  CrmCommitmentParty,
+  CrmEmailStatus,
   CostType,
   Currency,
   CustomerTaxCondition,
@@ -13,6 +16,7 @@ import type {
   EmployeeStatus,
   Gender,
   IdentityDocumentType,
+  LeadStatus,
   MaritalStatus,
   SupplierTaxCondition,
   TerminationReason,
@@ -37,6 +41,15 @@ export interface BadgeConfig {
 // ============================================
 // TIPO DE DOCUMENTO DE IDENTIDAD
 // ============================================
+
+export const leadStatusLabels: Record<LeadStatus, string> = {
+  NEW: 'Nuevo',
+  CONTACTED: 'Contactado',
+  NEGOTIATING: 'En negociación',
+  CONVERTED: 'Convertido',
+  REJECTED: 'Rechazado',
+  INACTIVE: 'Inactivo',
+};
 
 export const identityDocumentTypeLabels: Record<IdentityDocumentType, string> = {
   DNI: 'DNI',
@@ -310,3 +323,29 @@ export function getBadgeConfig<T extends string>(
   if (!value) return fallback;
   return badges[value] ?? fallback;
 }
+
+// ============================================
+// CRM - Seguimiento
+// ============================================
+
+export const crmActivityTypeLabels: Record<CrmActivityType, string> = {
+  CALL: 'Llamada',
+  MEETING: 'Reunión',
+  VISIT: 'Visita',
+  EMAIL: 'Correo',
+  WHATSAPP: 'WhatsApp',
+  NOTE: 'Nota',
+  SYSTEM: 'Sistema',
+};
+
+export const crmCommitmentPartyLabels: Record<CrmCommitmentParty, string> = {
+  US: 'Nosotros',
+  THEM: 'Ellos',
+};
+
+export const crmEmailStatusLabels: Record<CrmEmailStatus, string> = {
+  PENDING: 'Por enviar',
+  SENT: 'Enviado',
+  REPLIED: 'Respondido',
+  DISCARDED: 'Descartado',
+};

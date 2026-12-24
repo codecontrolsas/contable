@@ -5,6 +5,11 @@ import { getActiveCompanyId } from '@/shared/lib/company';
 import { logger } from '@/shared/lib/logger';
 import { checkPermission } from '@/shared/lib/permissions';
 import { prisma } from '@/shared/lib/prisma';
+import { getFollowupOverview } from '@/shared/lib/followup/queries.server';
+import { todayKey } from '@/shared/lib/followup';
+import { getActiveCompany } from '@/shared/lib/company';
+import { isModuleActiveForCompany } from '@/shared/lib/modules';
+import { summarizeFollowup, type FollowupSummary } from './followup-summary';
 import { isCreditNoteType, signedVoucherAmount } from '@/shared/utils/share';
 import moment from 'moment';
 import 'moment/locale/es';
@@ -1089,5 +1094,29 @@ export async function getUpcomingDueDates(limit = 10) {
   } catch (error) {
     logger.error('Error al obtener próximos vencimientos', { data: { error, companyId } });
     throw new Error('Error al obtener próximos vencimientos');
+  }
+}
+
+// ============================================
+// SEGUIMIENTO COMERCIAL
+// ============================================
+
+/**
+ * Resumen del seguimiento comercial. Devuelve null (el widget no se muestra) si el usuario no tiene
+ * permiso o si el módulo comercial está desactivado para la empresa.
+ */
+export async function getFollowupWidget(): Promise<FollowupSummary | null> {
+  const permission = await checkPermission('commercial.followup', 'view');
+  if (!permission.allowed) return null;
+
+  const company = await getActiveCompany();
+  if (!company) return null;
+  if (!isModuleActiveForCompany('commercial.followup', company.activeModules ?? [])) return null;
+
+  try {
+    return summarizeFollowup(await getFollowupOverview(company.id, todayKey()));
+  } catch (error) {
+    logger.error('Error al obtener el seguimiento comercial para el dashboard', { data: { error } });
+    return null;
   }
 }

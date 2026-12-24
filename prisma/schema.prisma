@@ -130,6 +130,9 @@ model Company {
   // Módulo Comercial
   leads                     Lead[]
   contacts                  Contact[]
+  crmActivities             CrmActivity[]
+  crmCommitments            CrmCommitment[]
+  crmEmails                 CrmEmail[]
   quotes                    Quote[]
   suppliers                 Supplier[]
   productCategories         ProductCategory[]
@@ -1205,7 +1208,10 @@ model Contractor {
   vehicleAllocations  ContractorVehicle[]
   employeeAllocations ContractorEmployee[]
   convertedFromLeads  Lead[]
-  contact             Contact?
+  contacts            Contact[]
+  crmActivities       CrmActivity[]
+  crmCommitments      CrmCommitment[]
+  crmEmails           CrmEmail[]
   quotes              Quote[]
   salesInvoices       SalesInvoice[]
   receipts            Receipt[]
@@ -1306,8 +1312,11 @@ model Lead {
   convertedToClient   Contractor? @relation(fields: [convertedToClientId], references: [id])
 
   // Contacto principal del lead
-  contact Contact?
-  quotes  Quote[]
+  contacts       Contact[]
+  quotes         Quote[]
+  crmActivities  CrmActivity[]
+  crmCommitments CrmCommitment[]
+  crmEmails      CrmEmail[]
 
   @@unique([companyId, taxId])
   @@map("leads")
@@ -1322,6 +1331,7 @@ model Contact {
   phone     String?
   position  String? // Cargo en la empresa
   isActive  Boolean  @default(true) @map("is_active")
+  isPrimary Boolean  @default(false) @map("is_primary")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -1330,11 +1340,17 @@ model Contact {
   company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   // Un contacto pertenece a un cliente O a un lead (no ambos)
-  contractorId String?     @unique @map("contractor_id") @db.Uuid
+  contractorId String?     @map("contractor_id") @db.Uuid
   contractor   Contractor? @relation(fields: [contractorId], references: [id])
-  leadId       String?     @unique @map("lead_id") @db.Uuid
+  leadId       String?     @map("lead_id") @db.Uuid
   lead         Lead?       @relation(fields: [leadId], references: [id])
 
+  crmActivities  CrmActivity[]
+  crmCommitments CrmCommitment[]
+  crmEmails      CrmEmail[]
+
+  @@index([leadId])
+  @@index([contractorId])
   @@map("contacts")
 }
 
@@ -1391,6 +1407,8 @@ model Quote {
   lines        QuoteLine[]
   versions     QuoteVersion[]
   attachments  QuoteAttachment[]
+  crmActivities CrmActivity[]
+  crmEmails     CrmEmail[]
 
   @@unique([companyId, number])
   @@map("quotes")
@@ -4536,4 +4554,155 @@ model ArcaRequest {
   @@index([companyId, createdAt])
   @@index([invoiceId])
   @@map("arca_requests")
+}
+
+// ============================================
+// CRM - Seguimiento comercial (leads y clientes)
+// ============================================
+
+// Tipo de actividad registrada en la línea de tiempo
+enum CrmActivityType {
+  CALL // Llamada
+  MEETING // Reunión
+  VISIT // Visita
+  EMAIL // Correo
+  WHATSAPP // WhatsApp
+  NOTE // Nota
+  SYSTEM // Evento automático del sistema
+
+  @@map("crm_activity_type")
+}
+
+// Evento automático que genera una actividad SYSTEM
+enum CrmSystemEvent {
+  LEAD_STATUS_CHANGED
+  LEAD_CONVERTED
+  QUOTE_SENT
+  QUOTE_ACCEPTED
+  QUOTE_REJECTED
+  QUOTE_EXPIRED
+  EMAIL_SENT
+  EMAIL_REPLIED
+  COMMITMENT_DONE
+
+  @@map("crm_system_event")
+}
+
+// Quién asumió el compromiso
+enum CrmCommitmentParty {
+  US // Nosotros
+  THEM // Ellos
+
+  @@map("crm_commitment_party")
+}
+
+enum CrmCommitmentStatus {
+  PENDING
+  DONE
+  CANCELLED
+
+  @@map("crm_commitment_status")
+}
+
+enum CrmEmailStatus {
+  PENDING // Por enviar
+  SENT // Enviado
+  REPLIED // Respondido
+  DISCARDED // Descartado
+
+  @@map("crm_email_status")
+}
+
+// Actividad: entrada de la línea de tiempo de un lead o cliente
+model CrmActivity {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  type        CrmActivityType
+  systemEvent CrmSystemEvent? @map("system_event")
+  occurredAt  DateTime        @map("occurred_at")
+  summary     String
+  agreements  String? // Acuerdos / en qué quedamos
+  createdBy   String          @map("created_by")
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+
+  companyId    String      @map("company_id") @db.Uuid
+  company      Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  leadId       String?     @map("lead_id") @db.Uuid
+  lead         Lead?       @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  contractorId String?     @map("contractor_id") @db.Uuid
+  contractor   Contractor? @relation(fields: [contractorId], references: [id], onDelete: SetNull)
+  contactId    String?     @map("contact_id") @db.Uuid
+  contact      Contact?    @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  quoteId      String?     @map("quote_id") @db.Uuid
+  quote        Quote?      @relation(fields: [quoteId], references: [id], onDelete: SetNull)
+  emailId      String?     @map("email_id") @db.Uuid
+  email        CrmEmail?   @relation(fields: [emailId], references: [id], onDelete: SetNull)
+
+  commitments CrmCommitment[]
+
+  @@index([companyId, leadId, occurredAt])
+  @@index([companyId, contractorId, occurredAt])
+  @@map("crm_activities")
+}
+
+// Compromiso con fecha (nuestro o de la contraparte)
+model CrmCommitment {
+  id          String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  description String
+  party       CrmCommitmentParty
+  dueDate     DateTime            @map("due_date") @db.Date
+  status      CrmCommitmentStatus @default(PENDING)
+  completedAt DateTime?           @map("completed_at")
+  createdBy   String              @map("created_by")
+  createdAt   DateTime            @default(now()) @map("created_at")
+  updatedAt   DateTime            @updatedAt @map("updated_at")
+
+  companyId    String       @map("company_id") @db.Uuid
+  company      Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  leadId       String?      @map("lead_id") @db.Uuid
+  lead         Lead?        @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  contractorId String?      @map("contractor_id") @db.Uuid
+  contractor   Contractor?  @relation(fields: [contractorId], references: [id], onDelete: SetNull)
+  contactId    String?      @map("contact_id") @db.Uuid
+  contact      Contact?     @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  activityId   String?      @map("activity_id") @db.Uuid
+  activity     CrmActivity? @relation(fields: [activityId], references: [id], onDelete: SetNull)
+  emailId      String?      @map("email_id") @db.Uuid
+  email        CrmEmail?    @relation(fields: [emailId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, status, dueDate])
+  @@map("crm_commitments")
+}
+
+// Correo redactado (p. ej. por Claude) para copiar y enviar desde el cliente de correo
+model CrmEmail {
+  id           String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  toEmail      String?        @map("to_email")
+  subject      String
+  body         String
+  status       CrmEmailStatus @default(PENDING)
+  sendOn       DateTime?      @map("send_on") @db.Date
+  sentAt       DateTime?      @map("sent_at")
+  repliedAt    DateTime?      @map("replied_at")
+  replySummary String?        @map("reply_summary")
+  createdBy    String         @map("created_by")
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+
+  companyId    String      @map("company_id") @db.Uuid
+  company      Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  leadId       String?     @map("lead_id") @db.Uuid
+  lead         Lead?       @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  contractorId String?     @map("contractor_id") @db.Uuid
+  contractor   Contractor? @relation(fields: [contractorId], references: [id], onDelete: SetNull)
+  contactId    String?     @map("contact_id") @db.Uuid
+  contact      Contact?    @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  quoteId      String?     @map("quote_id") @db.Uuid
+  quote        Quote?      @relation(fields: [quoteId], references: [id], onDelete: SetNull)
+
+  activities  CrmActivity[]
+  commitments CrmCommitment[]
+
+  @@index([companyId, status])
+  @@map("crm_emails")
 }

@@ -5,6 +5,7 @@ import { logger } from '@/shared/lib/logger';
 import { checkPermission } from '@/shared/lib/permissions';
 import { prisma } from '@/shared/lib/prisma';
 import { revalidatePath } from 'next/cache';
+import { linkContactToOwner } from '@/modules/commercial/shared/followup/contact-link.server';
 
 interface GetContactsParams {
   page?: number;
@@ -145,18 +146,30 @@ export async function createContact(input: CreateContactInput) {
   if (!companyId) throw new Error('No hay empresa activa');
 
   try {
-    const contact = await prisma.contact.create({
-      data: {
-        companyId,
-        firstName: input.firstName,
-        lastName: input.lastName,
-        email: input.email || null,
-        phone: input.phone || null,
-        position: input.position || null,
-        contractorId: input.contractorId || null,
-        leadId: input.leadId || null,
-      },
-      select: { id: true },
+    const contractorId = input.contractorId || null;
+    const leadId = input.leadId || null;
+
+    // Solo es principal si la empresa a la que se vincula todavía no tiene uno
+    const contact = await prisma.$transaction(async (tx) => {
+      const owner = contractorId ? { contractorId } : { leadId };
+      const hasOwner = !!(contractorId || leadId);
+      const hasPrimary = hasOwner
+        ? (await tx.contact.count({ where: { companyId, isActive: true, ...owner, isPrimary: true } })) > 0
+        : true;
+      return tx.contact.create({
+        data: {
+          companyId,
+          firstName: input.firstName,
+          lastName: input.lastName,
+          email: input.email || null,
+          phone: input.phone || null,
+          position: input.position || null,
+          contractorId,
+          leadId,
+          isPrimary: !hasPrimary,
+        },
+        select: { id: true },
+      });
     });
 
     revalidatePath('/dashboard/company/commercial/contacts');
@@ -180,23 +193,33 @@ export async function updateContact(id: string, input: UpdateContactInput) {
   try {
     const existing = await prisma.contact.findFirst({
       where: { id, companyId },
-      select: { id: true },
+      select: { id: true, leadId: true, contractorId: true },
     });
 
     if (!existing) throw new Error('Contacto no encontrado');
 
-    const contact = await prisma.contact.update({
-      where: { id },
-      data: {
-        firstName: input.firstName,
-        lastName: input.lastName,
-        email: input.email || null,
-        phone: input.phone || null,
-        position: input.position || null,
-        contractorId: input.contractorId || null,
-        leadId: input.leadId || null,
-      },
-      select: { id: true },
+    const contractorId = input.contractorId || null;
+    const leadId = input.leadId || null;
+    const linkChanged = existing.contractorId !== contractorId || existing.leadId !== leadId;
+
+    const contact = await prisma.$transaction(async (tx) => {
+      const updated = await tx.contact.update({
+        where: { id },
+        data: {
+          firstName: input.firstName,
+          lastName: input.lastName,
+          email: input.email || null,
+          phone: input.phone || null,
+          position: input.position || null,
+          // Si cambia el vínculo lo resuelve linkContactToOwner (principal incluido)
+          ...(!linkChanged && { contractorId, leadId }),
+        },
+        select: { id: true },
+      });
+      if (linkChanged) {
+        await linkContactToOwner(tx, { companyId, contactId: id, owner: { contractorId, leadId }, primary: 'ifNone' });
+      }
+      return updated;
     });
 
     revalidatePath('/dashboard/company/commercial/contacts');

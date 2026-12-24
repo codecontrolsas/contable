@@ -1,0 +1,127 @@
+'use server';
+
+import type { Prisma } from '@/generated/prisma/client';
+import { getCurrentUserId } from '@/shared/lib/current-user';
+import { checkPermission } from '@/shared/lib/permissions';
+import { prisma } from '@/shared/lib/prisma';
+import { UserFacingError, type ActionResult } from '@/shared/utils/action-result';
+import { dateFromKey } from '@/shared/lib/followup';
+import type { FollowupTarget } from '@/modules/commercial/shared/followup/types';
+import { resolveTargetIds } from '@/modules/commercial/shared/followup/target.server';
+import { recordCrmEvent } from '@/modules/commercial/shared/followup/events.server';
+import { commitmentInputSchema, type CommitmentInput } from './validators';
+import { assertCompanyRefs, followupResult, requireCompanyId } from './helpers.server';
+import { revalidateFollowup } from './revalidate.server';
+
+const findOwned = async (id: string, companyId: string) => {
+  const commitment = await prisma.crmCommitment.findFirst({
+    where: { id, companyId },
+    select: { id: true, description: true, status: true, leadId: true, contractorId: true },
+  });
+  if (!commitment) throw new UserFacingError('Compromiso no encontrado');
+  return commitment;
+};
+
+/** Cambia un compromiso solo si sigue PENDING (puede haberse cumplido o cancelado desde otra pantalla). */
+const updatePending = async (id: string, companyId: string, data: Prisma.CrmCommitmentUpdateManyMutationInput) => {
+  const { count } = await prisma.crmCommitment.updateMany({ where: { id, companyId, status: 'PENDING' }, data });
+  if (count === 0) throw new UserFacingError('El compromiso ya no está pendiente');
+};
+
+export async function createCommitment(target: FollowupTarget, input: CommitmentInput): Promise<ActionResult<{ id: string }>> {
+  await checkPermission('commercial.followup', 'create', { redirect: true });
+  return followupResult(async () => {
+    const data = commitmentInputSchema.parse(input);
+    const companyId = await requireCompanyId();
+    const createdBy = (await getCurrentUserId()) ?? '';
+    const ids = await resolveTargetIds(prisma, companyId, target);
+    await assertCompanyRefs(prisma, companyId, { contactId: data.contactId });
+
+    const created = await prisma.crmCommitment.create({
+      data: {
+        companyId,
+        ...ids,
+        description: data.description,
+        party: data.party,
+        dueDate: dateFromKey(data.dueDate),
+        contactId: data.contactId ?? null,
+        createdBy,
+      },
+      select: { id: true },
+    });
+    revalidateFollowup(ids);
+    return created;
+  }, 'Error al crear el compromiso', { target });
+}
+
+export async function updateCommitment(id: string, input: CommitmentInput): Promise<ActionResult<void>> {
+  await checkPermission('commercial.followup', 'update', { redirect: true });
+  return followupResult(async () => {
+    const data = commitmentInputSchema.parse(input);
+    const companyId = await requireCompanyId();
+    const existing = await findOwned(id, companyId);
+    await assertCompanyRefs(prisma, companyId, { contactId: data.contactId });
+
+    await prisma.crmCommitment.update({
+      where: { id },
+      data: {
+        description: data.description,
+        party: data.party,
+        dueDate: dateFromKey(data.dueDate),
+        contactId: data.contactId ?? null,
+      },
+    });
+    revalidateFollowup(existing);
+  }, 'Error al actualizar el compromiso', { id });
+}
+
+export async function postponeCommitment(id: string, dueDate: string): Promise<ActionResult<void>> {
+  await checkPermission('commercial.followup', 'update', { redirect: true });
+  return followupResult(async () => {
+    const data = commitmentInputSchema.shape.dueDate.parse(dueDate);
+    const companyId = await requireCompanyId();
+    const existing = await findOwned(id, companyId);
+    await updatePending(id, companyId, { dueDate: dateFromKey(data) });
+    revalidateFollowup(existing);
+  }, 'Error al posponer el compromiso', { id, dueDate });
+}
+
+export async function cancelCommitment(id: string): Promise<ActionResult<void>> {
+  await checkPermission('commercial.followup', 'update', { redirect: true });
+  return followupResult(async () => {
+    const companyId = await requireCompanyId();
+    const existing = await findOwned(id, companyId);
+    await updatePending(id, companyId, { status: 'CANCELLED' });
+    revalidateFollowup(existing);
+  }, 'Error al cancelar el compromiso', { id });
+}
+
+/** Completa un compromiso y deja el evento en el historial. Si ya estaba cumplido no hace nada. */
+export async function completeCommitment(id: string): Promise<ActionResult<void>> {
+  await checkPermission('commercial.followup', 'update', { redirect: true });
+  return followupResult(async () => {
+    const companyId = await requireCompanyId();
+    const existing = await findOwned(id, companyId);
+    if (existing.status === 'DONE') return;
+    if (existing.status === 'CANCELLED') throw new UserFacingError('El compromiso fue cancelado');
+    const createdBy = (await getCurrentUserId()) ?? '';
+
+    await prisma.$transaction(async (tx) => {
+      // Solo el que pasa de PENDING a DONE registra el evento (evita duplicados por doble clic)
+      const { count } = await tx.crmCommitment.updateMany({
+        where: { id, companyId, status: 'PENDING' },
+        data: { status: 'DONE', completedAt: new Date() },
+      });
+      if (count === 0) return;
+      await recordCrmEvent(tx, {
+        companyId,
+        leadId: existing.leadId,
+        contractorId: existing.contractorId,
+        event: 'COMMITMENT_DONE',
+        summary: `Cumplido: ${existing.description}`,
+        createdBy,
+      });
+    });
+    revalidateFollowup(existing);
+  }, 'Error al completar el compromiso', { id });
+}

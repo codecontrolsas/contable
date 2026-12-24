@@ -35,6 +35,7 @@ El módulo más extenso. Cubre el ciclo completo de ventas (order-to-cash) y com
 | Leads | `/company/commercial/leads` | Pipeline de ventas |
 | Contactos | `/company/commercial/contacts` | Directorio de contactos |
 | Cotizaciones | `/company/commercial/quotes` | Presupuestos |
+| Seguimiento | `/company/commercial/followup` | Pendientes de leads y clientes (ver [CRM / Seguimiento](#crm--seguimiento)) |
 
 ### Productos
 
@@ -1083,6 +1084,59 @@ Tanto Recibos como Órdenes de Pago soportan retenciones impositivas:
 | Confirmar OP | — | PAID/PARTIAL | — | — | -balance | Si |
 
 *\* Solo si no hay remitos confirmados*
+
+---
+
+## CRM / Seguimiento
+
+Seguimiento comercial de leads y clientes: historial, compromisos, correos redactados y pantalla de pendientes.
+
+### Modelos (Prisma)
+
+| Modelo | Uso |
+|--------|-----|
+| `CrmActivity` | Historial. `type` (llamada, reunión, … o `SYSTEM`); los `SYSTEM` llevan `systemEvent` (`CrmSystemEvent`: cambio de estado, conversión, presupuesto enviado/aceptado/rechazado/vencido, correo enviado/respondido, compromiso cumplido) |
+| `CrmCommitment` | Compromiso con `party` (`US` nosotros / `THEM` ellos), `dueDate` (`@db.Date`) y `status` PENDING/DONE/CANCELLED. Puede colgar de una actividad (`activityId`) o de un correo (`emailId`, el seguimiento sugerido) |
+| `CrmEmail` | Correo redactado para copiar y pegar: PENDING → SENT → REPLIED, o DISCARDED. `sendOn` (@db.Date), `sentAt`, `repliedAt`. **El sistema no envía correos** |
+| `Contact` | `isPrimary`: un lead o cliente tiene varios contactos y uno principal |
+
+Cada `Crm*` pertenece a un `leadId` **o** a un `contractorId` (cliente) y a una `companyId`. Las inversas en `Lead`/`Contractor` son `crmActivities`, `crmCommitments`, `crmEmails`. Detalle en `docs/architecture/data-model.md`.
+
+### Dónde está el código
+
+| Qué | Path |
+|-----|------|
+| Constantes y fechas (`FOLLOWUP_SUGGESTED_DAYS=5`, `NO_REPLY_AFTER_DAYS=7`, `UPCOMING_DAYS=7`, `todayKey`, `classifyDue`) | `src/shared/lib/followup/` |
+| Próximo paso (`pickNextStep`, `needsNextStep`) | `src/shared/lib/followup/next-step.ts` |
+| Visibilidad (`visibleFollowupWhere`) y consulta de la pantalla (`getFollowupOverview`) | `src/shared/lib/followup/visibility.ts`, `queries.server.ts` (con `server-only`; **no** se re-exporta desde el índice, se importa por su path) |
+| Server actions de actividades, compromisos y correos | `modules/commercial/features/followup/*-actions.server.ts` |
+| Componentes compartidos (historial, compromisos, correos, contactos) | `modules/commercial/features/followup/components/` (los usan la ficha del lead y la pestaña del cliente) |
+| Pantalla Seguimiento | `modules/commercial/features/followup/page/` → ruta `/dashboard/company/commercial/followup` |
+| Ficha del lead | `modules/commercial/features/leads/detail/` → `/dashboard/company/commercial/leads/[id]` |
+| Pestaña del cliente | `clients/[id]?tab=followup` |
+| Eventos automáticos, destino y traspaso | `modules/commercial/shared/followup/` (`events.server.ts`, `target.server.ts`, `transfer.server.ts`) |
+
+### Pantalla Seguimiento
+
+`getFollowupOverview(companyId, today)` hace **una consulta por sección** (compromisos pendientes, correos PENDING/SENT, leads sin próximo paso) y reparte los compromisos en JS con `classifyDue`: `overdue`, `today`, `upcoming` (solo `US`) y `waitingOnThem` (`THEM`). Correos sin respuesta: SENT con `sentAt` anterior a hoy − 7 días. "Hoy" es el día de Argentina (`todayKey()`); las fechas sin hora se comparan como claves `'YYYY-MM-DD'`.
+
+**Leads fuera de juego:** `visibleFollowupWhere()` deja solo los pendientes con `contractorId` (clientes, incluidos los leads ya convertidos) o de leads `isActive` con estado NEW/CONTACTED/NEGOTIATING. Los de leads REJECTED, INACTIVE o eliminados se ocultan sin modificarse y reaparecen si el lead vuelve. Se aplica en la pantalla y en el widget del dashboard.
+
+### Eventos automáticos
+
+`recordCrmEvent` crea actividades `SYSTEM` desde: cambio de estado del lead, conversión, cambios de estado de presupuestos, correo enviado/respondido y compromiso cumplido. "Marcar como enviado" puede crear un compromiso `US` "Seguimiento: <asunto>" (sugerido a 5 días) vinculado al correo; "Registrar respuesta" lo completa si sigue pendiente.
+
+### Conversión lead → cliente
+
+Ambos caminos de conversión llaman a `transfer.server.ts`, que mueve al cliente todo el seguimiento (actividades, compromisos, correos), los contactos y **todos** los presupuestos del lead. Un lead CONVERTED redirige a la ficha del cliente, así nada nuevo se crea con `leadId` después de convertir.
+
+### Permisos
+
+Módulo `commercial.followup` (view/create/update/delete): `update` cubre completar, posponer, marcar enviado y registrar respuesta. Contactos múltiples usan `commercial.contacts`. La ficha del lead exige además `commercial.leads`:view; la pestaña del cliente, `commercial.clients`:view. Mapeado al módulo activable `commercial`. Se aplica con `checkPermission` en actions, `PermissionGuard` en páginas y `usePermissions` en componentes cliente.
+
+### Convención ActionResult
+
+Las mutaciones devuelven `ActionResult<T>` (`src/shared/utils/action-result.ts`) en vez de lanzar, porque en producción Next.js oculta el mensaje de los errores de server actions. Los `UserFacingError` conservan su mensaje; el resto se loguea y se reemplaza por un texto genérico (`followupResult` en `helpers.server.ts`). En el cliente se usa el hook `useFollowupAction`, que muestra el toast y refresca la pantalla.
 
 ---
 
