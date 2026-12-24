@@ -42,7 +42,7 @@ describe('prepareFile', () => {
     expect(error).toMatchObject({
       code: 'MODEL_NO_IMAGES',
       message:
-        'El modelo elegido no lee fotos. Subí el PDF del comprobante o elegí otro modelo en Empresa → Lectura con IA.',
+        'El modelo elegido no lee fotos. Subí el PDF del comprobante o elegí otro modelo en Configuración → Administración → Lectura con IA.',
     });
     expect(await prepareFile(png, cfg('deepseek', 'deepseek-flash'))).toMatchObject({ kind: 'image', mediaType: 'image/png' });
     expect(await prepareFile(png, cfg('xai'))).toMatchObject({ kind: 'image' });
