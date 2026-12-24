@@ -67,7 +67,8 @@ export function _EmailRow({ row }: { row: EmailRow }) {
   const email: EmailItem = {
     id: row.id, toEmail: row.toEmail, subject: row.subject, body: row.body, status: row.status, sendOn: row.sendOn,
     sentAt: row.sentAt ? row.sentAt.toISOString() : null, repliedAt: null, replySummary: null,
-    contactId: null, contact: null, quoteId: null, createdAt: '',
+    // La tarjeta compacta no usa contacto, presupuesto ni oportunidad: la fila del resumen no los trae
+    contactId: null, contact: null, quoteId: null, opportunityId: null, createdAt: '',
   };
   return (
     <li className="space-y-1 py-2">

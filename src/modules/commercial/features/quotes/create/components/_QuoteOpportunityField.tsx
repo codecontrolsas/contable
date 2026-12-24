@@ -27,6 +27,9 @@ export function _QuoteOpportunityField({ control, setValue }: Props) {
   const customerId = useWatch({ control, name: 'customerId' });
   const leadId = useWatch({ control, name: 'leadId' });
   const current = useWatch({ control, name: 'opportunityId' }) ?? '';
+  // La oportunidad con la que se abrió el formulario (edición): se incluye en las opciones aunque esté cerrada.
+  // Es fija para que elegir otra opción no cambie la clave de la consulta ni desmonte el campo.
+  const initialOpportunityId = useRef(current).current;
 
   const target =
     recipientType === 'lead' && leadId
@@ -45,8 +48,8 @@ export function _QuoteOpportunityField({ control, setValue }: Props) {
   }, [targetKey, setValue]);
 
   const { data: options } = useQuery({
-    queryKey: ['quote-opportunities', targetKey, current],
-    queryFn: () => getOpportunitiesForQuote(target as NonNullable<typeof target>, current || undefined),
+    queryKey: ['quote-opportunities', targetKey, initialOpportunityId],
+    queryFn: () => getOpportunitiesForQuote(target as NonNullable<typeof target>, initialOpportunityId || undefined),
     enabled: !!target,
   });
 
