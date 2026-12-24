@@ -25,7 +25,7 @@ vi.mock('@/shared/lib/permissions', () => ({ checkPermission: vi.fn(async () => 
 vi.mock('@/shared/lib/followup/renewals.server', () => ({ ensureRenewalOpportunities }));
 vi.mock('@/shared/lib/followup/sequences.server', () => ({ stopSequenceRuns }));
 
-const { createSubscription, updateSubscription, cancelSubscription, deleteSubscription } = await import('./actions.server');
+const { createSubscription, updateSubscription, reactivateSubscription, cancelSubscription, deleteSubscription } = await import('./actions.server');
 
 const input = {
   name: 'Mantenimiento',
@@ -87,22 +87,15 @@ describe('updateSubscription', () => {
     expect(db.crmOpportunity.updateMany).not.toHaveBeenCalled();
   });
 
-  it('reactivar un abono no renovado con la misma fecha da el error exacto', async () => {
-    db.crmSubscription.findFirst.mockResolvedValue(existing({ status: 'NOT_RENEWED' }));
-    await expect(updateSubscription('s1', input)).resolves.toEqual({
-      ok: false,
-      error: 'Para reactivar el abono indicá un vencimiento posterior',
-    });
-    expect(db.crmSubscription.updateMany).not.toHaveBeenCalled();
-  });
-
-  it('reactivar con un vencimiento posterior lo deja ACTIVE', async () => {
+  it('editar las notas de un abono CANCELLED lo mantiene CANCELLED, sin lógica de renovación', async () => {
     db.crmSubscription.findFirst.mockResolvedValue(existing({ status: 'CANCELLED' }));
-    const result = await updateSubscription('s1', { ...input, endDate: '2028-01-13' });
+    const result = await updateSubscription('s1', { ...input, endDate: '2028-01-13', notes: 'nota' });
     expect(result.ok).toBe(true);
-    expect(db.crmSubscription.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ status: 'ACTIVE' }) })
-    );
+    const data = (db.crmSubscription.updateMany.mock.calls[0] as unknown as [{ data: Record<string, unknown> }])[0].data;
+    expect(data).not.toHaveProperty('status');
+    expect(data.notes).toBe('nota');
+    expect(db.crmOpportunity.updateMany).not.toHaveBeenCalled();
+    expect(ensureRenewalOpportunities).not.toHaveBeenCalled();
   });
 
   it('un vencimiento ya usado por otra renovación (P2002) da un error de usuario', async () => {
@@ -112,6 +105,41 @@ describe('updateSubscription', () => {
       ok: false,
       error: 'Ya hubo una renovación para ese vencimiento',
     });
+  });
+});
+
+describe('reactivateSubscription', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('con la misma fecha da el error exacto', async () => {
+    db.crmSubscription.findFirst.mockResolvedValue(existing({ status: 'NOT_RENEWED' }));
+    await expect(reactivateSubscription('s1', '2027-01-13')).resolves.toEqual({
+      ok: false,
+      error: 'Para reactivar el abono indicá un vencimiento posterior',
+    });
+    expect(db.crmSubscription.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('con un vencimiento posterior lo deja ACTIVE, arranca en el vencimiento anterior y revisa renovaciones', async () => {
+    db.crmSubscription.findFirst.mockResolvedValue(existing({ status: 'CANCELLED' }));
+    const result = await reactivateSubscription('s1', '2028-01-13');
+    expect(result.ok).toBe(true);
+    expect(db.crmSubscription.updateMany).toHaveBeenCalledWith({
+      where: { id: 's1', companyId: 'c1' },
+      data: {
+        status: 'ACTIVE',
+        startDate: new Date('2027-01-13T00:00:00.000Z'),
+        endDate: new Date('2028-01-13T00:00:00.000Z'),
+      },
+    });
+    expect(ensureRenewalOpportunities).toHaveBeenCalledWith('c1');
+  });
+
+  it('un abono vigente no se reactiva', async () => {
+    db.crmSubscription.findFirst.mockResolvedValue(existing());
+    const result = await reactivateSubscription('s1', '2028-01-13');
+    expect(result.ok).toBe(false);
+    expect(db.crmSubscription.updateMany).not.toHaveBeenCalled();
   });
 });
 

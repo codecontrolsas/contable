@@ -9,7 +9,7 @@ import { prisma } from '@/shared/lib/prisma';
 import { UserFacingError, type ActionResult } from '@/shared/utils/action-result';
 import { followupResult, requireCompanyId } from '@/modules/commercial/features/followup/helpers.server';
 import { revalidateFollowup } from '@/modules/commercial/features/followup/revalidate.server';
-import { subscriptionInputSchema, type SubscriptionInput } from './validators';
+import { subscriptionInputSchema, subscriptionEndDateSchema, type SubscriptionInput } from './validators';
 
 const REACTIVATE_ERROR = 'Para reactivar el abono indicá un vencimiento posterior';
 const HAS_RENEWALS_ERROR = 'El abono tiene renovaciones: dalo de baja';
@@ -56,8 +56,9 @@ export async function createSubscription(contractorId: string, input: Subscripti
 }
 
 /**
- * Edita el abono. Un abono NOT_RENEWED o CANCELLED se reactiva (queda ACTIVE) y exige un vencimiento
- * posterior al que tenía. Si cambia el vencimiento y hay una renovación abierta, se mueve esa misma oportunidad.
+ * Edita los datos del abono; nunca cambia su estado (para reactivar: reactivateSubscription).
+ * En un abono vigente, si cambia el vencimiento y hay una renovación abierta, se mueve esa misma oportunidad.
+ * Un abono cerrado (NOT_RENEWED / CANCELLED) solo guarda los campos, sin lógica de renovación.
  */
 export async function updateSubscription(id: string, input: SubscriptionInput): Promise<ActionResult<void>> {
   await checkPermission('commercial.subscriptions', 'update', { redirect: true });
@@ -66,16 +67,15 @@ export async function updateSubscription(id: string, input: SubscriptionInput): 
     const companyId = await requireCompanyId();
     const existing = await findOwned(id, companyId);
     const previousEnd = dateKey(existing.endDate);
-    const reactivating = existing.status !== 'ACTIVE';
-    if (reactivating && data.endDate <= previousEnd) throw new UserFacingError(REACTIVATE_ERROR);
+    const isActive = existing.status === 'ACTIVE';
 
     try {
       await prisma.$transaction(async (tx) => {
         await tx.crmSubscription.updateMany({
           where: { id, companyId },
-          data: { ...toData(data), status: 'ACTIVE' },
+          data: toData(data),
         });
-        if (data.endDate !== previousEnd) {
+        if (isActive && data.endDate !== previousEnd) {
           await tx.crmOpportunity.updateMany({
             where: { companyId, subscriptionId: id, stage: { notIn: ['WON', 'LOST'] } },
             data: { renewalOfEndDate: dateFromKey(data.endDate), expectedCloseDate: dateFromKey(data.endDate) },
@@ -86,9 +86,28 @@ export async function updateSubscription(id: string, input: SubscriptionInput): 
       if (isUniqueViolation(error)) throw new UserFacingError(DUPLICATE_RENEWAL_ERROR);
       throw error;
     }
-    await ensureRenewalOpportunities(companyId);
+    if (isActive) await ensureRenewalOpportunities(companyId);
     revalidateFollowup({ leadId: null, contractorId: existing.contractorId });
   }, 'Error al actualizar el abono', { id, input });
+}
+
+/** Reactiva un abono NOT_RENEWED / CANCELLED con un nuevo vencimiento (el período arranca en el vencimiento anterior). */
+export async function reactivateSubscription(id: string, endDate: string): Promise<ActionResult<void>> {
+  await checkPermission('commercial.subscriptions', 'update', { redirect: true });
+  return followupResult(async () => {
+    const newEnd = subscriptionEndDateSchema.parse(endDate);
+    const companyId = await requireCompanyId();
+    const existing = await findOwned(id, companyId);
+    if (existing.status === 'ACTIVE') throw new UserFacingError('El abono ya está vigente');
+    const previousEnd = dateKey(existing.endDate);
+    if (newEnd <= previousEnd) throw new UserFacingError(REACTIVATE_ERROR);
+    await prisma.crmSubscription.updateMany({
+      where: { id, companyId },
+      data: { status: 'ACTIVE', startDate: existing.endDate, endDate: dateFromKey(newEnd) },
+    });
+    await ensureRenewalOpportunities(companyId);
+    revalidateFollowup({ leadId: null, contractorId: existing.contractorId });
+  }, 'Error al reactivar el abono', { id, endDate });
 }
 
 /** Baja: queda CANCELLED (se conserva la historia) y se detienen sus secuencias. */
