@@ -86,7 +86,7 @@ export function _CrmFollowupGuide() {
           <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
             <li><strong>Vencidos</strong> y <strong>Para hoy</strong>: tus compromisos con fecha pasada o de hoy.</li>
             <li><strong>Próximos 7 días</strong>: lo que vence en la semana.</li>
-            <li><strong>Esperando de ellos</strong>: lo que nos prometieron y todavía no llegó.</li>
+            <li><strong>Esperando de ellos</strong>: lo que nos prometieron y todavía no llegó; cuando llegue, márcalo como completado.</li>
             <li><strong>Correos por enviar</strong>: los pendientes; los que ya tocaba enviar aparecen primero.</li>
             <li><strong>Correos sin respuesta</strong>: enviados hace más de 7 días sin respuesta registrada.</li>
             <li><strong>Leads sin próximo paso</strong>: leads activos que no tienen nada pendiente de nuestra parte.</li>
@@ -98,9 +98,20 @@ export function _CrmFollowupGuide() {
           <Alert>
             <AlertDescription>
               Los leads <strong>rechazados</strong>, <strong>inactivos</strong> o eliminados no aparecen en Seguimiento. No se
-              pierde nada: si reactivas el lead, sus pendientes vuelven a aparecer. En su ficha se siguen viendo.
+              pierde nada: si reactivas un lead rechazado o inactivo, sus pendientes vuelven a aparecer y en su ficha se
+              siguen viendo. Un lead eliminado ya no tiene ficha.
             </AlertDescription>
           </Alert>
+        </section>
+
+        <section className="space-y-2">
+          <h3 className="font-semibold">Widget en el Dashboard</h3>
+          <p>
+            El Dashboard muestra la tarjeta <strong>Seguimiento Comercial</strong> con tres contadores:{' '}
+            <strong>Vencidos</strong>, <strong>Para hoy</strong> y <strong>Correos por enviar</strong>, y debajo los
+            compromisos más urgentes (cada uno te lleva a la ficha de la empresa). El enlace <strong>Ver todo</strong> abre la
+            pantalla Seguimiento. La tarjeta solo aparece si tienes acceso a Seguimiento.
+          </p>
         </section>
 
         <section className="space-y-2">
