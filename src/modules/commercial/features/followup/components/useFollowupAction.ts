@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 
 import { OPPORTUNITY_BOARD_QUERY_KEY, OPPORTUNITY_DETAIL_QUERY_KEY } from '@/modules/commercial/features/opportunities/board/query-keys';
+import { SEQUENCES_QUERY_KEY } from '@/modules/commercial/features/sequences/query-keys';
 import type { ActionResult } from '@/shared/utils/action-result';
 
 /**
@@ -14,19 +15,24 @@ import type { ActionResult } from '@/shared/utils/action-result';
 export function useFollowupAction() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  return async (action: () => Promise<ActionResult<unknown>>, success: string): Promise<boolean> => {
+  type Run = {
+    (action: () => Promise<ActionResult<unknown>>, success: string): Promise<boolean>;
+    <T>(action: () => Promise<ActionResult<T>>, success: (data: T) => string): Promise<boolean>;
+  };
+  const run: Run = async <T,>(action: () => Promise<ActionResult<T>>, success: string | ((data: T) => string)): Promise<boolean> => {
     try {
       const result = await action();
       if (!result.ok) {
         toast.error(result.error);
         return false;
       }
-      toast.success(success);
+      toast.success(typeof success === 'function' ? success(result.data) : success);
       // Primero se refrescan las consultas (el panel de oportunidades) y recién después la pantalla,
       // para que el router.refresh() no compita con los refetch
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: OPPORTUNITY_BOARD_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: OPPORTUNITY_DETAIL_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: SEQUENCES_QUERY_KEY }),
       ]);
       router.refresh();
       return true;
@@ -35,4 +41,5 @@ export function useFollowupAction() {
       return false;
     }
   };
+  return run;
 }

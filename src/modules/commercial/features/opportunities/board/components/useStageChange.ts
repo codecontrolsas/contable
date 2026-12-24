@@ -5,6 +5,7 @@ import { useCallback, useEffect, useReducer } from 'react';
 import { toast } from 'sonner';
 
 import type { CrmLossReason, CrmOpportunityStage } from '@/generated/prisma/enums';
+import { SEQUENCES_QUERY_KEY } from '@/modules/commercial/features/sequences/query-keys';
 import { changeOpportunityStage } from '../../actions.server';
 import type { OpportunityCard } from '../../types';
 import { OPPORTUNITY_BOARD_QUERY_KEY, OPPORTUNITY_DETAIL_QUERY_KEY } from '../query-keys';
@@ -37,6 +38,8 @@ export function useStageChange(canConvert: boolean) {
         Promise.all([
           queryClient.invalidateQueries({ queryKey: OPPORTUNITY_BOARD_QUERY_KEY }),
           queryClient.invalidateQueries({ queryKey: OPPORTUNITY_DETAIL_QUERY_KEY }),
+          // Ganar o perder detiene las secuencias de la oportunidad
+          queryClient.invalidateQueries({ queryKey: SEQUENCES_QUERY_KEY }),
         ]);
       try {
         const result = await changeOpportunityStage(card.id, { stage: to, fromStage: from, ...loss });

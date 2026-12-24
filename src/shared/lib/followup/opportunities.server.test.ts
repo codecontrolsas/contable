@@ -18,6 +18,7 @@ const opp = (id: string, extra: Record<string, unknown> = {}) => ({
   expectedCloseDate: null,
   stageChangedAt: new Date('2026-12-20T12:00:00Z'),
   closedAt: null,
+  subscriptionId: null,
   lead,
   contractor: null,
   commitments: [],
@@ -26,6 +27,41 @@ const opp = (id: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 const due = (key: string) => [{ id: 'c1', description: 'Llamar', dueDate: new Date(key + 'T00:00:00.000Z') }];
+
+const stepOf = (n: number, name = 'Presupuesto enviado') => ({
+  id: 'c1', description: 'Llamar: Confirmar', dueDate: new Date('2026-12-30T00:00:00.000Z'),
+  sequenceStep: n, sequenceRun: { sequence: { name, _count: { steps: 3 } } },
+});
+
+describe('nextStepTag', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it('arma "<secuencia> <n>/<total>" cuando el próximo paso viene de una secuencia', async () => {
+    db.crmOpportunity.findMany.mockResolvedValue([opp('a', { commitments: [stepOf(2)] })]);
+    const board = await getOpportunityBoard('c1', TODAY);
+    expect(board.open.CONTACT[0].nextStepTag).toBe('Presupuesto enviado 2/3');
+  });
+
+  it('null si el próximo paso es un compromiso común o no hay', async () => {
+    db.crmOpportunity.findMany.mockResolvedValue([opp('a', { commitments: due('2026-12-30') }), opp('b')]);
+    const board = await getOpportunityBoard('c1', TODAY);
+    expect(board.open.CONTACT.map((c) => c.nextStepTag)).toEqual([null, null]);
+  });
+});
+
+describe('isRenewal', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it('es true con subscriptionId y false sin él', async () => {
+    db.crmOpportunity.findMany.mockResolvedValue([opp('a', { subscriptionId: 's1' }), opp('b')]);
+    const board = await getOpportunityBoard('c1', TODAY);
+    expect(Object.fromEntries(board.open.CONTACT.map((c) => [c.id, c.isRenewal]))).toEqual({ a: true, b: false });
+  });
+});
 
 describe('getOpportunityBoard', () => {
   beforeEach(() => {

@@ -7,6 +7,7 @@ import {
   FolderOpen,
   MessagesSquare,
   Package,
+  Repeat,
   Truck,
   Users,
 } from 'lucide-react';
@@ -22,6 +23,7 @@ export type ClientDetailTab =
   | 'account'
   | 'quotes'
   | 'followup'
+  | 'subscriptions'
   | 'documents';
 
 interface Props {
@@ -30,6 +32,7 @@ interface Props {
   showVehicles: boolean;
   showEmployees: boolean;
   showFollowup: boolean;
+  showSubscriptions: boolean;
   children: React.ReactNode;
 }
 
@@ -38,6 +41,7 @@ const SM_GRID_COLS: Record<number, string> = {
   6: 'sm:grid-cols-6',
   7: 'sm:grid-cols-7',
   8: 'sm:grid-cols-8',
+  9: 'sm:grid-cols-9',
 };
 
 export function _ClientDetailTabs({
@@ -46,9 +50,15 @@ export function _ClientDetailTabs({
   showVehicles,
   showEmployees,
   showFollowup,
+  showSubscriptions,
   children,
 }: Props) {
-  const tabCount = 5 + (showVehicles ? 1 : 0) + (showEmployees ? 1 : 0) + (showFollowup ? 1 : 0);
+  const tabCount =
+    5 +
+    (showVehicles ? 1 : 0) +
+    (showEmployees ? 1 : 0) +
+    (showFollowup ? 1 : 0) +
+    (showSubscriptions ? 1 : 0);
 
   return (
     <UrlTabs
@@ -118,6 +128,16 @@ export function _ClientDetailTabs({
             <MessagesSquare className="h-4 w-4" />
             <span className="hidden sm:inline">Seguimiento</span>
             <span className="sm:hidden text-xs">Seguim.</span>
+          </UrlTabsTrigger>
+        )}
+        {showSubscriptions && (
+          <UrlTabsTrigger
+            value="subscriptions"
+            className="flex items-center justify-center gap-2 py-2 sm:py-1.5"
+          >
+            <Repeat className="h-4 w-4" />
+            <span className="hidden sm:inline">Abonos</span>
+            <span className="sm:hidden text-xs">Abonos</span>
           </UrlTabsTrigger>
         )}
         <UrlTabsTrigger

@@ -5,7 +5,10 @@ import { ClipboardCheck } from 'lucide-react';
 import { Alert, AlertDescription } from '@/shared/components/ui/alert';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/components/ui/card';
 
-/** Guía de usuario del seguimiento comercial (CRM): ficha del lead, correos y pantalla Seguimiento. */
+import { _CrmSequencesSection } from './_CrmSequencesSection';
+import { _CrmSubscriptionsSection } from './_CrmSubscriptionsSection';
+
+/** Guía de usuario del seguimiento comercial (CRM): ficha del lead, correos, pantalla Seguimiento, secuencias y abonos. */
 export function _CrmFollowupGuide() {
   return (
     <Card>
@@ -20,7 +23,7 @@ export function _CrmFollowupGuide() {
         <section className="space-y-2">
           <h3 className="font-semibold">La ficha del lead</h3>
           <p>
-            Haz clic en el nombre de un lead en <strong>Comercial → Ventas → Leads</strong>. Ahí ves todo lo que pasó con esa
+            Haz clic en el nombre de un lead en <strong>Comercial → Leads</strong>. Ahí ves todo lo que pasó con esa
             empresa y lo que está pendiente.
           </p>
           <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
@@ -81,7 +84,7 @@ export function _CrmFollowupGuide() {
         <section className="space-y-2">
           <h3 className="font-semibold">La pantalla Seguimiento</h3>
           <p>
-            En <strong>Comercial → Ventas → Seguimiento</strong> ves todo lo pendiente de todas las empresas en un solo lugar:
+            En <strong>Comercial → Seguimiento</strong> ves todo lo pendiente de todas las empresas en un solo lugar:
           </p>
           <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
             <li><strong>Vencidos</strong> y <strong>Para hoy</strong>: tus compromisos con fecha pasada o de hoy.</li>
@@ -100,6 +103,10 @@ export function _CrmFollowupGuide() {
             <li>
               <strong>Presupuestos por vencer</strong>: presupuestos enviados cuya fecha de vencimiento cae entre hoy y los
               próximos 7 días.
+            </li>
+            <li>
+              <strong>Abonos por vencer</strong>: abonos de clientes que vencen en los próximos 30 días o ya vencieron con la
+              renovación abierta, con el enlace <strong>Ver renovación</strong>.
             </li>
           </ul>
           <p className="text-muted-foreground">
@@ -137,6 +144,10 @@ export function _CrmFollowupGuide() {
             y todos los presupuestos del lead. Si abres un lead ya convertido, te lleva directo a la ficha del cliente.
           </p>
         </section>
+
+        <_CrmSequencesSection />
+
+        <_CrmSubscriptionsSection />
       </CardContent>
     </Card>
   );

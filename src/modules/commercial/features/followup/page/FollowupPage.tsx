@@ -1,6 +1,6 @@
 import { PermissionGuard } from '@/shared/components/common/PermissionGuard';
 import { getFollowupPageData } from './actions.server';
-import { _CommitmentRow, _EmailRow, _LeadRow, _QuoteRow, _StalledOpportunityRow } from './components/_FollowupRow';
+import { _CommitmentRow, _EmailRow, _LeadRow, _QuoteRow, _StalledOpportunityRow, _SubscriptionDueRow } from './components/_FollowupRow';
 import { _FollowupSectionList } from './components/_FollowupSectionList';
 
 /** Pantalla "Seguimiento": todo lo pendiente con leads y clientes, por urgencia. */
@@ -77,6 +77,17 @@ export async function FollowupPage() {
             </_FollowupSectionList>
           </PermissionGuard>
         </div>
+
+        <PermissionGuard module="commercial.subscriptions" action="view">
+          <_FollowupSectionList
+            title="Abonos por vencer"
+            description="Abonos vigentes que vencen en los próximos 30 días o ya vencieron y se están renovando"
+            count={data.subscriptionsDue.length}
+            emptyText="No hay abonos por vencer."
+          >
+            {data.subscriptionsDue.map((s) => <_SubscriptionDueRow key={s.id} row={s} />)}
+          </_FollowupSectionList>
+        </PermissionGuard>
 
         <_FollowupSectionList
           title="Leads sin próximo paso"

@@ -7,6 +7,7 @@ import { checkPermission } from '@/shared/lib/permissions';
 import { prisma } from '@/shared/lib/prisma';
 import { getFollowupOverview } from '@/shared/lib/followup/queries.server';
 import { todayKey } from '@/shared/lib/followup';
+import { ensureRenewalOpportunities } from '@/shared/lib/followup/renewals.server';
 import { getActiveCompany } from '@/shared/lib/company';
 import { isModuleActiveForCompany } from '@/shared/lib/modules';
 import { summarizeFollowup, type FollowupSummary } from './followup-summary';
@@ -1115,6 +1116,7 @@ export async function getFollowupWidget(): Promise<FollowupSummary | null> {
 
   try {
     const opportunities = await checkPermission('commercial.opportunities', 'view');
+    await ensureRenewalOpportunities(company.id);
     return summarizeFollowup(await getFollowupOverview(company.id, todayKey()), opportunities.allowed);
   } catch (error) {
     logger.error('Error al obtener el seguimiento comercial para el dashboard', { data: { error } });

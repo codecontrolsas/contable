@@ -5,6 +5,7 @@ import {
   getEntityContacts,
 } from '@/modules/commercial/features/contacts/entity';
 import { FollowupSection } from '@/modules/commercial/features/followup';
+import { SubscriptionsTab } from '@/modules/commercial/features/subscriptions/SubscriptionsTab';
 import { PermissionGuard } from '@/shared/components/common/PermissionGuard';
 import { Card, CardContent } from '@/shared/components/ui/card';
 import { UrlTabsContent } from '@/shared/components/ui/url-tabs';
@@ -50,6 +51,8 @@ export async function ClientDetail({ id, searchParams }: Props) {
 
   // La pestaña de seguimiento solo aparece con permiso (sin redirigir)
   const { allowed: canViewFollowup } = await checkPermission('commercial.followup', 'view');
+  // La pestaña de abonos también aparece solo con permiso
+  const { allowed: canViewSubscriptions } = await checkPermission('commercial.subscriptions', 'view');
   const canSeeContacts = canViewFollowup
     ? (await checkPermission('commercial.contacts', 'view')).allowed
     : false;
@@ -87,6 +90,7 @@ export async function ClientDetail({ id, searchParams }: Props) {
     'account',
     'quotes',
     ...(canViewFollowup ? (['followup'] as const) : []),
+    ...(canViewSubscriptions ? (['subscriptions'] as const) : []),
     'documents',
   ];
   const currentTab: ClientDetailTab = validTabs.includes(searchParams?.tab as ClientDetailTab)
@@ -104,6 +108,7 @@ export async function ClientDetail({ id, searchParams }: Props) {
           showVehicles={showVehicles}
           showEmployees={showEmployees}
           showFollowup={canViewFollowup}
+          showSubscriptions={canViewSubscriptions}
         >
           <UrlTabsContent value="general" className="mt-6">
             <_GeneralInfoTab client={client} />
@@ -146,6 +151,14 @@ export async function ClientDetail({ id, searchParams }: Props) {
                   ) : null
                 }
               />
+            </UrlTabsContent>
+          )}
+
+          {canViewSubscriptions && (
+            <UrlTabsContent value="subscriptions" className="mt-6">
+              <PermissionGuard module="commercial.subscriptions" action="view">
+                <SubscriptionsTab contractorId={client.id} />
+              </PermissionGuard>
             </UrlTabsContent>
           )}
 

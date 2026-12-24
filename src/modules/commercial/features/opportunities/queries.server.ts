@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { checkPermission } from '@/shared/lib/permissions';
 import { prisma } from '@/shared/lib/prisma';
 import { ACTIVE_LEAD_STATUSES, todayKey } from '@/shared/lib/followup';
+import { ensureRenewalOpportunities } from '@/shared/lib/followup/renewals.server';
 import {
   getOpportunityBoard,
   opportunityCardSelect,
@@ -36,7 +37,9 @@ const toQuote = (q: {
 export async function getBoard(): Promise<OpportunityBoard> {
   await checkPermission('commercial.opportunities', 'view', { redirect: true });
   try {
-    return await getOpportunityBoard(await requireCompanyId());
+    const companyId = await requireCompanyId();
+    await ensureRenewalOpportunities(companyId);
+    return await getOpportunityBoard(companyId);
   } catch (error) {
     rethrowFollowupError(error, 'Error al obtener el tablero de oportunidades', {});
   }

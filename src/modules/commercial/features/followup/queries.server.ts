@@ -4,6 +4,7 @@ import moment from 'moment';
 import { checkPermission } from '@/shared/lib/permissions';
 import { prisma } from '@/shared/lib/prisma';
 import { dateKey } from '@/shared/lib/followup';
+import { commitmentSequenceSelect, commitmentSequenceTag } from '@/shared/lib/followup/sequence-tag';
 import type { FollowupTarget } from '@/modules/commercial/shared/followup/types';
 import { targetWhere } from '@/modules/commercial/shared/followup/target.server';
 import { requireCompanyId, rethrowFollowupError } from './helpers.server';
@@ -50,7 +51,7 @@ export async function getEntityFollowup(
         where: { ...owner, OR: [{ status: 'PENDING' }, { status: 'DONE', completedAt: { gte: doneSince } }] },
         select: {
           id: true, description: true, party: true, dueDate: true, status: true, completedAt: true,
-          contactId: true, contact: contactSelect, emailId: true, opportunityId: true,
+          contactId: true, contact: contactSelect, emailId: true, opportunityId: true, ...commitmentSequenceSelect,
         },
         orderBy: { dueDate: 'asc' },
       }),
@@ -75,8 +76,9 @@ export async function getEntityFollowup(
 
     return {
       activities: activities.map((a) => ({ ...a, contact: toContactRef(a.contact), occurredAt: a.occurredAt.toISOString() })),
-      commitments: commitments.map((c) => ({
+      commitments: commitments.map(({ sequenceStep, sequenceRun, ...c }) => ({
         ...c,
+        sequenceTag: commitmentSequenceTag({ sequenceStep, sequenceRun }),
         contact: toContactRef(c.contact),
         dueDate: dateKey(c.dueDate),
         completedAt: iso(c.completedAt),

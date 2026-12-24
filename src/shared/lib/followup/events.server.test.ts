@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { FollowupDb } from './types';
+import type { FollowupDb } from './events.server';
 
 vi.mock('server-only', () => ({}));
 vi.mock('@/shared/lib/prisma', () => ({ prisma: {} }));

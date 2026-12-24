@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const recordCrmEvent = vi.fn(async () => undefined);
 const transferLeadFollowupToClient = vi.fn(async () => undefined);
+const autoStartSequence = vi.fn(async () => null);
+const stopSequenceRuns = vi.fn(async () => 0);
 
 const tx = {
   quote: {
@@ -32,9 +34,10 @@ vi.mock('@/shared/lib/company', () => ({ getActiveCompanyId: vi.fn(async () => '
 vi.mock('@/shared/lib/current-user', () => ({ getCurrentUserId: vi.fn(async () => 'u1') }));
 vi.mock('@/shared/lib/permissions', () => ({ checkPermission: vi.fn(async () => undefined) }));
 vi.mock('@/modules/commercial/shared/followup/events.server', () => ({ recordCrmEvent }));
+vi.mock('@/shared/lib/followup/sequences.server', () => ({ autoStartSequence, stopSequenceRuns }));
 vi.mock('@/modules/commercial/shared/followup/transfer.server', () => ({ transferLeadFollowupToClient }));
 
-const { updateQuoteStatus, getQuotesPaginated, createCustomerFromLead, createQuote, updateQuote, duplicateQuote } = await import(
+const { updateQuoteStatus, getQuoteById, getQuotesPaginated, createCustomerFromLead, createQuote, updateQuote, duplicateQuote } = await import(
   './actions.server'
 );
 
@@ -61,6 +64,19 @@ describe('presupuestos: eventos del historial', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     tx.crmOpportunity.updateMany.mockResolvedValue({ count: 0 });
+    tx.quote.updateMany.mockResolvedValue({ count: 1 });
+  });
+
+  it('updateQuoteStatus: si otro cambio ganó la carrera falla sin registrar evento ni arrancar secuencia', async () => {
+    quoteFindFirst.mockResolvedValue(draft(null));
+    tx.quote.updateMany.mockResolvedValue({ count: 0 });
+    await expect(updateQuoteStatus('q1', 'SENT')).rejects.toThrow('No se puede cambiar de DRAFT a SENT');
+    expect(tx.quote.updateMany).toHaveBeenCalledWith({
+      where: { id: 'q1', companyId: 'c1', status: 'DRAFT' },
+      data: { status: 'SENT' },
+    });
+    expect(recordCrmEvent).not.toHaveBeenCalled();
+    expect(autoStartSequence).not.toHaveBeenCalled();
   });
 
   it('updateQuoteStatus(SENT) registra QUOTE_SENT con el lead del presupuesto', async () => {
@@ -74,7 +90,7 @@ describe('presupuestos: eventos del historial', () => {
       lines: [{ id: 'x' }],
     });
     await updateQuoteStatus('q1', 'SENT');
-    expect(tx.quote.update).toHaveBeenCalled();
+    expect(tx.quote.updateMany).toHaveBeenCalled();
     expect(recordCrmEvent).toHaveBeenCalledWith(
       tx,
       expect.objectContaining({
@@ -87,6 +103,59 @@ describe('presupuestos: eventos del historial', () => {
         createdBy: 'u1',
       }),
     );
+  });
+
+  it('updateQuoteStatus(SENT) arranca la secuencia QUOTE_SENT con el presupuesto, lead, cliente y oportunidad', async () => {
+    quoteFindFirst.mockResolvedValue(draft(OPP));
+    await updateQuoteStatus('q1', 'SENT');
+    expect(autoStartSequence).toHaveBeenCalledWith(tx, {
+      companyId: 'c1',
+      trigger: 'QUOTE_SENT',
+      target: { quoteId: 'q1', leadId: 'l1', contractorId: null, opportunityId: OPP },
+      createdBy: 'u1',
+      today: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+    });
+    expect(stopSequenceRuns).not.toHaveBeenCalled();
+  });
+
+  it('updateQuoteStatus(ACCEPTED / REJECTED) detiene las secuencias del presupuesto', async () => {
+    for (const status of ['ACCEPTED', 'REJECTED']) {
+      stopSequenceRuns.mockClear();
+      quoteFindFirst.mockResolvedValue({ ...draft(null), status: 'SENT' });
+      await updateQuoteStatus('q1', status);
+      expect(stopSequenceRuns).toHaveBeenCalledWith(tx, { companyId: 'c1', where: { quoteId: 'q1' }, reason: 'QUOTE_CLOSED', createdBy: 'u1' });
+    }
+    expect(autoStartSequence).not.toHaveBeenCalled();
+  });
+
+  it('el vencimiento automático detiene las secuencias de cada presupuesto vencido', async () => {
+    tx.quote.findMany.mockResolvedValueOnce([
+      { id: 'q1', number: 'P-0001', leadId: 'l1', contractorId: null, opportunityId: null },
+      { id: 'q2', number: 'P-0002', leadId: null, contractorId: 'cl9', opportunityId: null },
+    ]);
+    tx.quote.updateMany.mockResolvedValueOnce({ count: 2 });
+    await getQuotesPaginated({});
+    expect(stopSequenceRuns).toHaveBeenCalledWith(tx, expect.objectContaining({ where: { quoteId: 'q1' }, reason: 'QUOTE_CLOSED' }));
+    expect(stopSequenceRuns).toHaveBeenCalledWith(tx, expect.objectContaining({ where: { quoteId: 'q2' }, reason: 'QUOTE_CLOSED' }));
+  });
+
+  it('getQuoteById vence el presupuesto SENT atrasado y detiene sus secuencias en la misma transacción', async () => {
+    const zero = { toString: () => '0', valueOf: () => 0 };
+    const overdue = () => ({
+      id: 'q1', status: 'SENT', number: 'P-0001', leadId: 'l1', contractorId: null, opportunityId: null,
+      expirationDate: new Date('2020-01-01'), subtotal: zero, vatAmount: zero, total: zero, totalBeforeDiscount: zero,
+      discountTotal: zero, globalDiscountPercent: null, globalDiscountAmount: null, lines: [],
+    });
+    quoteFindFirst.mockResolvedValueOnce(overdue());
+    tx.quote.updateMany.mockResolvedValueOnce({ count: 1 });
+    await getQuoteById('q1');
+    expect(stopSequenceRuns).toHaveBeenCalledWith(tx, { companyId: 'c1', where: { quoteId: 'q1' }, reason: 'QUOTE_CLOSED', createdBy: 'u1' });
+
+    stopSequenceRuns.mockClear();
+    quoteFindFirst.mockResolvedValueOnce(overdue());
+    tx.quote.updateMany.mockResolvedValueOnce({ count: 0 });
+    await getQuoteById('q1');
+    expect(stopSequenceRuns).not.toHaveBeenCalled();
   });
 
   it('checkExpiredQuotes registra QUOTE_EXPIRED una vez por presupuesto vencido, y nada la segunda vez', async () => {

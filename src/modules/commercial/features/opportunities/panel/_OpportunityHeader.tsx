@@ -25,6 +25,7 @@ import { formatCurrency } from '@/shared/utils/formatters';
 import { lossReasonLabels, opportunityStageLabels } from '@/shared/utils/mappers';
 import { deleteOpportunity } from '../actions.server';
 import { _OpportunityFormDialog } from '../board/components/_OpportunityFormDialog';
+import { SEQUENCES_QUERY_KEY } from '@/modules/commercial/features/sequences/query-keys';
 import { OPPORTUNITY_BOARD_QUERY_KEY, OPPORTUNITY_DETAIL_QUERY_KEY } from '../board/query-keys';
 import type { OpportunityDetail } from '../types';
 
@@ -61,6 +62,7 @@ export function _OpportunityHeader({ detail, stage, canUpdate, canDelete, onStag
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: OPPORTUNITY_BOARD_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: OPPORTUNITY_DETAIL_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: SEQUENCES_QUERY_KEY }),
       ]);
     } catch {
       toast.error('No se pudo eliminar la oportunidad');
@@ -80,6 +82,11 @@ export function _OpportunityHeader({ detail, stage, canUpdate, canDelete, onStag
         {href && (
           <Badge variant="outline" className="shrink-0">
             {target.kind === 'lead' ? 'Lead' : 'Cliente'}
+          </Badge>
+        )}
+        {detail.isRenewal && (
+          <Badge variant="secondary" className="shrink-0" data-testid="renewal-badge">
+            Renovación
           </Badge>
         )}
       </div>

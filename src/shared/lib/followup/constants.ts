@@ -18,5 +18,9 @@ export const QUOTE_NO_REPLY_DAYS = 7;
 export const QUOTE_EXPIRING_DAYS = 7;
 /** Días que las oportunidades ganadas/perdidas siguen visibles en el tablero. */
 export const CLOSED_VISIBLE_DAYS = 30;
+/** Días antes del vencimiento de un abono en que entra en la ventana de renovación. */
+export const RENEWAL_NOTICE_DAYS = 30;
+/** Cantidad de meses que muestra la tendencia de los reportes. */
+export const REPORT_TREND_MONTHS = 6;
 /** Etapas de una oportunidad abierta. */
 export const OPEN_OPPORTUNITY_STAGES: CrmOpportunityStage[] = ['CONTACT', 'QUOTE_SENT', 'NEGOTIATION'];

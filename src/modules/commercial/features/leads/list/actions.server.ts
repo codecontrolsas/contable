@@ -9,6 +9,7 @@ import { buildFiltersWhere, buildDateRangeFiltersWhere } from '@/shared/componen
 import { getCurrentUserId } from '@/shared/lib/current-user';
 import { leadStatusLabels } from '@/shared/utils/mappers';
 import { dateFromKey, dateKey, todayKey } from '@/shared/lib/followup';
+import { autoStartSequence, stopSequenceRuns } from '@/shared/lib/followup/sequences.server';
 import { buildFollowupFilterWhere } from './followup-filter';
 import { recordCrmEvent } from '@/modules/commercial/shared/followup/events.server';
 import { transferLeadFollowupToClient } from '@/modules/commercial/shared/followup/transfer.server';
@@ -251,6 +252,7 @@ export async function createLead(input: CreateLeadInput) {
           }
         : undefined;
 
+    const createdBy = (await getCurrentUserId()) ?? '';
     const lead = await prisma.$transaction(async (tx) => {
       const created = await tx.lead.create({
         data: {
@@ -268,6 +270,13 @@ export async function createLead(input: CreateLeadInput) {
       if (input.contactId) {
         await linkContactToOwner(tx, { companyId, contactId: input.contactId, owner: { leadId: created.id }, primary: 'ifNone' });
       }
+      await autoStartSequence(tx, {
+        companyId,
+        trigger: 'LEAD_CREATED',
+        target: { leadId: created.id },
+        createdBy,
+        today: todayKey(),
+      });
       return created;
     });
 
@@ -345,6 +354,9 @@ export async function updateLead(id: string, input: UpdateLeadInput) {
           summary: `Estado: ${leadStatusLabels[existing.status]} → ${leadStatusLabels[input.status]}`,
           createdBy,
         });
+        if (input.status === 'REJECTED') {
+          await stopSequenceRuns(tx, { companyId, where: { leadId: id }, reason: 'LEAD_REJECTED', createdBy });
+        }
       }
       return updated;
     });
@@ -387,6 +399,9 @@ export async function updateLeadStatus(id: string, status: LeadStatus) {
           summary: `Estado: ${leadStatusLabels[existing.status]} → ${leadStatusLabels[status]}`,
           createdBy,
         });
+        if (status === 'REJECTED') {
+          await stopSequenceRuns(tx, { companyId, where: { leadId: id }, reason: 'LEAD_REJECTED', createdBy });
+        }
       });
     }
 
@@ -488,9 +503,10 @@ export async function deleteLead(id: string) {
 
     if (!existing) throw new Error('Lead no encontrado');
 
-    await prisma.lead.update({
-      where: { id },
-      data: { isActive: false },
+    const createdBy = (await getCurrentUserId()) ?? '';
+    await prisma.$transaction(async (tx) => {
+      await tx.lead.update({ where: { id }, data: { isActive: false } });
+      await stopSequenceRuns(tx, { companyId, where: { leadId: id }, reason: 'LEAD_REJECTED', createdBy });
     });
 
     revalidatePath('/dashboard/company/commercial/leads');

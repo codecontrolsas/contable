@@ -25,7 +25,7 @@ export function _ArcaGuide() {
 
         <p>
           <strong>1. Configurar el certificado</strong> (una sola vez; lo hace quien administra la empresa) en{' '}
-          <strong>Comercial → ARCA</strong>. Antes, revisá que la empresa tenga el <strong>CUIT completo</strong>{' '}
+          <strong>Configuración → Comercial → ARCA</strong>. Antes, revisá que la empresa tenga el <strong>CUIT completo</strong>{' '}
           (11 dígitos, con el verificador): si falta o está mal, la pantalla lo avisa y no deja generar ni importar
           el certificado hasta corregirlo con el enlace del aviso.
         </p>
@@ -65,7 +65,7 @@ export function _ArcaGuide() {
         </p>
 
         <p>
-          <strong>2. Habilitar el punto de venta:</strong> en <strong>Comercial → Puntos de Venta</strong>, activá{' '}
+          <strong>2. Habilitar el punto de venta:</strong> en <strong>Configuración → Comercial → Puntos de Venta</strong>, activá{' '}
           <strong>Habilitado en AFIP</strong> en el punto de venta que dio de alta ARCA para web services (solo
           se puede con una credencial activa). Mientras tenga borradores sin CAE no se puede cambiar esta opción:
           confirmalos o anulalos antes. Si el punto de venta ya tiene comprobantes numerados, el sistema te avisa:
@@ -123,7 +123,7 @@ export function _ArcaGuide() {
           muestra <strong>Autorizada</strong> (tiene CAE), <strong>Homologación</strong> (CAE de pruebas, sin
           validez fiscal) o <strong>Borrador</strong> (todavía no se envió). El
           PDF de una factura autorizada incluye el <strong>CAE</strong> y un <strong>código QR</strong> que
-          abre el comprobante en ARCA. En <strong>Comercial → ARCA</strong> también ves los últimos pedidos
+          abre el comprobante en ARCA. En <strong>Configuración → Comercial → ARCA</strong> también ves los últimos pedidos
           enviados y sus resultados.
         </p>
 

@@ -4,6 +4,7 @@ import { getActiveCompanyId } from '@/shared/lib/company';
 import { logger } from '@/shared/lib/logger';
 import { checkPermission } from '@/shared/lib/permissions';
 import { prisma } from '@/shared/lib/prisma';
+import { ensureRenewalOpportunities } from '@/shared/lib/followup/renewals.server';
 import { getPresignedDownloadUrl } from '@/shared/lib/storage';
 import { isCreditNote } from '@/modules/commercial/shared/voucher-utils';
 import { revalidatePath } from 'next/cache';
@@ -20,6 +21,7 @@ export async function getClientDetailById(id: string) {
   if (!companyId) throw new Error('No hay empresa activa');
 
   try {
+    await ensureRenewalOpportunities(companyId);
     const client = await prisma.contractor.findFirst({
       where: { id, companyId },
       include: {

@@ -36,6 +36,7 @@ import { _QuotesGuideSection } from './_QuotesGuideSection';
 import { _ArcaGuide } from './_ArcaGuide';
 import { _CrmFollowupGuide } from './_CrmFollowupGuide';
 import { _CrmOpportunitiesGuide } from './_CrmOpportunitiesGuide';
+import { _CrmReportsGuide } from './_CrmReportsGuide';
 
 export function _CommercialGuide() {
   return (
@@ -61,7 +62,7 @@ export function _CommercialGuide() {
           </p>
           <ol className="list-decimal pl-6 space-y-2 text-muted-foreground">
             <li>
-              Ve a <strong>Comercial → Clientes</strong> o <strong>Proveedores</strong>
+              Ve a <strong>Ventas → Clientes</strong> o <strong>Compras → Proveedores</strong>
             </li>
             <li>
               Haz clic en <strong>Nuevo</strong>
@@ -116,7 +117,7 @@ export function _CommercialGuide() {
         </CardHeader>
         <CardContent className="space-y-3">
           <p>
-            En <strong>Comercial → Presupuestos</strong> cargás los ítems, precios y la moneda de la
+            En <strong>Comercial → Cotizaciones</strong> cargás los ítems, precios y la moneda de la
             cotización. Los estados son <strong>Borrador</strong>, <strong>Enviado</strong>,{' '}
             <strong>Aceptado</strong>, <strong>Rechazado</strong>, <strong>Expirado</strong> y{' '}
             <strong>Completado</strong> (cuando ya se facturó todo).
@@ -154,7 +155,7 @@ export function _CommercialGuide() {
         <CardContent className="space-y-3">
           <ol className="list-decimal pl-6 space-y-2 text-muted-foreground">
             <li>
-              Ve a <strong>Comercial → Productos</strong>
+              Ve a <strong>Almacenes → Productos</strong>
             </li>
             <li>
               Haz clic en <strong>Nuevo Producto</strong>
@@ -183,7 +184,7 @@ export function _CommercialGuide() {
           </p>
           <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
             <li>
-              Desde <strong>Comercial → Categorías</strong> puedes organizar los productos en una
+              Desde <strong>Configuración → Almacenes → Categorías</strong> puedes organizar los productos en una
               estructura de árbol jerárquico
             </li>
             <li>
@@ -213,7 +214,7 @@ export function _CommercialGuide() {
           </p>
           <ol className="list-decimal pl-6 space-y-2 text-muted-foreground">
             <li>
-              Ve a <strong>Comercial → Listas de Precios</strong>
+              Ve a <strong>Almacenes → Listas de Precios</strong>
             </li>
             <li>
               Haz clic en <strong>Nueva Lista</strong>
@@ -268,7 +269,7 @@ export function _CommercialGuide() {
           </p>
           <ol className="list-decimal pl-6 space-y-2 text-muted-foreground">
             <li>
-              Ve a <strong>Comercial → Facturas</strong> y haz clic en{' '}
+              Ve a <strong>Ventas → Facturas de Venta</strong> y haz clic en{' '}
               <strong>Nueva Factura</strong>
             </li>
             <li>
@@ -529,7 +530,7 @@ export function _CommercialGuide() {
           </p>
           <ol className="list-decimal pl-6 space-y-2 text-muted-foreground">
             <li>
-              Ve a <strong>Comercial → Compras → Órdenes de Compra</strong>
+              Ve a <strong>Compras → Órdenes de Compra</strong>
             </li>
             <li>
               Haz clic en <strong>Nueva Orden de Compra</strong>
@@ -622,7 +623,7 @@ export function _CommercialGuide() {
           </p>
           <ol className="list-decimal pl-6 space-y-2 text-muted-foreground">
             <li>
-              Ve a <strong>Comercial → Compras → Remitos de Recepción</strong>
+              Ve a <strong>Compras → Remitos de Recepción</strong>
             </li>
             <li>
               Haz clic en <strong>Nuevo Remito</strong>
@@ -697,7 +698,7 @@ export function _CommercialGuide() {
           </p>
           <ol className="list-decimal pl-6 space-y-2 text-muted-foreground">
             <li>
-              Ve a <strong>Comercial → Ventas → Remitos de Entrega</strong>
+              Ve a <strong>Ventas → Remitos de Entrega</strong>
             </li>
             <li>
               Haz clic en <strong>Nuevo Remito</strong>
@@ -793,7 +794,7 @@ export function _CommercialGuide() {
           </p>
           <ol className="list-decimal pl-6 space-y-2 text-muted-foreground">
             <li>
-              Ve a <strong>Comercial → Almacenes</strong>
+              Ve a <strong>Almacenes → Almacenes</strong>
             </li>
             <li>
               Haz clic en <strong>Nuevo Almacén</strong>
@@ -840,7 +841,7 @@ export function _CommercialGuide() {
         </CardHeader>
         <CardContent className="space-y-3">
           <p>
-            Desde <strong>Comercial → Stock</strong> puedes consultar el inventario global:
+            Desde <strong>Almacenes → Inventario</strong> puedes consultar el inventario global:
           </p>
           <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
             <li>
@@ -877,7 +878,7 @@ export function _CommercialGuide() {
 
           <p className="text-sm text-muted-foreground mt-3">
             Las <strong>transferencias</strong> y <strong>ajustes</strong> manuales se realizan
-            desde <strong>Comercial → Movimientos de Stock</strong> usando los botones
+            desde <strong>Almacenes → Movimientos</strong> usando los botones
             correspondientes.
           </p>
         </CardContent>
@@ -902,7 +903,7 @@ export function _CommercialGuide() {
           </p>
           <ol className="list-decimal pl-6 space-y-2 text-muted-foreground">
             <li>
-              Ve a <strong>Comercial → Gastos</strong>
+              Ve a <strong>Compras → Gastos</strong>
             </li>
             <li>
               Haz clic en <strong>Nuevo Gasto</strong>
@@ -992,7 +993,7 @@ export function _CommercialGuide() {
           </p>
           <ol className="list-decimal pl-6 space-y-2 text-muted-foreground">
             <li>
-              Ve a <strong>Comercial → Puntos de Venta</strong>
+              Ve a <strong>Configuración → Comercial → Puntos de Venta</strong>
             </li>
             <li>
               Haz clic en <strong>Nuevo Punto de Venta</strong>
@@ -1033,7 +1034,7 @@ export function _CommercialGuide() {
           </p>
           <ol className="list-decimal pl-6 space-y-2 text-muted-foreground">
             <li>
-              Ve a <strong>Comercial → CRM → Contactos</strong>
+              Ve a <strong>Comercial → Contactos</strong>
             </li>
             <li>
               Haz clic en <strong>Nuevo Contacto</strong>
@@ -1071,7 +1072,7 @@ export function _CommercialGuide() {
           </p>
           <ol className="list-decimal pl-6 space-y-2 text-muted-foreground">
             <li>
-              Ve a <strong>Comercial → Ventas → Leads</strong>
+              Ve a <strong>Comercial → Leads</strong>
             </li>
             <li>
               Haz clic en <strong>Nuevo Lead</strong>
@@ -1152,6 +1153,9 @@ export function _CommercialGuide() {
 
       {/* CRM - Oportunidades */}
       <_CrmOpportunitiesGuide />
+
+      {/* CRM - Reportes Comerciales */}
+      <_CrmReportsGuide />
 
       {/* CRM - Cotizaciones */}
       <Card>

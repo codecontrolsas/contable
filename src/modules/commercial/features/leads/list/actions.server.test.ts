@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const recordCrmEvent = vi.fn(async () => undefined);
 const transferLeadFollowupToClient = vi.fn(async () => undefined);
+const autoStartSequence = vi.fn(async () => null);
+const stopSequenceRuns = vi.fn(async () => 0);
 
 const tx = {
   contractor: { create: vi.fn(async () => ({ id: 'cl1' })) },
@@ -25,9 +27,10 @@ vi.mock('@/shared/lib/company', () => ({ getActiveCompanyId: vi.fn(async () => '
 vi.mock('@/shared/lib/current-user', () => ({ getCurrentUserId: vi.fn(async () => 'u1') }));
 vi.mock('@/shared/lib/permissions', () => ({ checkPermission: vi.fn(async () => undefined) }));
 vi.mock('@/modules/commercial/shared/followup/events.server', () => ({ recordCrmEvent }));
+vi.mock('@/shared/lib/followup/sequences.server', () => ({ autoStartSequence, stopSequenceRuns }));
 vi.mock('@/modules/commercial/shared/followup/transfer.server', () => ({ transferLeadFollowupToClient }));
 
-const { getLeads, createLead, updateLead, updateLeadStatus, convertLeadToClient } = await import('./actions.server');
+const { getLeads, createLead, updateLead, updateLeadStatus, convertLeadToClient, deleteLead } = await import('./actions.server');
 
 describe('leads: eventos del historial', () => {
   beforeEach(() => {
@@ -50,6 +53,30 @@ describe('leads: eventos del historial', () => {
         summary: 'Estado: Nuevo → Rechazado',
         createdBy: 'u1',
       }),
+    );
+  });
+
+  it('updateLeadStatus a REJECTED detiene las secuencias del lead; a otro estado no', async () => {
+    await updateLeadStatus('l1', 'REJECTED');
+    expect(stopSequenceRuns).toHaveBeenCalledWith(tx, { companyId: 'c1', where: { leadId: 'l1' }, reason: 'LEAD_REJECTED', createdBy: 'u1' });
+    stopSequenceRuns.mockClear();
+    await updateLeadStatus('l1', 'CONTACTED');
+    expect(stopSequenceRuns).not.toHaveBeenCalled();
+  });
+
+  it('updateLead a REJECTED detiene las secuencias del lead; a otro estado no', async () => {
+    await updateLead('l1', { name: 'Acme', status: 'REJECTED' });
+    expect(stopSequenceRuns).toHaveBeenCalledWith(tx, { companyId: 'c1', where: { leadId: 'l1' }, reason: 'LEAD_REJECTED', createdBy: 'u1' });
+    stopSequenceRuns.mockClear();
+    await updateLead('l1', { name: 'Acme', status: 'CONTACTED' });
+    expect(stopSequenceRuns).not.toHaveBeenCalled();
+  });
+
+  it('createLead arranca la secuencia LEAD_CREATED del lead nuevo dentro de la transacción', async () => {
+    await createLead({ name: 'Acme' } as Parameters<typeof createLead>[0]);
+    expect(autoStartSequence).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ companyId: 'c1', trigger: 'LEAD_CREATED', target: { leadId: 'l1' }, createdBy: 'u1' })
     );
   });
 
@@ -147,5 +174,30 @@ describe('leads: eventos del historial', () => {
       await createLead({ name: 'Acme', contactId: 'ct9' });
       expect(tx.contact.update).toHaveBeenLastCalledWith({ where: { id: 'ct9' }, data: { isPrimary: true } });
     });
+  });
+});
+
+describe('deleteLead', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    tx.lead.update.mockResolvedValue({ id: 'l1' });
+    leadFindFirst.mockResolvedValue({ id: 'l1' });
+  });
+
+  it('da de baja el lead y detiene sus secuencias (LEAD_REJECTED) en la misma transacción', async () => {
+    await expect(deleteLead('l1')).resolves.toEqual({ success: true });
+    expect(tx.lead.update).toHaveBeenCalledWith({ where: { id: 'l1' }, data: { isActive: false } });
+    expect(stopSequenceRuns).toHaveBeenCalledWith(tx, {
+      companyId: 'c1',
+      where: { leadId: 'l1' },
+      reason: 'LEAD_REJECTED',
+      createdBy: 'u1',
+    });
+  });
+
+  it('un lead inexistente no detiene nada', async () => {
+    leadFindFirst.mockResolvedValue(null);
+    await expect(deleteLead('l1')).rejects.toThrow('Lead no encontrado');
+    expect(stopSequenceRuns).not.toHaveBeenCalled();
   });
 });

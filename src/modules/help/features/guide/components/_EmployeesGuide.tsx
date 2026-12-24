@@ -70,7 +70,7 @@ export function _EmployeesGuide() {
           </ol>
           <p className="text-sm text-muted-foreground">
             Los campos de puesto, categoría, contrato, sindicato, etc. se
-            configuran previamente en <strong>Empresa → Catálogos</strong>.
+            configuran previamente en <strong>Configuración</strong>.
           </p>
         </CardContent>
       </Card>
@@ -169,11 +169,11 @@ export function _EmployeesGuide() {
               y tipo de contrato del empleado
             </li>
             <li>
-              <strong>Empresa → Catálogos</strong>: los puestos, categorías,
+              <strong>Configuración</strong>: los puestos, categorías,
               sindicatos y demás opciones se configuran en los catálogos
             </li>
             <li>
-              <strong>Comercial → Clientes</strong>: los empleados pueden
+              <strong>Ventas → Clientes</strong>: los empleados pueden
               asignarse a clientes específicos
             </li>
           </ul>

@@ -1,7 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
 import type { Prisma } from '@/generated/prisma/client';
+import { describe, expect, it, vi } from 'vitest';
+
+const stopSequenceRuns = vi.fn(async () => 0);
 
 vi.mock('server-only', () => ({}));
+vi.mock('@/shared/lib/followup/sequences.server', () => ({ stopSequenceRuns }));
 vi.mock('@/shared/lib/prisma', () => ({ prisma: {} }));
 
 const { transferLeadFollowupToClient } = await import('./transfer.server');
@@ -15,6 +18,7 @@ function makeTx() {
     quote: upd(),
     crmOpportunity: upd(),
     contact: upd(),
+    crmSequenceRun: upd(),
   };
   return tx;
 }
@@ -41,6 +45,21 @@ describe('transferLeadFollowupToClient', () => {
     });
   });
 
+  it('detiene solo las secuencias LEAD_CREATED y pasa el resto de los runs al cliente', async () => {
+    const tx = makeTx();
+    await transferLeadFollowupToClient(tx as unknown as Prisma.TransactionClient, input);
+    expect(stopSequenceRuns).toHaveBeenCalledWith(tx, {
+      companyId: 'c1',
+      where: { leadId: 'l1', trigger: 'LEAD_CREATED' },
+      reason: 'LEAD_CONVERTED',
+      createdBy: 'u1',
+    });
+    expect(tx.crmSequenceRun.updateMany).toHaveBeenCalledWith({
+      where: { companyId: 'c1', leadId: 'l1', status: 'ACTIVE' },
+      data: { contractorId: 'k1' },
+    });
+  });
+
   it('mueve los contactos al cliente sin tocar isPrimary', async () => {
     const tx = makeTx();
     await transferLeadFollowupToClient(tx as unknown as Prisma.TransactionClient, input);
@@ -53,7 +72,9 @@ describe('transferLeadFollowupToClient', () => {
   it('registra el evento LEAD_CONVERTED con ambos ids', async () => {
     const tx = makeTx();
     await transferLeadFollowupToClient(tx as unknown as Prisma.TransactionClient, input);
-    const data = (tx.crmActivity.create.mock.calls[0] as unknown as [{ data: Record<string, unknown> }])[0].data;
+    const data = (
+      tx.crmActivity.create.mock.calls[0] as unknown as [{ data: Record<string, unknown> }]
+    )[0].data;
     expect(data).toMatchObject({
       systemEvent: 'LEAD_CONVERTED',
       leadId: 'l1',

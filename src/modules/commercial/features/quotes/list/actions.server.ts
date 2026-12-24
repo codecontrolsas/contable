@@ -21,6 +21,8 @@ import {
 import moment from 'moment';
 import { deleteStoredFileSafely } from '@/shared/lib/attachments.server';
 import { recordCrmEvent } from '@/modules/commercial/shared/followup/events.server';
+import { todayKey } from '@/shared/lib/followup/dates';
+import { autoStartSequence, stopSequenceRuns } from '@/shared/lib/followup/sequences.server';
 import { advanceOnQuoteSent, assertOpportunityOwner } from '@/modules/commercial/shared/followup/opportunity-link.server';
 import { transferLeadFollowupToClient } from '@/modules/commercial/shared/followup/transfer.server';
 
@@ -63,6 +65,7 @@ async function checkExpiredQuotes(companyId: string) {
           summary: `Presupuesto ${q.number} vencido`,
           createdBy,
         });
+        await stopSequenceRuns(tx, { companyId, where: { quoteId: q.id }, reason: 'QUOTE_CLOSED', createdBy });
       }
       return result.count;
     });
@@ -288,6 +291,7 @@ export async function getQuoteById(id: string) {
             summary: `Presupuesto ${quote.number} vencido`,
             createdBy,
           });
+          await stopSequenceRuns(tx, { companyId, where: { quoteId: id }, reason: 'QUOTE_CLOSED', createdBy });
         }
       });
       quote.status = 'EXPIRED';
@@ -758,10 +762,12 @@ export async function updateQuoteStatus(id: string, newStatus: string) {
     const createdBy = (await getCurrentUserId()) ?? '';
 
     await prisma.$transaction(async (tx) => {
-      await tx.quote.update({
-        where: { id },
+      // Solo si sigue en el estado leído: dos cambios simultáneos no registran el evento dos veces
+      const { count } = await tx.quote.updateMany({
+        where: { id, companyId, status: quote.status },
         data: { status: newStatus as Prisma.EnumQuoteStatusFieldUpdateOperationsInput['set'] },
       });
+      if (count === 0) throw new Error(`No se puede cambiar de ${quote.status} a ${newStatus}`);
       if (crmEvent) {
         await recordCrmEvent(tx, {
           companyId,
@@ -776,6 +782,22 @@ export async function updateQuoteStatus(id: string, newStatus: string) {
       }
       if (newStatus === 'SENT' && quote.opportunityId) {
         await advanceOnQuoteSent(tx, { companyId, opportunityId: quote.opportunityId, createdBy });
+      }
+      if (newStatus === 'SENT') {
+        await autoStartSequence(tx, {
+          companyId,
+          trigger: 'QUOTE_SENT',
+          target: {
+            quoteId: id,
+            leadId: quote.leadId,
+            contractorId: quote.contractorId,
+            opportunityId: quote.opportunityId,
+          },
+          createdBy,
+          today: todayKey(),
+        });
+      } else if (newStatus === 'ACCEPTED' || newStatus === 'REJECTED') {
+        await stopSequenceRuns(tx, { companyId, where: { quoteId: id }, reason: 'QUOTE_CLOSED', createdBy });
       }
     });
 

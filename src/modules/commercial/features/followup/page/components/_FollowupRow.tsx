@@ -8,12 +8,13 @@ import { Button } from '@/shared/components/ui/button';
 import { usePermissions } from '@/shared/hooks/usePermissions';
 import { classifyDue, todayKey } from '@/shared/lib/followup';
 import type { OpportunityCard } from '@/shared/lib/followup/opportunities.server';
-import type { CommitmentRow, EmailRow, FollowupTargetRef, LeadRow, QuoteRow } from '@/shared/lib/followup/queries.server';
+import type { CommitmentRow, EmailRow, FollowupTargetRef, LeadRow, QuoteRow, SubscriptionDueRow } from '@/shared/lib/followup/queries.server';
 import { cn } from '@/shared/lib/utils';
 import { formatCurrency } from '@/shared/utils/formatters';
 import { leadStatusLabels, opportunityStageLabels } from '@/shared/utils/mappers';
 import { completeCommitment, postponeCommitment } from '../../commitment-actions.server';
 import { _EmailCard } from '../../components/_EmailCard';
+import { completedMessage } from '../../components/completed-message';
 import { _PostponeMenu } from '../../components/_PostponeMenu';
 import { useFollowupAction } from '../../components/useFollowupAction';
 import type { EmailItem } from '../../types';
@@ -45,10 +46,15 @@ export function _CommitmentRow({ row }: { row: CommitmentRow }) {
         className="mt-0.5 h-5 w-5 shrink-0"
         aria-label="Completar compromiso"
         disabled={!canUpdate}
-        onClick={() => run(() => completeCommitment(row.id), 'Compromiso cumplido')}
+        onClick={() => run(() => completeCommitment(row.id), completedMessage)}
       />
       <div className="min-w-0 flex-1">
         <p className="text-sm">{row.description}</p>
+        {row.sequenceTag && (
+          <Badge variant="outline" className="mt-0.5 px-1.5 py-0 text-[10px]" data-testid="sequence-tag">
+            {row.sequenceTag}
+          </Badge>
+        )}
         <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
           <TargetLink target={row.target} />
           <span className={cn(bucket === 'overdue' && 'font-medium text-red-600', bucket === 'today' && 'font-medium text-amber-600')}>
@@ -133,6 +139,38 @@ export function _QuoteRow({ row, kind }: { row: QuoteRow; kind: 'noReply' | 'exp
         </p>
       </div>
       <span className="shrink-0 text-sm tabular-nums">{formatCurrency(row.total, row.currency)}</span>
+    </li>
+  );
+}
+
+export function _SubscriptionDueRow({ row }: { row: SubscriptionDueRow }) {
+  const { hasPermission } = usePermissions();
+  return (
+    <li className="flex items-center justify-between gap-2 py-2">
+      <div className="min-w-0 space-y-0.5">
+        <p className="truncate text-sm font-medium">{row.name}</p>
+        <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+          <Link
+            href={`${BASE}/clients/${row.client.id}?tab=subscriptions`}
+            className="text-xs font-medium text-primary hover:underline"
+          >
+            {row.client.name}
+            <span className="ml-1 font-normal text-muted-foreground">(cliente)</span>
+          </Link>
+          <span className={cn(row.overdue && 'font-medium text-red-600')}>
+            {row.overdue ? 'Vencido el' : 'Vence el'} {moment(row.endDate, 'YYYY-MM-DD').format('DD/MM/YYYY')}
+          </span>
+          {row.overdue && <span className="font-medium text-amber-600 dark:text-amber-500">Vencido — en renovación</span>}
+        </p>
+      </div>
+      {row.renewalOpportunityId && hasPermission('commercial.opportunities', 'view') && (
+        <Link
+          href={`${BASE}/opportunities?open=${row.renewalOpportunityId}`}
+          className="shrink-0 text-xs font-medium text-primary hover:underline"
+        >
+          Ver renovación
+        </Link>
+      )}
     </li>
   );
 }

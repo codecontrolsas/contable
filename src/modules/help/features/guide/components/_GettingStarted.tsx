@@ -87,7 +87,7 @@ export function _GettingStarted() {
         </CardHeader>
         <CardContent className="space-y-3">
           <p>
-            Desde <strong>Empresa → Usuarios</strong>, puedes invitar colaboradores por email:
+            Desde <strong>Configuración → Administración → Usuarios</strong>, puedes invitar colaboradores por email:
           </p>
           <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
             <li>Ingresa el email del colaborador</li>
@@ -116,7 +116,7 @@ export function _GettingStarted() {
         </CardHeader>
         <CardContent className="space-y-3">
           <p>
-            Desde <strong>Empresa → Roles</strong>, crea roles personalizados con permisos
+            Desde <strong>Configuración → Administración → Roles</strong>, crea roles personalizados con permisos
             granulares:
           </p>
           <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
@@ -156,7 +156,7 @@ export function _GettingStarted() {
         </CardHeader>
         <CardContent className="space-y-3">
           <p>
-            Desde <strong>Empresa → Catálogos</strong>, configura las opciones base que se usan en
+            Desde <strong>Configuración</strong>, configura las opciones base que se usan en
             distintos módulos:
           </p>
           <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
@@ -333,7 +333,7 @@ export function _GettingStarted() {
         <CardContent>
           <ol className="list-decimal pl-6 space-y-2">
             <li>
-              <strong>Empresa</strong>: datos fiscales, usuarios, roles y catálogos
+              <strong>Configuración</strong>: datos de la empresa, usuarios, roles y catálogos
             </li>
             <li>
               <strong>Comercial</strong>: clientes, proveedores, productos y puntos de venta

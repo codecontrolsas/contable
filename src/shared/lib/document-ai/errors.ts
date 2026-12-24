@@ -22,7 +22,7 @@ export const DOCUMENT_AI_MESSAGES: Record<DocumentAiErrorCode, string> = {
   SCANNED_PDF:
     'Este PDF es una imagen escaneada y el proveedor configurado no puede leerlo. Subí una foto de la factura.',
   MODEL_NO_IMAGES:
-    'El modelo elegido no lee fotos. Subí el PDF del comprobante o elegí otro modelo en Empresa → Lectura con IA.',
+    'El modelo elegido no lee fotos. Subí el PDF del comprobante o elegí otro modelo en Configuración → Administración → Lectura con IA.',
   UNREADABLE_PDF: 'No se puede abrir el PDF: está dañado o tiene contraseña.',
   NOT_READABLE: 'No se pudieron leer los datos. Probá con una foto más nítida o cargala a mano.',
   TOO_LONG:

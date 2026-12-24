@@ -27,6 +27,7 @@ import {
   Truck,
 } from 'lucide-react';
 import { _QuoteConversionModal } from './_QuoteConversionModal';
+import { SEQUENCES_QUERY_KEY } from '@/modules/commercial/features/sequences/query-keys';
 import { usePermissions } from '@/shared/hooks/usePermissions';
 import {
   updateQuoteStatus,
@@ -60,6 +61,8 @@ export function _QuoteStatusActions({
       updateQuoteStatus(quoteId, newStatus),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['quotes'] });
+      // Enviar arranca y aceptar/rechazar detiene la secuencia del presupuesto
+      queryClient.invalidateQueries({ queryKey: SEQUENCES_QUERY_KEY });
       router.refresh();
     },
     onError: (error: Error) => {

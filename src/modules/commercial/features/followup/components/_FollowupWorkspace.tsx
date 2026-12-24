@@ -8,6 +8,8 @@ import { usePermissions } from '@/shared/hooks/usePermissions';
 import type { CrmCommitmentParty } from '@/generated/prisma/enums';
 import type { EntityOpportunities } from '@/modules/commercial/features/opportunities/types';
 import { _EntityOpportunitiesPanel } from '@/modules/commercial/features/opportunities/entity';
+import { _ActiveRunsBanner } from '@/modules/commercial/features/sequences/runs/_ActiveRunsBanner';
+import { _StartSequenceButton } from '@/modules/commercial/features/sequences/runs/_StartSequenceButton';
 import type { EntityContact } from '@/modules/commercial/features/contacts/entity';
 import type { FollowupTarget } from '@/modules/commercial/shared/followup/types';
 import type { ActivityItem, CommitmentItem, EmailItem, EntityFollowup, QuoteOption } from '../types';
@@ -68,8 +70,11 @@ export function _FollowupWorkspace({ target, data, contacts, quotes, opportuniti
             <Plus className="mr-1 h-4 w-4" />
             Correo
           </Button>
+          <_StartSequenceButton target={target} />
         </div>
       )}
+
+      <_ActiveRunsBanner target={target} />
 
       <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
         {/* En móvil la columna derecha va primero */}

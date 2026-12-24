@@ -21,6 +21,8 @@ export type CommitmentItem = {
   party: CrmCommitmentParty;
   /** 'YYYY-MM-DD' */
   dueDate: string;
+  /** '<secuencia> <n>/<total>' si el compromiso es el paso de una secuencia */
+  sequenceTag: string | null;
   status: CrmCommitmentStatus;
   completedAt: string | null;
   contactId: string | null;

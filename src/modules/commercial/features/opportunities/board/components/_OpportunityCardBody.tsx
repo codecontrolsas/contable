@@ -24,12 +24,22 @@ export function _OpportunityCardBody({ card, onMarkWon }: Props) {
         </Badge>
       </div>
       <p className="text-sm font-medium leading-snug">{card.name}</p>
+      {card.isRenewal && (
+        <Badge variant="secondary" className="px-1.5 py-0 text-[10px]" data-testid="renewal-badge">
+          Renovación
+        </Badge>
+      )}
 
       {nextStep && (
         <div className="flex items-start gap-1.5 text-xs">
           <CalendarClock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
           <span className="min-w-0 flex-1 break-words">
             {nextStep.description} · {moment(nextStep.dueDate, 'YYYY-MM-DD').format('DD/MM')}
+            {card.nextStepTag && (
+              <span className="block text-[10px] text-muted-foreground" data-testid="sequence-tag">
+                {card.nextStepTag}
+              </span>
+            )}
           </span>
           {card.isOverdue && <Badge variant="destructive">Vencido</Badge>}
           {!card.isOverdue && card.isToday && <Badge>Hoy</Badge>}

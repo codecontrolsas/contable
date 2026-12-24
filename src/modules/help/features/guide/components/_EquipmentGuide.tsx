@@ -61,7 +61,7 @@ export function _EquipmentGuide() {
           </ol>
           <p className="text-sm text-muted-foreground">
             Las marcas, tipos de vehículo, propietarios y contratistas se
-            configuran en <strong>Empresa → Catálogos</strong>.
+            configuran en <strong>Configuración</strong>.
           </p>
         </CardContent>
       </Card>
@@ -269,11 +269,11 @@ export function _EquipmentGuide() {
               se definen en el módulo Documentos
             </li>
             <li>
-              <strong>Empresa → Catálogos</strong>: marcas, tipos de vehículo,
+              <strong>Configuración</strong>: marcas, tipos de vehículo,
               propietarios y contratistas
             </li>
             <li>
-              <strong>Comercial → Clientes</strong>: los equipos pueden
+              <strong>Ventas → Clientes</strong>: los equipos pueden
               asignarse a clientes específicos
             </li>
             <li>
