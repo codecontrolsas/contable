@@ -172,6 +172,12 @@ describe('startSequenceRun', () => {
     expect(mocks.crmSequenceRun.create).not.toHaveBeenCalled();
   });
 
+  it('solo busca secuencias no eliminadas', async () => {
+    mocks.crmSequence.findFirst.mockResolvedValueOnce(null);
+    await startSequenceRun(db, input);
+    expect(mocks.crmSequence.findFirst.mock.calls[0][0].where).toMatchObject({ isActive: true, deletedAt: null });
+  });
+
   it('RENEWAL usa el vencimiento hacia atrás', async () => {
     mocks.crmSequence.findFirst.mockResolvedValue({
       id: 's1',
@@ -208,6 +214,7 @@ describe('autoStartSequence', () => {
       trigger: 'QUOTE_SENT',
       isActive: true,
       autoStart: true,
+      deletedAt: null,
     });
     expect(mocks.crmSequenceRun.create).not.toHaveBeenCalled();
   });
@@ -358,6 +365,12 @@ describe('ensureDefaultSequences', () => {
       companyId: 'c1',
       name: 'Presupuesto enviado',
     });
+  });
+  it('no vuelve a crearlas si solo quedan secuencias eliminadas (no filtra deletedAt)', async () => {
+    mocks.crmSequence.findFirst.mockResolvedValue({ id: 'borrada' });
+    await ensureDefaultSequences(db, 'c1');
+    expect(mocks.crmSequence.findFirst.mock.calls[0][0].where).toEqual({ companyId: 'c1' });
+    expect(mocks.crmSequence.create).not.toHaveBeenCalled();
   });
   it('no hace nada si ya hay', async () => {
     mocks.crmSequence.findFirst.mockResolvedValue({ id: 's' });

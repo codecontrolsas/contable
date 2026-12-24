@@ -17,7 +17,7 @@ export async function getSequences(): Promise<SequenceListItem[]> {
     const rows = await prisma.$transaction(async (tx) => {
       await ensureDefaultSequences(tx, companyId);
       return tx.crmSequence.findMany({
-        where: { companyId },
+        where: { companyId, deletedAt: null },
         orderBy: [{ trigger: 'asc' }, { name: 'asc' }],
         select: {
           id: true,
@@ -42,7 +42,7 @@ export async function getStartableSequences(): Promise<StartableSequence[]> {
   try {
     const companyId = await requireCompanyId();
     return await prisma.crmSequence.findMany({
-      where: { companyId, isActive: true, trigger: { in: ['MANUAL', 'LEAD_CREATED'] } },
+      where: { companyId, isActive: true, deletedAt: null, trigger: { in: ['MANUAL', 'LEAD_CREATED'] } },
       orderBy: { name: 'asc' },
       select: { id: true, name: true },
     });

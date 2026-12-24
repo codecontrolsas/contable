@@ -4863,6 +4863,7 @@ model CrmSequence {
   trigger   CrmSequenceTrigger
   autoStart Boolean            @default(false) @map("auto_start")
   isActive  Boolean            @default(true) @map("is_active")
+  deletedAt DateTime?          @map("deleted_at")
   createdBy String             @map("created_by")
   createdAt DateTime           @default(now()) @map("created_at")
   updatedAt DateTime           @updatedAt @map("updated_at")

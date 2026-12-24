@@ -97,7 +97,7 @@ export async function startSequenceRun(
 ): Promise<{ runId: string } | null> {
   const { companyId, sequenceId, target, createdBy, today } = input;
   const sequence = await db.crmSequence.findFirst({
-    where: { id: sequenceId, companyId, isActive: true },
+    where: { id: sequenceId, companyId, isActive: true, deletedAt: null },
     select: {
       id: true,
       name: true,
@@ -187,7 +187,7 @@ export async function autoStartSequence(
 ): Promise<{ runId: string } | null> {
   const { trigger, ...rest } = input;
   const sequence = await db.crmSequence.findFirst({
-    where: { companyId: input.companyId, trigger, isActive: true, autoStart: true },
+    where: { companyId: input.companyId, trigger, isActive: true, autoStart: true, deletedAt: null },
     orderBy: { name: 'asc' },
     select: { id: true },
   });

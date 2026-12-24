@@ -29,6 +29,12 @@ describe('getSequences', () => {
       { id: 's1', name: 'Lead nuevo', trigger: 'LEAD_CREATED', autoStart: false, isActive: true, steps: [], activeRuns: 2 },
     ]);
   });
+
+  it('no lista las secuencias eliminadas', async () => {
+    db.crmSequence.findMany.mockResolvedValue([]);
+    await getSequences();
+    expect(db.crmSequence.findMany.mock.calls[0][0].where).toEqual({ companyId: 'c1', deletedAt: null });
+  });
 });
 
 describe('getStartableSequences', () => {
@@ -38,6 +44,7 @@ describe('getStartableSequences', () => {
     expect(db.crmSequence.findMany.mock.calls[0][0].where).toEqual({
       companyId: 'c1',
       isActive: true,
+      deletedAt: null,
       trigger: { in: ['MANUAL', 'LEAD_CREATED'] },
     });
   });

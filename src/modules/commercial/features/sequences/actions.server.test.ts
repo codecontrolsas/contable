@@ -80,6 +80,12 @@ describe('updateSequence', () => {
     ]);
   });
 
+  it('la validación de automática única ignora las secuencias eliminadas', async () => {
+    db.crmSequence.findFirst.mockResolvedValueOnce({ id: 's1' }).mockResolvedValueOnce(null);
+    await updateSequence('s1', input);
+    expect(db.crmSequence.findFirst.mock.calls[1][0].where).toMatchObject({ deletedAt: null, autoStart: true, isActive: true });
+  });
+
   it('activar otra automática del mismo disparador → error exacto', async () => {
     db.crmSequence.findFirst.mockResolvedValueOnce({ id: 's1' }).mockResolvedValueOnce({ id: 'otra' });
     await expect(updateSequence('s1', input)).resolves.toEqual({ ok: false, error: DUPLICATE });
@@ -88,7 +94,7 @@ describe('updateSequence', () => {
 });
 
 describe('deleteSequence', () => {
-  it('detiene los runs en curso (SEQUENCE_DELETED) y borra, en la misma transacción', async () => {
+  it('detiene los runs en curso (SEQUENCE_DELETED) y marca deletedAt (baja lógica), en la misma transacción', async () => {
     db.crmSequence.findFirst.mockResolvedValue({ id: 's1' });
     await expect(deleteSequence('s1')).resolves.toEqual({ ok: true, data: undefined });
     expect(stopSequenceRuns).toHaveBeenCalledWith(db, {
@@ -97,7 +103,18 @@ describe('deleteSequence', () => {
       reason: 'SEQUENCE_DELETED',
       createdBy: 'u1',
     });
-    expect(db.crmSequence.delete).toHaveBeenCalledWith({ where: { id: 's1' } });
+    expect(db.crmSequence.delete).not.toHaveBeenCalled();
+    const upd = db.crmSequence.update.mock.calls[0][0] as { where: unknown; data: { deletedAt: Date; isActive: boolean } };
+    expect(upd.where).toEqual({ id: 's1' });
+    expect(upd.data.deletedAt).toBeInstanceOf(Date);
+    expect(upd.data.isActive).toBe(false);
+    expect(stopSequenceRuns.mock.invocationCallOrder[0]).toBeLessThan(db.crmSequence.update.mock.invocationCallOrder[0]);
+  });
+
+  it('no encuentra una secuencia ya eliminada', async () => {
+    db.crmSequence.findFirst.mockResolvedValue(null);
+    await deleteSequence('s1');
+    expect(db.crmSequence.findFirst.mock.calls[0][0].where).toMatchObject({ id: 's1', companyId: 'c1', deletedAt: null });
   });
 
   it('no borra una secuencia de otra empresa', async () => {

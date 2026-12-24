@@ -43,6 +43,7 @@ async function assertSingleAutoStart(
       trigger: data.trigger,
       autoStart: true,
       isActive: true,
+      deletedAt: null,
       ...(ownId && { id: { not: ownId } }),
     },
     select: { id: true },
@@ -89,7 +90,10 @@ export async function updateSequence(id: string, input: SequenceInput): Promise<
     const data = normalize(sequenceInputSchema.parse(input));
     const companyId = await requireCompanyId();
     await prisma.$transaction(async (tx) => {
-      const existing = await tx.crmSequence.findFirst({ where: { id, companyId }, select: { id: true } });
+      const existing = await tx.crmSequence.findFirst({
+        where: { id, companyId, deletedAt: null },
+        select: { id: true },
+      });
       if (!existing) throw new UserFacingError('Secuencia no encontrada');
       await assertSingleAutoStart(tx, companyId, data, id);
       await tx.crmSequence.update({
@@ -103,17 +107,20 @@ export async function updateSequence(id: string, input: SequenceInput): Promise<
   }, 'Error al actualizar la secuencia', { id, input });
 }
 
-/** Detiene los runs en curso de la secuencia y la elimina. */
+/** Detiene los runs en curso y da de baja la secuencia (baja lógica: conserva el historial de runs). */
 export async function deleteSequence(id: string): Promise<ActionResult<void>> {
   await checkPermission('commercial.followup', 'update', { redirect: true });
   return followupResult(async () => {
     const companyId = await requireCompanyId();
     const createdBy = (await getCurrentUserId()) ?? '';
     await prisma.$transaction(async (tx) => {
-      const existing = await tx.crmSequence.findFirst({ where: { id, companyId }, select: { id: true } });
+      const existing = await tx.crmSequence.findFirst({
+        where: { id, companyId, deletedAt: null },
+        select: { id: true },
+      });
       if (!existing) throw new UserFacingError('Secuencia no encontrada');
       await stopSequenceRuns(tx, { companyId, where: { sequenceId: id }, reason: 'SEQUENCE_DELETED', createdBy });
-      await tx.crmSequence.delete({ where: { id } });
+      await tx.crmSequence.update({ where: { id }, data: { deletedAt: new Date(), isActive: false } });
     });
     revalidatePath(CONFIG_PATH);
   }, 'Error al eliminar la secuencia', { id });
@@ -131,7 +138,7 @@ export async function startSequence(
     const opportunityId = target.opportunityId || null;
     const { ids, run } = await prisma.$transaction(async (tx) => {
       const sequence = await tx.crmSequence.findFirst({
-        where: { id: sequenceId, companyId, isActive: true },
+        where: { id: sequenceId, companyId, isActive: true, deletedAt: null },
         select: { trigger: true },
       });
       if (!sequence) throw new UserFacingError('Secuencia no encontrada');
