@@ -6,5 +6,6 @@ export function revalidateFollowup(ids: { leadId: string | null; contractorId: s
   if (ids.contractorId) revalidatePath(`/dashboard/company/commercial/clients/${ids.contractorId}`);
   revalidatePath('/dashboard/company/commercial/followup');
   revalidatePath('/dashboard/company/commercial/leads');
+  revalidatePath('/dashboard/company/commercial/opportunities');
   revalidatePath('/dashboard');
 }

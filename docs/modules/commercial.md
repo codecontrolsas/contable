@@ -1140,6 +1140,10 @@ Las mutaciones devuelven `ActionResult<T>` (`src/shared/utils/action-result.ts`)
 
 ---
 
+### Oportunidades (Fase 2): acciones
+
+`modules/commercial/features/opportunities/actions.server.ts` (permiso `commercial.opportunities`: create → `createOpportunity`; update → `updateOpportunity`, `changeOpportunityStage`, `linkQuoteToOpportunity`, `unlinkQuoteFromOpportunity`; delete → `deleteOpportunity`). `changeOpportunityStage` usa un `updateMany` condicionado a `fromStage` (si cambió: "La oportunidad cambió de etapa; actualizá la página"), exige motivo al perder (y nota si es "Otro"), limpia `closedAt`/`lossReason`/`lossNote` al reabrir y devuelve `offerConversion` cuando se gana una oportunidad de un lead sin convertir. Los helpers compartidos `assertOpportunityOwner` y `advanceOnQuoteSent` (Contacto → Presupuesto enviado, nunca retrocede) están en `modules/commercial/shared/followup/opportunity-link.server.ts` y reciben el db/tx como primer argumento.
+
 ## Archivos Clave
 
 ### Server Actions
