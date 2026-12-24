@@ -13,7 +13,7 @@ import { _CommitmentFormDialog } from '@/modules/commercial/features/followup/co
 import { _CommitmentsPanel } from '@/modules/commercial/features/followup/components/_CommitmentsPanel';
 import { _EmailFormDialog } from '@/modules/commercial/features/followup/components/_EmailFormDialog';
 import { _Timeline } from '@/modules/commercial/features/followup/components/_Timeline';
-import { getFollowupQuoteOptions } from '@/modules/commercial/features/followup/queries.server';
+import { getOpportunityQuoteOptions } from '../queries.server';
 import type { ActivityItem, CommitmentItem, EmailItem, EntityFollowup } from '@/modules/commercial/features/followup/types';
 import type { FollowupTarget } from '@/modules/commercial/shared/followup/types';
 
@@ -44,7 +44,7 @@ export function _OpportunityFollowup({ opportunity, target, followup }: Props) {
   });
   const { data: quotes = [] } = useQuery({
     queryKey: ['opportunity-quote-options', target.kind, target.id],
-    queryFn: () => getFollowupQuoteOptions(target),
+    queryFn: () => getOpportunityQuoteOptions(target),
     enabled: hasPermission('commercial.quotes', 'view'),
     staleTime: 60_000,
   });

@@ -10,8 +10,9 @@ import {
 } from '@/shared/lib/followup/opportunities.server';
 import type { FollowupTarget } from '@/modules/commercial/shared/followup/types';
 import { targetWhere } from '@/modules/commercial/shared/followup/target.server';
-import { getEntityFollowup } from '@/modules/commercial/features/followup/queries.server';
+import { getEntityFollowup, getFollowupQuoteOptions } from '@/modules/commercial/features/followup/queries.server';
 import { requireCompanyId, rethrowFollowupError } from '@/modules/commercial/features/followup/helpers.server';
+import type { QuoteOption } from '@/modules/commercial/features/followup/types';
 import type {
   EntityOpportunities,
   OpportunityBoard,
@@ -95,6 +96,12 @@ export async function getOpportunityDetail(id: string): Promise<OpportunityDetai
   } catch (error) {
     rethrowFollowupError(error, 'Error al obtener la oportunidad', { id });
   }
+}
+
+/** Presupuestos de la empresa para el diálogo de correo del panel (el módulo de seguimiento es solo de servidor). */
+export async function getOpportunityQuoteOptions(target: FollowupTarget): Promise<QuoteOption[]> {
+  await checkPermission('commercial.followup', 'view', { redirect: true });
+  return getFollowupQuoteOptions(target);
 }
 
 /** Oportunidades de un lead o cliente: abiertas y cerradas. */
