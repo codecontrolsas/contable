@@ -34,6 +34,7 @@ const findOwned = async (id: string, companyId: string) => {
       stage: true,
       leadId: true,
       contractorId: true,
+      subscriptionId: true,
       lead: { select: { status: true, convertedToClientId: true } },
     },
   });
@@ -87,13 +88,23 @@ export async function updateOpportunity(id: string, input: OpportunityInput): Pr
   }, 'Error al actualizar la oportunidad', { id });
 }
 
-/** Elimina la oportunidad; lo vinculado (presupuestos, actividades, etc.) queda sin oportunidad. */
+/**
+ * Elimina la oportunidad; lo vinculado (presupuestos, actividades, etc.) queda sin oportunidad.
+ * Antes detiene sus secuencias en curso. La renovación de un abono no se elimina (se recrearía sola).
+ */
 export async function deleteOpportunity(id: string): Promise<ActionResult<void>> {
   await checkPermission('commercial.opportunities', 'delete', { redirect: true });
   return followupResult(async () => {
     const companyId = await requireCompanyId();
     const existing = await findOwned(id, companyId);
-    await prisma.crmOpportunity.deleteMany({ where: { id, companyId } });
+    if (existing.subscriptionId) {
+      throw new UserFacingError('Es la renovación de un abono: marcala como perdida o da de baja el abono');
+    }
+    const createdBy = (await getCurrentUserId()) ?? '';
+    await prisma.$transaction(async (tx) => {
+      await stopSequenceRuns(tx, { companyId, where: { opportunityId: id }, reason: 'OPPORTUNITY_CLOSED', createdBy });
+      await tx.crmOpportunity.deleteMany({ where: { id, companyId } });
+    });
     revalidateFollowup(existing);
   }, 'Error al eliminar la oportunidad', { id });
 }
@@ -181,6 +192,15 @@ export async function linkQuoteToOpportunity(opportunityId: string, quoteId: str
 
     await prisma.$transaction(async (tx) => {
       await tx.quote.updateMany({ where: { id: quoteId, companyId }, data: { opportunityId } });
+      // La secuencia y los compromisos que el presupuesto ya tenía en curso pasan a la oportunidad
+      await tx.crmSequenceRun.updateMany({
+        where: { companyId, quoteId, status: 'ACTIVE' },
+        data: { opportunityId },
+      });
+      await tx.crmCommitment.updateMany({
+        where: { companyId, sequenceRun: { quoteId }, status: 'PENDING' },
+        data: { opportunityId },
+      });
       if (QUOTE_SENT_STATUSES.includes(quote.status)) {
         await advanceOnQuoteSent(tx, { companyId, opportunityId, createdBy });
       }

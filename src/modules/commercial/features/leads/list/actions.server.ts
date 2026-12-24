@@ -503,9 +503,10 @@ export async function deleteLead(id: string) {
 
     if (!existing) throw new Error('Lead no encontrado');
 
-    await prisma.lead.update({
-      where: { id },
-      data: { isActive: false },
+    const createdBy = (await getCurrentUserId()) ?? '';
+    await prisma.$transaction(async (tx) => {
+      await tx.lead.update({ where: { id }, data: { isActive: false } });
+      await stopSequenceRuns(tx, { companyId, where: { leadId: id }, reason: 'LEAD_REJECTED', createdBy });
     });
 
     revalidatePath('/dashboard/company/commercial/leads');

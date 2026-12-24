@@ -64,6 +64,19 @@ describe('presupuestos: eventos del historial', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     tx.crmOpportunity.updateMany.mockResolvedValue({ count: 0 });
+    tx.quote.updateMany.mockResolvedValue({ count: 1 });
+  });
+
+  it('updateQuoteStatus: si otro cambio ganó la carrera falla sin registrar evento ni arrancar secuencia', async () => {
+    quoteFindFirst.mockResolvedValue(draft(null));
+    tx.quote.updateMany.mockResolvedValue({ count: 0 });
+    await expect(updateQuoteStatus('q1', 'SENT')).rejects.toThrow('No se puede cambiar de DRAFT a SENT');
+    expect(tx.quote.updateMany).toHaveBeenCalledWith({
+      where: { id: 'q1', companyId: 'c1', status: 'DRAFT' },
+      data: { status: 'SENT' },
+    });
+    expect(recordCrmEvent).not.toHaveBeenCalled();
+    expect(autoStartSequence).not.toHaveBeenCalled();
   });
 
   it('updateQuoteStatus(SENT) registra QUOTE_SENT con el lead del presupuesto', async () => {
@@ -77,7 +90,7 @@ describe('presupuestos: eventos del historial', () => {
       lines: [{ id: 'x' }],
     });
     await updateQuoteStatus('q1', 'SENT');
-    expect(tx.quote.update).toHaveBeenCalled();
+    expect(tx.quote.updateMany).toHaveBeenCalled();
     expect(recordCrmEvent).toHaveBeenCalledWith(
       tx,
       expect.objectContaining({

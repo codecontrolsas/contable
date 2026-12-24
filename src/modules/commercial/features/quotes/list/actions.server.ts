@@ -762,10 +762,12 @@ export async function updateQuoteStatus(id: string, newStatus: string) {
     const createdBy = (await getCurrentUserId()) ?? '';
 
     await prisma.$transaction(async (tx) => {
-      await tx.quote.update({
-        where: { id },
+      // Solo si sigue en el estado leído: dos cambios simultáneos no registran el evento dos veces
+      const { count } = await tx.quote.updateMany({
+        where: { id, companyId, status: quote.status },
         data: { status: newStatus as Prisma.EnumQuoteStatusFieldUpdateOperationsInput['set'] },
       });
+      if (count === 0) throw new Error(`No se puede cambiar de ${quote.status} a ${newStatus}`);
       if (crmEvent) {
         await recordCrmEvent(tx, {
           companyId,

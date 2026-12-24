@@ -30,7 +30,7 @@ vi.mock('@/modules/commercial/shared/followup/events.server', () => ({ recordCrm
 vi.mock('@/shared/lib/followup/sequences.server', () => ({ autoStartSequence, stopSequenceRuns }));
 vi.mock('@/modules/commercial/shared/followup/transfer.server', () => ({ transferLeadFollowupToClient }));
 
-const { getLeads, createLead, updateLead, updateLeadStatus, convertLeadToClient } = await import('./actions.server');
+const { getLeads, createLead, updateLead, updateLeadStatus, convertLeadToClient, deleteLead } = await import('./actions.server');
 
 describe('leads: eventos del historial', () => {
   beforeEach(() => {
@@ -174,5 +174,30 @@ describe('leads: eventos del historial', () => {
       await createLead({ name: 'Acme', contactId: 'ct9' });
       expect(tx.contact.update).toHaveBeenLastCalledWith({ where: { id: 'ct9' }, data: { isPrimary: true } });
     });
+  });
+});
+
+describe('deleteLead', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    tx.lead.update.mockResolvedValue({ id: 'l1' });
+    leadFindFirst.mockResolvedValue({ id: 'l1' });
+  });
+
+  it('da de baja el lead y detiene sus secuencias (LEAD_REJECTED) en la misma transacción', async () => {
+    await expect(deleteLead('l1')).resolves.toEqual({ success: true });
+    expect(tx.lead.update).toHaveBeenCalledWith({ where: { id: 'l1' }, data: { isActive: false } });
+    expect(stopSequenceRuns).toHaveBeenCalledWith(tx, {
+      companyId: 'c1',
+      where: { leadId: 'l1' },
+      reason: 'LEAD_REJECTED',
+      createdBy: 'u1',
+    });
+  });
+
+  it('un lead inexistente no detiene nada', async () => {
+    leadFindFirst.mockResolvedValue(null);
+    await expect(deleteLead('l1')).rejects.toThrow('Lead no encontrado');
+    expect(stopSequenceRuns).not.toHaveBeenCalled();
   });
 });
