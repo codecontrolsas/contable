@@ -21,7 +21,12 @@ export async function createActivity(target: FollowupTarget, input: ActivityInpu
     const companyId = await requireCompanyId();
     const createdBy = (await getCurrentUserId()) ?? '';
     const ids = await resolveTargetIds(prisma, companyId, target);
-    await assertCompanyRefs(prisma, companyId, { contactId: data.contactId ?? data.commitment?.contactId });
+    const opportunityId = data.opportunityId || null;
+    await assertCompanyRefs(prisma, companyId, {
+      contactId: data.contactId ?? data.commitment?.contactId,
+      opportunityId,
+      owner: ids,
+    });
 
     const activity = await prisma.$transaction(async (tx) => {
       const created = await tx.crmActivity.create({
@@ -33,6 +38,7 @@ export async function createActivity(target: FollowupTarget, input: ActivityInpu
           summary: data.summary,
           agreements: data.agreements || null,
           contactId: data.contactId ?? null,
+          opportunityId,
           createdBy,
         },
         select: { id: true },
@@ -47,6 +53,7 @@ export async function createActivity(target: FollowupTarget, input: ActivityInpu
             dueDate: dateFromKey(data.commitment.dueDate),
             contactId: data.commitment.contactId ?? data.contactId ?? null,
             activityId: created.id,
+            opportunityId,
             createdBy,
           },
         });
@@ -71,7 +78,8 @@ export async function updateActivity(id: string, input: ActivityInput): Promise<
     });
     if (!existing) throw new UserFacingError('Actividad no encontrada');
     if (existing.type === 'SYSTEM') throw new UserFacingError(SYSTEM_LOCKED);
-    await assertCompanyRefs(prisma, companyId, { contactId: data.contactId });
+    const opportunityId = data.opportunityId || null;
+    await assertCompanyRefs(prisma, companyId, { contactId: data.contactId, opportunityId, owner: existing });
 
     await prisma.crmActivity.update({
       where: { id },
@@ -81,6 +89,7 @@ export async function updateActivity(id: string, input: ActivityInput): Promise<
         summary: data.summary,
         agreements: data.agreements || null,
         contactId: data.contactId ?? null,
+        opportunityId,
       },
     });
     revalidateFollowup(existing);

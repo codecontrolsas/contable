@@ -37,6 +37,8 @@ El módulo más extenso. Cubre el ciclo completo de ventas (order-to-cash) y com
 | Cotizaciones | `/company/commercial/quotes` | Presupuestos |
 | Seguimiento | `/company/commercial/followup` | Pendientes de leads y clientes (ver [CRM / Seguimiento](#crm--seguimiento)) |
 
+**Oportunidad en el seguimiento y los presupuestos (Fase 2):** actividades, compromisos, correos y presupuestos aceptan un `opportunityId` opcional, validado con `assertOpportunityOwner` (misma empresa y mismo lead o cliente). El compromiso creado desde una actividad hereda su oportunidad; el seguimiento de `markEmailSent` y los eventos de correo, compromiso y presupuesto (incluido el vencimiento) llevan la del registro. Al pasar un presupuesto a Enviado, `advanceOnQuoteSent` (dentro de la misma transacción) mueve la oportunidad de Contacto a Presupuesto enviado, sin retroceder. `duplicateQuote` copia la oportunidad y la conversión de lead a cliente traspasa también las oportunidades.
+
 ### Productos
 
 | Feature | Ruta | Descripción |

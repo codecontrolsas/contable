@@ -21,6 +21,7 @@ import {
 import moment from 'moment';
 import { deleteStoredFileSafely } from '@/shared/lib/attachments.server';
 import { recordCrmEvent } from '@/modules/commercial/shared/followup/events.server';
+import { advanceOnQuoteSent, assertOpportunityOwner } from '@/modules/commercial/shared/followup/opportunity-link.server';
 import { transferLeadFollowupToClient } from '@/modules/commercial/shared/followup/transfer.server';
 
 // ============================================
@@ -40,7 +41,7 @@ async function checkExpiredQuotes(companyId: string) {
           status: 'SENT', // Solo vence la oferta: un presupuesto aceptado no vence
           expirationDate: { lt: now, not: null },
         },
-        select: { id: true, number: true, leadId: true, contractorId: true },
+        select: { id: true, number: true, leadId: true, contractorId: true, opportunityId: true },
       });
       if (overdue.length === 0) return 0;
 
@@ -57,6 +58,7 @@ async function checkExpiredQuotes(companyId: string) {
           leadId: q.leadId,
           contractorId: q.contractorId,
           quoteId: q.id,
+          opportunityId: q.opportunityId,
           event: 'QUOTE_EXPIRED',
           summary: `Presupuesto ${q.number} vencido`,
           createdBy,
@@ -281,6 +283,7 @@ export async function getQuoteById(id: string) {
             leadId: quote.leadId,
             contractorId: quote.contractorId,
             quoteId: id,
+            opportunityId: quote.opportunityId,
             event: 'QUOTE_EXPIRED',
             summary: `Presupuesto ${quote.number} vencido`,
             createdBy,
@@ -445,12 +448,15 @@ export async function createQuote(data: unknown) {
     const discountTotal = amounts.discountTotal;
 
     // Crear presupuesto en transacción
+    const opportunityId = validatedData.opportunityId || null;
     const quote = await prisma.$transaction(async (tx) => {
+      if (opportunityId) await assertOpportunityOwner(tx, { companyId, opportunityId, leadId, contractorId });
       const newQuote = await tx.quote.create({
         data: {
           companyId,
           contractorId,
           leadId,
+          opportunityId,
           number: nextNumber,
           issueDate: validatedData.issueDate,
           expirationDate: validatedData.expirationDate || null,
@@ -590,7 +596,9 @@ export async function updateQuote(id: string, data: unknown) {
     const discountTotal = amounts.discountTotal;
 
     // Actualizar en transacción: borrar líneas existentes y recrear
+    const opportunityId = validatedData.opportunityId || null;
     await prisma.$transaction(async (tx) => {
+      if (opportunityId) await assertOpportunityOwner(tx, { companyId, opportunityId, leadId, contractorId });
       await tx.quoteLine.deleteMany({ where: { quoteId: id } });
 
       await tx.quote.update({
@@ -598,6 +606,7 @@ export async function updateQuote(id: string, data: unknown) {
         data: {
           contractorId,
           leadId,
+          opportunityId,
           issueDate: validatedData.issueDate,
           expirationDate: validatedData.expirationDate || null,
           currency: validatedData.currency,
@@ -703,6 +712,7 @@ export async function updateQuoteStatus(id: string, newStatus: string) {
         number: true,
         contractorId: true,
         leadId: true,
+        opportunityId: true,
         lines: { select: { id: true } },
       },
     });
@@ -755,10 +765,14 @@ export async function updateQuoteStatus(id: string, newStatus: string) {
           leadId: quote.leadId,
           contractorId: quote.contractorId,
           quoteId: id,
+          opportunityId: quote.opportunityId,
           event: crmEvent.event,
           summary: `Presupuesto ${quote.number} ${crmEvent.suffix}`,
           createdBy,
         });
+      }
+      if (newStatus === 'SENT' && quote.opportunityId) {
+        await advanceOnQuoteSent(tx, { companyId, opportunityId: quote.opportunityId, createdBy });
       }
     });
 
@@ -812,6 +826,7 @@ export async function duplicateQuote(id: string) {
           companyId,
           contractorId: original.contractorId,
           leadId: original.leadId,
+          opportunityId: original.opportunityId,
           number: nextNumber,
           issueDate: moment().toDate(),
           expirationDate: original.expirationDate

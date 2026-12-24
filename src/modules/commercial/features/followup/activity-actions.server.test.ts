@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const db = {
   contact: { findFirst: vi.fn(async () => ({ id: 'ct1' })) },
   quote: { findFirst: vi.fn(async () => ({ id: 'q1' })) },
+  crmOpportunity: { findFirst: vi.fn() },
   lead: { findFirst: vi.fn() },
   contractor: { findFirst: vi.fn() },
   crmActivity: { create: vi.fn(async () => ({ id: 'a1' })), findFirst: vi.fn(), update: vi.fn(), delete: vi.fn() },
@@ -20,6 +21,7 @@ vi.mock('@/shared/lib/current-user', () => ({ getCurrentUserId: vi.fn(async () =
 vi.mock('@/shared/lib/permissions', () => ({ checkPermission: vi.fn(async () => undefined) }));
 const { createActivity, deleteActivity } = await import('./activity-actions.server');
 
+const OPP = '5b0f6c1e-1c1e-4c1e-8c1e-1c1e1c1e1c1e';
 const base = { type: 'CALL' as const, occurredAt: '2026-12-23T15:00:00.000Z', summary: 'Llamada inicial' };
 
 describe('createActivity', () => {
@@ -51,6 +53,30 @@ describe('createActivity', () => {
         dueDate: new Date('2026-12-30T00:00:00.000Z'),
       }),
     });
+  });
+
+  it('con opportunityId de otro lead rechaza con el mensaje exacto y no crea nada', async () => {
+    db.lead.findFirst.mockResolvedValue({ id: 'l1', convertedToClientId: null });
+    db.crmOpportunity.findFirst.mockResolvedValue({ leadId: 'l2', contractorId: null });
+    await expect(createActivity({ kind: 'lead', id: 'l1' }, { ...base, opportunityId: OPP })).resolves.toEqual({
+      ok: false,
+      error: 'La oportunidad no es de esta empresa',
+    });
+    expect(db.crmActivity.create).not.toHaveBeenCalled();
+  });
+
+  it('con opportunityId y commitment, ambos quedan vinculados a la oportunidad', async () => {
+    db.lead.findFirst.mockResolvedValue({ id: 'l1', convertedToClientId: null });
+    db.crmOpportunity.findFirst.mockResolvedValue({ leadId: 'l1', contractorId: null });
+    await createActivity(
+      { kind: 'lead', id: 'l1' },
+      { ...base, opportunityId: OPP, commitment: { description: 'Enviar presupuesto', party: 'US', dueDate: '2026-12-30' } }
+    );
+    expect(db.crmActivity.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ opportunityId: OPP }),
+      select: { id: true },
+    });
+    expect(db.crmCommitment.create).toHaveBeenCalledWith({ data: expect.objectContaining({ opportunityId: OPP }) });
   });
 
   it('rechaza el tipo SYSTEM', async () => {

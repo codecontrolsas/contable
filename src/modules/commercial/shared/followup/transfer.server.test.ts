@@ -13,6 +13,7 @@ function makeTx() {
     crmCommitment: upd(),
     crmEmail: upd(),
     quote: upd(),
+    crmOpportunity: upd(),
     contact: upd(),
   };
   return tx;
@@ -29,6 +30,15 @@ describe('transferLeadFollowupToClient', () => {
     expect(tx.crmActivity.updateMany).toHaveBeenCalledWith(expected);
     expect(tx.crmCommitment.updateMany).toHaveBeenCalledWith(expected);
     expect(tx.crmEmail.updateMany).toHaveBeenCalledWith(expected);
+  });
+
+  it('traslada también las oportunidades al cliente', async () => {
+    const tx = makeTx();
+    await transferLeadFollowupToClient(tx as unknown as Prisma.TransactionClient, input);
+    expect(tx.crmOpportunity.updateMany).toHaveBeenCalledWith({
+      where: { companyId: 'c1', leadId: 'l1' },
+      data: { contractorId: 'k1' },
+    });
   });
 
   it('mueve los contactos al cliente sin tocar isPrimary', async () => {

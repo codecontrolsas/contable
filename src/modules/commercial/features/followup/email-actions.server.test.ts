@@ -21,7 +21,14 @@ vi.mock('@/shared/lib/permissions', () => ({ checkPermission: vi.fn(async () => 
 const { checkPermission } = await import('@/shared/lib/permissions');
 const { markEmailSent, registerEmailReply } = await import('./email-actions.server');
 
-const email = (status: string) => ({ id: 'e1', subject: 'Propuesta', status, leadId: 'l1', contractorId: null });
+const email = (status: string, opportunityId: string | null = null) => ({
+  id: 'e1',
+  subject: 'Propuesta',
+  status,
+  leadId: 'l1',
+  contractorId: null,
+  opportunityId,
+});
 
 describe('markEmailSent', () => {
   beforeEach(() => {
@@ -49,6 +56,15 @@ describe('markEmailSent', () => {
         leadId: 'l1',
       }),
     });
+  });
+
+  it('un correo con oportunidad la transmite al evento y al compromiso de seguimiento', async () => {
+    db.crmEmail.findFirst.mockResolvedValue(email('PENDING', 'o1'));
+    await markEmailSent('e1', '2026-12-28');
+    expect(db.crmActivity.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ systemEvent: 'EMAIL_SENT', opportunityId: 'o1' }),
+    });
+    expect(db.crmCommitment.create).toHaveBeenCalledWith({ data: expect.objectContaining({ opportunityId: 'o1' }) });
   });
 
   it('una segunda llamada lanza el error y no crea otro compromiso', async () => {

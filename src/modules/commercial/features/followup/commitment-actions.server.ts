@@ -16,7 +16,7 @@ import { revalidateFollowup } from './revalidate.server';
 const findOwned = async (id: string, companyId: string) => {
   const commitment = await prisma.crmCommitment.findFirst({
     where: { id, companyId },
-    select: { id: true, description: true, status: true, leadId: true, contractorId: true },
+    select: { id: true, description: true, status: true, leadId: true, contractorId: true, opportunityId: true },
   });
   if (!commitment) throw new UserFacingError('Compromiso no encontrado');
   return commitment;
@@ -35,7 +35,8 @@ export async function createCommitment(target: FollowupTarget, input: Commitment
     const companyId = await requireCompanyId();
     const createdBy = (await getCurrentUserId()) ?? '';
     const ids = await resolveTargetIds(prisma, companyId, target);
-    await assertCompanyRefs(prisma, companyId, { contactId: data.contactId });
+    const opportunityId = data.opportunityId || null;
+    await assertCompanyRefs(prisma, companyId, { contactId: data.contactId, opportunityId, owner: ids });
 
     const created = await prisma.crmCommitment.create({
       data: {
@@ -45,6 +46,7 @@ export async function createCommitment(target: FollowupTarget, input: Commitment
         party: data.party,
         dueDate: dateFromKey(data.dueDate),
         contactId: data.contactId ?? null,
+        opportunityId,
         createdBy,
       },
       select: { id: true },
@@ -60,7 +62,8 @@ export async function updateCommitment(id: string, input: CommitmentInput): Prom
     const data = commitmentInputSchema.parse(input);
     const companyId = await requireCompanyId();
     const existing = await findOwned(id, companyId);
-    await assertCompanyRefs(prisma, companyId, { contactId: data.contactId });
+    const opportunityId = data.opportunityId || null;
+    await assertCompanyRefs(prisma, companyId, { contactId: data.contactId, opportunityId, owner: existing });
 
     await prisma.crmCommitment.update({
       where: { id },
@@ -69,6 +72,7 @@ export async function updateCommitment(id: string, input: CommitmentInput): Prom
         party: data.party,
         dueDate: dateFromKey(data.dueDate),
         contactId: data.contactId ?? null,
+        opportunityId,
       },
     });
     revalidateFollowup(existing);
@@ -117,6 +121,7 @@ export async function completeCommitment(id: string): Promise<ActionResult<void>
         companyId,
         leadId: existing.leadId,
         contractorId: existing.contractorId,
+        opportunityId: existing.opportunityId,
         event: 'COMMITMENT_DONE',
         summary: `Cumplido: ${existing.description}`,
         createdBy,

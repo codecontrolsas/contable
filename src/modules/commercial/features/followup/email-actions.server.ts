@@ -17,7 +17,7 @@ const ALREADY_SENT = 'El correo ya fue marcado como enviado';
 const findOwned = async (id: string, companyId: string) => {
   const email = await prisma.crmEmail.findFirst({
     where: { id, companyId },
-    select: { id: true, subject: true, status: true, leadId: true, contractorId: true },
+    select: { id: true, subject: true, status: true, leadId: true, contractorId: true, opportunityId: true },
   });
   if (!email) throw new UserFacingError('Correo no encontrado');
   return email;
@@ -30,6 +30,7 @@ const emailData = (data: ReturnType<typeof emailInputSchema.parse>) => ({
   body: data.body,
   sendOn: data.sendOn ? dateFromKey(data.sendOn) : null,
   quoteId: data.quoteId ?? null,
+  opportunityId: data.opportunityId || null,
 });
 
 export async function createEmail(target: FollowupTarget, input: EmailInput): Promise<ActionResult<{ id: string }>> {
@@ -39,7 +40,12 @@ export async function createEmail(target: FollowupTarget, input: EmailInput): Pr
     const companyId = await requireCompanyId();
     const createdBy = (await getCurrentUserId()) ?? '';
     const ids = await resolveTargetIds(prisma, companyId, target);
-    await assertCompanyRefs(prisma, companyId, { contactId: data.contactId, quoteId: data.quoteId });
+    await assertCompanyRefs(prisma, companyId, {
+      contactId: data.contactId,
+      quoteId: data.quoteId,
+      opportunityId: data.opportunityId,
+      owner: ids,
+    });
 
     const created = await prisma.crmEmail.create({
       data: { companyId, ...ids, ...emailData(data), createdBy },
@@ -58,7 +64,12 @@ export async function updateEmail(id: string, input: EmailInput): Promise<Action
     const companyId = await requireCompanyId();
     const existing = await findOwned(id, companyId);
     if (existing.status !== 'PENDING') throw new UserFacingError('Solo se puede editar un correo pendiente');
-    await assertCompanyRefs(prisma, companyId, { contactId: data.contactId, quoteId: data.quoteId });
+    await assertCompanyRefs(prisma, companyId, {
+      contactId: data.contactId,
+      quoteId: data.quoteId,
+      opportunityId: data.opportunityId,
+      owner: existing,
+    });
 
     const { count } = await prisma.crmEmail.updateMany({
       where: { id, companyId, status: 'PENDING' },
@@ -105,6 +116,7 @@ export async function markEmailSent(id: string, followUpDate: string | null): Pr
         companyId,
         leadId: existing.leadId,
         contractorId: existing.contractorId,
+        opportunityId: existing.opportunityId,
         event: 'EMAIL_SENT',
         summary: `Correo enviado: ${existing.subject}`,
         emailId: id,
@@ -116,6 +128,7 @@ export async function markEmailSent(id: string, followUpDate: string | null): Pr
             companyId,
             leadId: existing.leadId,
             contractorId: existing.contractorId,
+            opportunityId: existing.opportunityId,
             description: `Seguimiento: ${existing.subject}`,
             party: 'US',
             dueDate: dateFromKey(followUp),
@@ -158,6 +171,7 @@ export async function registerEmailReply(id: string, replySummary: string | null
           summary: `Respondieron: ${existing.subject}`,
           agreements: summary,
           emailId: id,
+          opportunityId: existing.opportunityId,
           occurredAt: now,
           createdBy,
         },
