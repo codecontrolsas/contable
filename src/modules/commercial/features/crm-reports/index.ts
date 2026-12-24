@@ -1,3 +1,4 @@
+export { CrmReports } from './CrmReports';
 export { getCrmReport, getIndicatorDetail } from './queries.server';
 export type {
   CrmReport,

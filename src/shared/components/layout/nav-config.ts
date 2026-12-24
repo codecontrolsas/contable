@@ -464,6 +464,11 @@ export const getNavConfig = (isSingleMode: boolean, activeCompanyId?: string): N
         href: '/dashboard/commercial/purchase-reports',
         module: 'commercial',
       },
+      {
+        title: 'Reportes Comerciales',
+        href: '/dashboard/company/commercial/crm-reports',
+        module: 'commercial.crm-reports',
+      },
     ],
   },
 ];

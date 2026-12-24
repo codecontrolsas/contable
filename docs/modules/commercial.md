@@ -1281,3 +1281,12 @@ Los reportes por cliente y por proveedor muestran la columna "Participación" y 
 - **Pestaña "Abonos"** de la ficha del cliente (`clients/[id]?tab=subscriptions`, solo con `commercial.subscriptions` view): `SubscriptionsTab` (server, `getClientSubscriptions`) → `_SubscriptionsSection` (client). Lista nombre, monto con moneda, vencimiento, estado (`subscriptionStatusLabels`; si `overdue`: «Vencido — en renovación») y el enlace «Ver renovación» (`/opportunities?open=<id>`). Acciones según permiso: Nuevo abono (create), Editar (update; en un abono cerrado solo guarda los campos), Reactivar (update; solo NOT_RENEWED / CANCELLED; pide el nuevo vencimiento y llama `reactivateSubscription`), Dar de baja y Eliminar (delete, con AlertDialog; eliminar falla si el abono tuvo renovaciones).
 - **Seguimiento → «Abonos por vencer»**: `FollowupOverview.subscriptionsDue` (`getFollowupOverview`): abonos ACTIVE con vencimiento en [hoy, hoy + `RENEWAL_NOTICE_DAYS`] o ya vencidos con renovación abierta, por vencimiento; los NOT_RENEWED no entran. La sección exige `commercial.subscriptions` view (`getFollowupPageData` la vacía sin el permiso).
 - **Oportunidades de renovación**: `OpportunityCard.isRenewal` (`subscriptionId != null`) muestra la insignia «Renovación» en la tarjeta del tablero y en el panel.
+
+## Reportes Comerciales (pantalla)
+
+Ruta `/dashboard/company/commercial/crm-reports` (permiso `commercial.crm-reports` view; ítem en el grupo Reportes del sidebar). Código en `src/modules/commercial/features/crm-reports/`:
+
+- `CrmReports.tsx` (server, `PermissionGuard`) → `components/_ReportsView.tsx`: período (`_PeriodPicker`), tarjetas por bloque (`_IndicatorCard`: Acción / Sin seguimiento / Resultados / Eficiencia), diálogo `_IndicatorPickerDialog` y detalle en `_IndicatorDetailSheet` (Sheet, pantalla completa en mobile) con la tendencia de 6 meses en `_TrendBars` (divs, sin librería de gráficos).
+- Datos con `useQuery`: `['crm-report', preset, range, indicators]` y `['crm-report-detail', id, preset, range]`, sobre `getCrmReport` / `getIndicatorDetail`.
+- Indicadores elegidos: `useReportPreferences(companyId)` (`useSyncExternalStore` + `localStorage`, clave `crm-report-prefs-<companyId>`); lectura/validación pura en `report-preferences.ts` (inválido o vacío → indicadores por defecto, descarta ids desconocidos).
+- Formato (`indicator-format.ts`): variación `+3` / `−2` / `=` solo en indicadores de período; promedios y tasas con 1 decimal, `—` sin base; dinero con una línea por moneda.

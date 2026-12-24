@@ -33,6 +33,7 @@ const EXPECTED_MODULES: Record<string, string | null> = {
   '/dashboard/commercial/purchases': 'commercial.purchases',
   '/dashboard/commercial/receiving-notes': 'commercial.receiving-notes',
   '/dashboard/commercial/purchase-reports': 'commercial',
+  '/dashboard/company/commercial/crm-reports': 'commercial.crm-reports',
   '/dashboard/commercial/expenses': 'commercial.expenses',
   '/dashboard/commercial/treasury/cashflow': 'commercial.treasury.cashflow',
   '/dashboard/commercial/treasury/cash-registers': 'commercial.treasury.cash-registers',
@@ -123,6 +124,11 @@ describe('nav-config', () => {
 
   it('agrupa Configuración y Reportes, sin Sistema', () => {
     expect(getNavConfig(false, 'x').map((i) => i.title)).toEqual(['Configuración', 'Reportes']);
+  });
+
+  it('Reportes incluye Reportes Comerciales', () => {
+    const reportes = getNavConfig(false, 'x').find((i) => i.title === 'Reportes');
+    expect(reportes?.items?.map((i) => i.href)).toContain('/dashboard/company/commercial/crm-reports');
   });
 
   it('el grupo Comercial lista leads, seguimiento, contactos, cotizaciones y oportunidades', () => {

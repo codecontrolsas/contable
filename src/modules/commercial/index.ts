@@ -12,6 +12,7 @@ export { FollowupPage } from './features/followup';
 
 // Opportunities (tablero)
 export { OpportunitiesBoard } from './features/opportunities';
+export { CrmReports } from './features/crm-reports';
 
 // Contacts
 export * from './features/contacts';
