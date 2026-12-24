@@ -22,6 +22,7 @@ import {
 } from '@/shared/components/ui/popover';
 import { Separator } from '@/shared/components/ui/separator';
 
+import { resolveFacets } from './facets';
 import type { DataTableFacetedFilterProps } from './types';
 
 /**
@@ -45,8 +46,7 @@ export function DataTableFacetedFilter<TData, TValue>({
   options,
   externalCounts,
 }: DataTableFacetedFilterProps<TData, TValue>) {
-  const localFacets = column?.getFacetedUniqueValues();
-  const facets = externalCounts ?? localFacets;
+  const facets = resolveFacets(column, externalCounts);
   const selectedValues = new Set(column?.getFilterValue() as string[]);
 
   return (
