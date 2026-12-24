@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('server-only', () => ({}));
+
 type Row = Record<string, unknown> & { status: string };
 type Query = {
   where: {

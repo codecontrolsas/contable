@@ -22,7 +22,8 @@ import {
   AlertDialogTitle,
 } from '@/shared/components/ui/alert-dialog';
 import type { ModulePermissions } from '@/shared/lib/permissions';
-import { getColumns, leadStatusLabels } from '../columns';
+import { getColumns } from '../columns';
+import { leadStatusLabels } from '@/shared/utils/mappers';
 import { _LeadFormModal } from './_LeadFormModal';
 import { _ConvertLeadModal } from './_ConvertLeadModal';
 import {
@@ -34,6 +35,7 @@ import type { LeadStatus } from '@/generated/prisma/enums';
 
 interface FacetCounts {
   status: Record<string, number>;
+  followup: { overdue: number; none: number };
 }
 
 interface Props {
@@ -124,6 +126,20 @@ export function _LeadsDataTable({
           label,
         })),
         externalCounts: facetCounts?.status ? new Map(Object.entries(facetCounts.status)) : undefined,
+      },
+      {
+        columnId: 'nextStep',
+        title: 'Seguimiento',
+        options: [
+          { value: 'overdue', label: 'Vencidos' },
+          { value: 'none', label: 'Sin próximo paso' },
+        ],
+        externalCounts: facetCounts
+          ? new Map([
+              ['overdue', facetCounts.followup.overdue],
+              ['none', facetCounts.followup.none],
+            ])
+          : undefined,
       },
       {
         columnId: 'createdAt',

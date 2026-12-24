@@ -16,6 +16,7 @@ import {
   getWeeklySalesComparison,
   getPaymentMethodBreakdown,
   getUpcomingDueDates,
+  getFollowupWidget,
 } from './actions.server';
 import { _DashboardGrid } from './components/_DashboardGrid';
 import moment from 'moment';
@@ -38,7 +39,7 @@ export async function DashboardContent({ period, monthsRange = 6 }: DashboardCon
   const [
     kpis, salesTrend, purchasesTrend, profitabilityTrend, expenseCategories, criticalStock, alerts,
     topClientDebts, topSupplierDebts, topProducts, weeklySales, paymentMethods, upcomingDueDates,
-    salesByCustomer, purchasesBySupplier,
+    salesByCustomer, purchasesBySupplier, followup,
   ] = await Promise.all([
     getDashboardKPIs(validPeriod),
     getSalesTrend(validPeriod, monthsRange),
@@ -55,6 +56,7 @@ export async function DashboardContent({ period, monthsRange = 6 }: DashboardCon
     getUpcomingDueDates(),
     getSalesShareByCustomer(validPeriod, monthsRange),
     getPurchasesShareBySupplier(validPeriod, monthsRange),
+    getFollowupWidget(),
   ]);
 
   return (
@@ -82,6 +84,7 @@ export async function DashboardContent({ period, monthsRange = 6 }: DashboardCon
         weeklySales={weeklySales}
         paymentMethods={paymentMethods}
         upcomingDueDates={upcomingDueDates}
+        followup={followup}
       />
     </PermissionGuard>
   );

@@ -7,6 +7,8 @@ import { prisma } from '@/shared/lib/prisma';
 import { buildFiltersWhere } from '@/shared/components/common/DataTable/helpers';
 import { describeError } from '@/shared/utils/describe-error';
 import { revalidatePath } from 'next/cache';
+import { UserFacingError } from '@/shared/utils/action-result';
+import { applyEntityContactChanges, linkContactToOwner } from '@/modules/commercial/shared/followup/contact-link.server';
 
 interface GetClientsParams {
   page?: number;
@@ -76,7 +78,10 @@ export async function getClients(params: GetClientsParams = {}) {
               employeeAllocations: true,
             },
           },
-          contact: {
+          contacts: {
+            where: { isActive: true },
+            orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+            take: 1,
             select: {
               id: true,
               firstName: true,
@@ -108,8 +113,9 @@ export async function getClients(params: GetClientsParams = {}) {
     ]);
 
     return {
-      data: clients.map((client) => ({
+      data: clients.map(({ contacts, ...client }) => ({
         ...client,
+        contact: contacts[0] ?? null,
         creditLimit: client.creditLimit != null ? Number(client.creditLimit) : null,
       })),
       pagination: {
@@ -137,7 +143,11 @@ export async function getClientById(id: string) {
     const client = await prisma.contractor.findFirst({
       where: { id, companyId },
       include: {
-        contact: true,
+        contacts: {
+          where: { isActive: true },
+          orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+          take: 1,
+        },
         vehicleAllocations: {
           include: {
             vehicle: {
@@ -165,7 +175,8 @@ export async function getClientById(id: string) {
     });
 
     if (!client) throw new Error('Cliente no encontrado');
-    return client;
+    const { contacts, ...rest } = client;
+    return { ...rest, contact: contacts[0] ?? null };
   } catch (error) {
     logger.error('Error getting client by id', { data: { error, id } });
     throw error instanceof Error ? error : new Error('Error al obtener el cliente');
@@ -203,10 +214,9 @@ export async function createClient(input: CreateClientInput) {
   if (!companyId) throw new Error('No hay empresa activa');
 
   try {
-    // Si se proporciona contactId, vincular el contacto existente
-    // Si se proporciona contact, crear uno nuevo
+    // Contacto nuevo: se crea como principal. Contacto existente: se vincula (de esta empresa) en la misma transacción.
     const contactData = input.contactId
-      ? { connect: { id: input.contactId } }
+      ? undefined
       : input.contact
         ? {
             create: {
@@ -216,27 +226,34 @@ export async function createClient(input: CreateClientInput) {
               email: input.contact.email || null,
               phone: input.contact.phone || null,
               position: input.contact.position || null,
+              isPrimary: true,
             },
           }
         : undefined;
 
-    const client = await prisma.contractor.create({
-      data: {
-        companyId,
-        name: input.name,
-        taxId: input.taxId || null,
-        email: input.email || null,
-        phone: input.phone || null,
-        address: input.address || null,
-        // Campos comerciales
-        taxCondition: input.taxCondition,
-        paymentTermDays: input.paymentTermDays,
-        creditLimit: input.creditLimit,
-        priceListId: input.priceListId,
-        defaultAccountId: input.defaultAccountId,
-        contact: contactData,
-      },
-      select: { id: true },
+    const client = await prisma.$transaction(async (tx) => {
+      const created = await tx.contractor.create({
+        data: {
+          companyId,
+          name: input.name,
+          taxId: input.taxId || null,
+          email: input.email || null,
+          phone: input.phone || null,
+          address: input.address || null,
+          // Campos comerciales
+          taxCondition: input.taxCondition,
+          paymentTermDays: input.paymentTermDays,
+          creditLimit: input.creditLimit,
+          priceListId: input.priceListId,
+          defaultAccountId: input.defaultAccountId,
+          contacts: contactData,
+        },
+        select: { id: true },
+      });
+      if (input.contactId) {
+        await linkContactToOwner(tx, { companyId, contactId: input.contactId, owner: { contractorId: created.id }, primary: 'ifNone' });
+      }
+      return created;
     });
 
     revalidatePath('/dashboard/company/commercial/clients');
@@ -245,7 +262,7 @@ export async function createClient(input: CreateClientInput) {
   } catch (error) {
     // Sin `input` ni el error completo: traen nombre, CUIT y contacto del cliente.
     logger.error('Error creating client', { data: { companyId, error: describeError(error) } });
-    throw new Error('Error al crear el cliente');
+    throw error instanceof UserFacingError ? error : new Error('Error al crear el cliente');
   }
 }
 
@@ -265,67 +282,48 @@ export async function updateClient(id: string, input: UpdateClientInput) {
     // Verificar que el cliente pertenece a la empresa
     const existing = await prisma.contractor.findFirst({
       where: { id, companyId },
-      select: { id: true, contact: { select: { id: true } } },
+      select: {
+        id: true,
+        contacts: {
+          where: { isActive: true },
+          orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+          take: 1,
+          select: { id: true },
+        },
+      },
     });
 
     if (!existing) throw new Error('Cliente no encontrado');
 
-    // Determinar la operación de contacto
-    let contactData;
-    if (input.unlinkContact && existing.contact) {
-      // Desvincular el contacto actual (solo desvincula, no elimina)
-      contactData = { disconnect: true };
-    } else if (input.contactId) {
-      // Vincular un contacto existente diferente
-      if (existing.contact) {
-        // Primero desvincular el actual, luego conectar el nuevo
-        await prisma.contractor.update({
-          where: { id },
-          data: { contact: { disconnect: true } },
-        });
-      }
-      contactData = { connect: { id: input.contactId } };
-    } else if (input.contact) {
-      // Crear o actualizar contacto inline
-      contactData = existing.contact
-        ? {
-            update: {
-              firstName: input.contact.firstName,
-              lastName: input.contact.lastName,
-              email: input.contact.email || null,
-              phone: input.contact.phone || null,
-              position: input.contact.position || null,
-            },
-          }
-        : {
-            create: {
-              companyId,
-              firstName: input.contact.firstName,
-              lastName: input.contact.lastName,
-              email: input.contact.email || null,
-              phone: input.contact.phone || null,
-              position: input.contact.position || null,
-            },
-          };
-    }
+    const primaryContact = existing.contacts[0] ?? null;
 
-    const client = await prisma.contractor.update({
-      where: { id },
-      data: {
-        name: input.name,
-        taxId: input.taxId || null,
-        email: input.email || null,
-        phone: input.phone || null,
-        address: input.address || null,
-        // Campos comerciales
-        ...(input.taxCondition !== undefined && { taxCondition: input.taxCondition }),
-        ...(input.paymentTermDays !== undefined && { paymentTermDays: input.paymentTermDays }),
-        ...(input.creditLimit !== undefined && { creditLimit: input.creditLimit }),
-        ...(input.priceListId !== undefined && { priceListId: input.priceListId }),
-        ...(input.defaultAccountId !== undefined && { defaultAccountId: input.defaultAccountId }),
-        contact: contactData,
-      },
-      select: { id: true },
+    // El contacto principal es el que ven las pantallas; los demás quedan intactos
+    const client = await prisma.$transaction(async (tx) => {
+      await applyEntityContactChanges(tx, {
+        companyId,
+        owner: { contractorId: id },
+        currentPrimaryId: primaryContact?.id ?? null,
+        unlinkContact: input.unlinkContact,
+        contactId: input.contactId,
+        contact: input.contact,
+      });
+      return tx.contractor.update({
+        where: { id },
+        data: {
+          name: input.name,
+          taxId: input.taxId || null,
+          email: input.email || null,
+          phone: input.phone || null,
+          address: input.address || null,
+          // Campos comerciales
+          ...(input.taxCondition !== undefined && { taxCondition: input.taxCondition }),
+          ...(input.paymentTermDays !== undefined && { paymentTermDays: input.paymentTermDays }),
+          ...(input.creditLimit !== undefined && { creditLimit: input.creditLimit }),
+          ...(input.priceListId !== undefined && { priceListId: input.priceListId }),
+          ...(input.defaultAccountId !== undefined && { defaultAccountId: input.defaultAccountId }),
+        },
+        select: { id: true },
+      });
     });
 
     revalidatePath('/dashboard/company/commercial/clients');

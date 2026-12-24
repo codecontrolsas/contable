@@ -20,6 +20,8 @@ import {
 } from '@/shared/components/common/DataTable/helpers';
 import moment from 'moment';
 import { deleteStoredFileSafely } from '@/shared/lib/attachments.server';
+import { recordCrmEvent } from '@/modules/commercial/shared/followup/events.server';
+import { transferLeadFollowupToClient } from '@/modules/commercial/shared/followup/transfer.server';
 
 // ============================================
 // AUTO-EXPIRE OVERDUE QUOTES
@@ -29,20 +31,43 @@ async function checkExpiredQuotes(companyId: string) {
   try {
     const now = moment().startOf('day').toDate();
 
-    const result = await prisma.quote.updateMany({
-      where: {
-        companyId,
-        status: 'SENT', // Solo vence la oferta: un presupuesto aceptado no vence
-        expirationDate: { lt: now, not: null },
-      },
-      data: {
-        status: 'EXPIRED',
-      },
+    const createdBy = (await getCurrentUserId()) ?? '';
+
+    const count = await prisma.$transaction(async (tx) => {
+      const overdue = await tx.quote.findMany({
+        where: {
+          companyId,
+          status: 'SENT', // Solo vence la oferta: un presupuesto aceptado no vence
+          expirationDate: { lt: now, not: null },
+        },
+        select: { id: true, number: true, leadId: true, contractorId: true },
+      });
+      if (overdue.length === 0) return 0;
+
+      // El status en el where evita registrar dos veces si otra llamada ya los venció
+      const result = await tx.quote.updateMany({
+        where: { id: { in: overdue.map((q) => q.id) }, status: 'SENT' },
+        data: { status: 'EXPIRED' },
+      });
+      if (result.count === 0) return 0;
+
+      for (const q of overdue) {
+        await recordCrmEvent(tx, {
+          companyId,
+          leadId: q.leadId,
+          contractorId: q.contractorId,
+          quoteId: q.id,
+          event: 'QUOTE_EXPIRED',
+          summary: `Presupuesto ${q.number} vencido`,
+          createdBy,
+        });
+      }
+      return result.count;
     });
 
-    if (result.count > 0) {
+    if (count > 0) {
       logger.info('Presupuestos expirados automáticamente', {
-        data: { companyId, count: result.count },
+        data: { companyId, count },
       });
     }
   } catch (error) {
@@ -244,9 +269,23 @@ export async function getQuoteById(id: string) {
       moment(quote.expirationDate).isBefore(moment(), 'day') &&
       quote.status === 'SENT'
     ) {
-      await prisma.quote.update({
-        where: { id },
-        data: { status: 'EXPIRED' },
+      const createdBy = (await getCurrentUserId()) ?? '';
+      await prisma.$transaction(async (tx) => {
+        const result = await tx.quote.updateMany({
+          where: { id, companyId, status: 'SENT' },
+          data: { status: 'EXPIRED' },
+        });
+        if (result.count > 0) {
+          await recordCrmEvent(tx, {
+            companyId,
+            leadId: quote.leadId,
+            contractorId: quote.contractorId,
+            quoteId: id,
+            event: 'QUOTE_EXPIRED',
+            summary: `Presupuesto ${quote.number} vencido`,
+            createdBy,
+          });
+        }
       });
       quote.status = 'EXPIRED';
     }
@@ -661,6 +700,7 @@ export async function updateQuoteStatus(id: string, newStatus: string) {
       select: {
         id: true,
         status: true,
+        number: true,
         contractorId: true,
         leadId: true,
         lines: { select: { id: true } },
@@ -696,9 +736,30 @@ export async function updateQuoteStatus(id: string, newStatus: string) {
       }
     }
 
-    await prisma.quote.update({
-      where: { id },
-      data: { status: newStatus as Prisma.EnumQuoteStatusFieldUpdateOperationsInput['set'] },
+    const eventByStatus = {
+      SENT: { event: 'QUOTE_SENT', suffix: 'enviado' },
+      ACCEPTED: { event: 'QUOTE_ACCEPTED', suffix: 'aceptado' },
+      REJECTED: { event: 'QUOTE_REJECTED', suffix: 'rechazado' },
+    } as const;
+    const crmEvent = eventByStatus[newStatus as keyof typeof eventByStatus];
+    const createdBy = (await getCurrentUserId()) ?? '';
+
+    await prisma.$transaction(async (tx) => {
+      await tx.quote.update({
+        where: { id },
+        data: { status: newStatus as Prisma.EnumQuoteStatusFieldUpdateOperationsInput['set'] },
+      });
+      if (crmEvent) {
+        await recordCrmEvent(tx, {
+          companyId,
+          leadId: quote.leadId,
+          contractorId: quote.contractorId,
+          quoteId: id,
+          event: crmEvent.event,
+          summary: `Presupuesto ${quote.number} ${crmEvent.suffix}`,
+          createdBy,
+        });
+      }
     });
 
     logger.info('Estado de presupuesto actualizado', {
@@ -712,6 +773,7 @@ export async function updateQuoteStatus(id: string, newStatus: string) {
 
     revalidatePath('/dashboard/commercial/quotes');
     revalidatePath(`/dashboard/commercial/quotes/${id}`);
+    revalidatePath('/dashboard/company/commercial/followup');
 
     return { success: true };
   } catch (error) {
@@ -1170,6 +1232,7 @@ export async function createCustomerFromLead(
   if (!companyId) throw new Error('No hay empresa activa');
 
   try {
+    const createdBy = (await getCurrentUserId()) ?? '';
     const result = await prisma.$transaction(async (tx) => {
       // Verificar que el lead existe
       const lead = await tx.lead.findFirst({
@@ -1188,6 +1251,14 @@ export async function createCustomerFromLead(
           phone: customerData.phone || null,
           address: customerData.address || null,
         },
+      });
+
+      // Pasar al cliente el seguimiento, los presupuestos y los contactos del lead
+      await transferLeadFollowupToClient(tx, {
+        companyId,
+        leadId,
+        contractorId: contractor.id,
+        createdBy,
       });
 
       // Actualizar lead
@@ -1215,6 +1286,8 @@ export async function createCustomerFromLead(
 
     revalidatePath('/dashboard/commercial/quotes');
     revalidatePath(`/dashboard/commercial/quotes/${quoteId}`);
+    revalidatePath(`/dashboard/company/commercial/leads/${leadId}`);
+    revalidatePath('/dashboard/company/commercial/followup');
 
     return { success: true, customerId: result.id };
   } catch (error) {

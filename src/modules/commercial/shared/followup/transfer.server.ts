@@ -1,0 +1,33 @@
+import 'server-only';
+
+import type { Prisma } from '@/generated/prisma/client';
+import { recordCrmEvent } from './events.server';
+
+/**
+ * Al convertir un lead en cliente, pasa todo su seguimiento (actividades, compromisos,
+ * correos, presupuestos y contactos) al cliente. Los registros conservan el leadId
+ * para mantener el origen. Los contactos se mueven conservando isPrimary.
+ */
+export async function transferLeadFollowupToClient(
+  tx: Prisma.TransactionClient,
+  input: { companyId: string; leadId: string; contractorId: string; createdBy: string }
+): Promise<void> {
+  const { companyId, leadId, contractorId, createdBy } = input;
+  const where = { companyId, leadId };
+  const data = { contractorId };
+
+  await tx.crmActivity.updateMany({ where, data });
+  await tx.crmCommitment.updateMany({ where, data });
+  await tx.crmEmail.updateMany({ where, data });
+  await tx.quote.updateMany({ where, data });
+  await tx.contact.updateMany({ where: { leadId }, data: { leadId: null, contractorId } });
+
+  await recordCrmEvent(tx, {
+    companyId,
+    leadId,
+    contractorId,
+    event: 'LEAD_CONVERTED',
+    summary: 'Convertido a cliente',
+    createdBy,
+  });
+}
