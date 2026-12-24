@@ -21,6 +21,9 @@ import {
 import moment from 'moment';
 import { deleteStoredFileSafely } from '@/shared/lib/attachments.server';
 import { recordCrmEvent } from '@/modules/commercial/shared/followup/events.server';
+import { todayKey } from '@/shared/lib/followup/dates';
+import { autoStartSequence, stopSequenceRuns } from '@/shared/lib/followup/sequences.server';
+import { advanceOnQuoteSent, assertOpportunityOwner } from '@/modules/commercial/shared/followup/opportunity-link.server';
 import { transferLeadFollowupToClient } from '@/modules/commercial/shared/followup/transfer.server';
 
 // ============================================
@@ -40,7 +43,7 @@ async function checkExpiredQuotes(companyId: string) {
           status: 'SENT', // Solo vence la oferta: un presupuesto aceptado no vence
           expirationDate: { lt: now, not: null },
         },
-        select: { id: true, number: true, leadId: true, contractorId: true },
+        select: { id: true, number: true, leadId: true, contractorId: true, opportunityId: true },
       });
       if (overdue.length === 0) return 0;
 
@@ -57,10 +60,12 @@ async function checkExpiredQuotes(companyId: string) {
           leadId: q.leadId,
           contractorId: q.contractorId,
           quoteId: q.id,
+          opportunityId: q.opportunityId,
           event: 'QUOTE_EXPIRED',
           summary: `Presupuesto ${q.number} vencido`,
           createdBy,
         });
+        await stopSequenceRuns(tx, { companyId, where: { quoteId: q.id }, reason: 'QUOTE_CLOSED', createdBy });
       }
       return result.count;
     });
@@ -281,10 +286,12 @@ export async function getQuoteById(id: string) {
             leadId: quote.leadId,
             contractorId: quote.contractorId,
             quoteId: id,
+            opportunityId: quote.opportunityId,
             event: 'QUOTE_EXPIRED',
             summary: `Presupuesto ${quote.number} vencido`,
             createdBy,
           });
+          await stopSequenceRuns(tx, { companyId, where: { quoteId: id }, reason: 'QUOTE_CLOSED', createdBy });
         }
       });
       quote.status = 'EXPIRED';
@@ -445,12 +452,15 @@ export async function createQuote(data: unknown) {
     const discountTotal = amounts.discountTotal;
 
     // Crear presupuesto en transacción
+    const opportunityId = validatedData.opportunityId || null;
     const quote = await prisma.$transaction(async (tx) => {
+      if (opportunityId) await assertOpportunityOwner(tx, { companyId, opportunityId, leadId, contractorId });
       const newQuote = await tx.quote.create({
         data: {
           companyId,
           contractorId,
           leadId,
+          opportunityId,
           number: nextNumber,
           issueDate: validatedData.issueDate,
           expirationDate: validatedData.expirationDate || null,
@@ -511,7 +521,7 @@ export async function updateQuote(id: string, data: unknown) {
     // Verificar que existe y está en DRAFT
     const existing = await prisma.quote.findFirst({
       where: { id, companyId },
-      select: { id: true, status: true },
+      select: { id: true, status: true, opportunityId: true },
     });
 
     if (!existing) throw new Error('Presupuesto no encontrado');
@@ -590,7 +600,12 @@ export async function updateQuote(id: string, data: unknown) {
     const discountTotal = amounts.discountTotal;
 
     // Actualizar en transacción: borrar líneas existentes y recrear
+    // undefined = conservar la oportunidad (revalidándola contra el nuevo destinatario); ''/null = desvincular
+    const sent = validatedData.opportunityId;
+    const opportunityId = sent === undefined ? undefined : sent || null;
+    const toCheck = opportunityId === undefined ? existing.opportunityId : opportunityId;
     await prisma.$transaction(async (tx) => {
+      if (toCheck) await assertOpportunityOwner(tx, { companyId, opportunityId: toCheck, leadId, contractorId });
       await tx.quoteLine.deleteMany({ where: { quoteId: id } });
 
       await tx.quote.update({
@@ -598,6 +613,7 @@ export async function updateQuote(id: string, data: unknown) {
         data: {
           contractorId,
           leadId,
+          ...(opportunityId !== undefined && { opportunityId }),
           issueDate: validatedData.issueDate,
           expirationDate: validatedData.expirationDate || null,
           currency: validatedData.currency,
@@ -703,6 +719,7 @@ export async function updateQuoteStatus(id: string, newStatus: string) {
         number: true,
         contractorId: true,
         leadId: true,
+        opportunityId: true,
         lines: { select: { id: true } },
       },
     });
@@ -745,20 +762,42 @@ export async function updateQuoteStatus(id: string, newStatus: string) {
     const createdBy = (await getCurrentUserId()) ?? '';
 
     await prisma.$transaction(async (tx) => {
-      await tx.quote.update({
-        where: { id },
+      // Solo si sigue en el estado leído: dos cambios simultáneos no registran el evento dos veces
+      const { count } = await tx.quote.updateMany({
+        where: { id, companyId, status: quote.status },
         data: { status: newStatus as Prisma.EnumQuoteStatusFieldUpdateOperationsInput['set'] },
       });
+      if (count === 0) throw new Error(`No se puede cambiar de ${quote.status} a ${newStatus}`);
       if (crmEvent) {
         await recordCrmEvent(tx, {
           companyId,
           leadId: quote.leadId,
           contractorId: quote.contractorId,
           quoteId: id,
+          opportunityId: quote.opportunityId,
           event: crmEvent.event,
           summary: `Presupuesto ${quote.number} ${crmEvent.suffix}`,
           createdBy,
         });
+      }
+      if (newStatus === 'SENT' && quote.opportunityId) {
+        await advanceOnQuoteSent(tx, { companyId, opportunityId: quote.opportunityId, createdBy });
+      }
+      if (newStatus === 'SENT') {
+        await autoStartSequence(tx, {
+          companyId,
+          trigger: 'QUOTE_SENT',
+          target: {
+            quoteId: id,
+            leadId: quote.leadId,
+            contractorId: quote.contractorId,
+            opportunityId: quote.opportunityId,
+          },
+          createdBy,
+          today: todayKey(),
+        });
+      } else if (newStatus === 'ACCEPTED' || newStatus === 'REJECTED') {
+        await stopSequenceRuns(tx, { companyId, where: { quoteId: id }, reason: 'QUOTE_CLOSED', createdBy });
       }
     });
 
@@ -812,6 +851,7 @@ export async function duplicateQuote(id: string) {
           companyId,
           contractorId: original.contractorId,
           leadId: original.leadId,
+          opportunityId: original.opportunityId,
           number: nextNumber,
           issueDate: moment().toDate(),
           expirationDate: original.expirationDate

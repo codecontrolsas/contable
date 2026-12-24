@@ -7,6 +7,14 @@ import type {
   CrmActivityType,
   CrmCommitmentParty,
   CrmEmailStatus,
+  CrmLossReason,
+  CrmOpportunityStage,
+  CrmSequenceAction,
+  CrmSequenceRunStatus,
+  CrmSequenceStopReason,
+  CrmSequenceTrigger,
+  CrmSubscriptionStatus,
+  CrmSystemEvent,
   CostType,
   Currency,
   CustomerTaxCondition,
@@ -45,7 +53,6 @@ export interface BadgeConfig {
 export const leadStatusLabels: Record<LeadStatus, string> = {
   NEW: 'Nuevo',
   CONTACTED: 'Contactado',
-  NEGOTIATING: 'En negociación',
   CONVERTED: 'Convertido',
   REJECTED: 'Rechazado',
   INACTIVE: 'Inactivo',
@@ -348,4 +355,78 @@ export const crmEmailStatusLabels: Record<CrmEmailStatus, string> = {
   SENT: 'Enviado',
   REPLIED: 'Respondido',
   DISCARDED: 'Descartado',
+};
+
+export const opportunityStageLabels: Record<CrmOpportunityStage, string> = {
+  CONTACT: 'Contacto',
+  QUOTE_SENT: 'Presupuesto enviado',
+  NEGOTIATION: 'Negociación',
+  WON: 'Ganado',
+  LOST: 'Perdido',
+};
+
+export const lossReasonLabels: Record<CrmLossReason, string> = {
+  PRICE: 'Precio',
+  COMPETITOR: 'Competencia',
+  NO_BUDGET: 'Sin presupuesto del cliente',
+  NO_RESPONSE: 'No respondió',
+  OTHER: 'Otro',
+};
+
+export const crmSystemEventLabels: Record<CrmSystemEvent, string> = {
+  LEAD_STATUS_CHANGED: 'Cambio de estado del lead',
+  LEAD_CONVERTED: 'Lead convertido en cliente',
+  QUOTE_SENT: 'Presupuesto enviado',
+  QUOTE_ACCEPTED: 'Presupuesto aceptado',
+  QUOTE_REJECTED: 'Presupuesto rechazado',
+  QUOTE_EXPIRED: 'Presupuesto vencido',
+  EMAIL_SENT: 'Correo enviado',
+  EMAIL_REPLIED: 'Correo respondido',
+  COMMITMENT_DONE: 'Compromiso cumplido',
+  OPPORTUNITY_CREATED: 'Oportunidad creada',
+  OPPORTUNITY_STAGE_CHANGED: 'Cambio de etapa de la oportunidad',
+  OPPORTUNITY_WON: 'Oportunidad ganada',
+  OPPORTUNITY_LOST: 'Oportunidad perdida',
+  SEQUENCE_STARTED: 'Secuencia iniciada',
+  SEQUENCE_COMPLETED: 'Secuencia completada',
+  SEQUENCE_STOPPED: 'Secuencia detenida',
+  SUBSCRIPTION_RENEWED: 'Abono renovado',
+  SUBSCRIPTION_NOT_RENEWED: 'Abono no renovado',
+};
+
+export const sequenceTriggerLabels: Record<CrmSequenceTrigger, string> = {
+  MANUAL: 'Manual',
+  QUOTE_SENT: 'Presupuesto enviado',
+  LEAD_CREATED: 'Lead nuevo',
+  RENEWAL: 'Renovación de abono',
+};
+
+export const sequenceActionLabels: Record<CrmSequenceAction, string> = {
+  CALL: 'Llamar',
+  WHATSAPP: 'WhatsApp',
+  EMAIL: 'Mail',
+  MEETING: 'Reunión',
+  REMINDER: 'Recordatorio',
+};
+
+export const sequenceRunStatusLabels: Record<CrmSequenceRunStatus, string> = {
+  ACTIVE: 'En curso',
+  COMPLETED: 'Completada',
+  STOPPED: 'Detenida',
+};
+
+export const sequenceStopReasonLabels: Record<CrmSequenceStopReason, string> = {
+  MANUAL: 'Detenida a mano',
+  OPPORTUNITY_CLOSED: 'La oportunidad se cerró',
+  QUOTE_CLOSED: 'El presupuesto se cerró',
+  LEAD_REJECTED: 'El lead se rechazó',
+  LEAD_CONVERTED: 'El lead se convirtió',
+  SUBSCRIPTION_CLOSED: 'El abono se cerró',
+  SEQUENCE_DELETED: 'La secuencia se eliminó',
+};
+
+export const subscriptionStatusLabels: Record<CrmSubscriptionStatus, string> = {
+  ACTIVE: 'Vigente',
+  NOT_RENEWED: 'No renovado',
+  CANCELLED: 'Dado de baja',
 };

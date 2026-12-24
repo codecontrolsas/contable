@@ -3,6 +3,7 @@
 import { prisma } from '@/shared/lib/prisma';
 import { getActiveCompanyId } from '@/shared/lib/company';
 import { checkPermission } from '@/shared/lib/permissions';
+import { OPEN_OPPORTUNITY_STAGES } from '@/shared/lib/followup/constants';
 
 export async function getActiveCustomersForQuote() {
   await checkPermission('commercial.quotes', 'view', { redirect: true });
@@ -52,4 +53,34 @@ export async function getActiveProductsForQuote() {
     salePrice: Number(p.salePrice),
     vatRate: Number(p.vatRate),
   }));
+}
+
+/**
+ * Oportunidades abiertas de un lead o cliente para el campo "Oportunidad" del presupuesto
+ * (más la que el presupuesto ya tiene, aunque esté cerrada). Devuelve null si el usuario
+ * no puede ver oportunidades: el campo se oculta.
+ */
+export async function getOpportunitiesForQuote(
+  target: { kind: 'lead' | 'client'; id: string },
+  currentOpportunityId?: string
+): Promise<{ id: string; name: string }[] | null> {
+  await checkPermission('commercial.quotes', 'view', { redirect: true });
+  const { allowed } = await checkPermission('commercial.opportunities', 'view');
+  if (!allowed) return null;
+  const companyId = await getActiveCompanyId();
+  if (!companyId) throw new Error('No hay empresa activa');
+
+  const owner = target.kind === 'lead' ? { leadId: target.id } : { contractorId: target.id };
+  return prisma.crmOpportunity.findMany({
+    where: {
+      companyId,
+      ...owner,
+      OR: [
+        { stage: { in: OPEN_OPPORTUNITY_STAGES } },
+        ...(currentOpportunityId ? [{ id: currentOpportunityId }] : []),
+      ],
+    },
+    select: { id: true, name: true },
+    orderBy: { createdAt: 'desc' },
+  });
 }

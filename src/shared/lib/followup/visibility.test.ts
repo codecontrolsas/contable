@@ -6,7 +6,7 @@ describe('visibleFollowupWhere', () => {
     expect(visibleFollowupWhere()).toEqual({
       OR: [
         { contractorId: { not: null } },
-        { lead: { isActive: true, status: { in: ['NEW', 'CONTACTED', 'NEGOTIATING'] } } },
+        { lead: { isActive: true, status: { in: ['NEW', 'CONTACTED'] } } },
       ],
     });
   });

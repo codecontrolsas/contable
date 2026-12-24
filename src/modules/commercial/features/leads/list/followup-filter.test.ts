@@ -5,7 +5,7 @@ import { buildFollowupFilterWhere } from './followup-filter';
 const today = new Date('2026-12-23T00:00:00.000Z');
 const overdue = { crmCommitments: { some: { status: 'PENDING', party: 'US', dueDate: { lt: today } } } };
 const none = {
-  status: { in: ['NEW', 'CONTACTED', 'NEGOTIATING'] },
+  status: { in: ['NEW', 'CONTACTED'] },
   crmCommitments: { none: { status: 'PENDING', party: 'US' } },
 };
 

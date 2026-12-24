@@ -36,10 +36,11 @@ export function _FollowupWidget({ data, defaultOpen }: FollowupWidgetProps) {
       defaultOpen={defaultOpen}
     >
       <div className="space-y-4">
-        <div className="grid grid-cols-3 gap-2">
+        <div className={`grid grid-cols-2 gap-2 ${data.stalled === null ? 'sm:grid-cols-3' : 'sm:grid-cols-4'}`}>
           <Counter label="Vencidos" value={data.overdue} className="text-red-600" />
           <Counter label="Para hoy" value={data.today} className="text-orange-600" />
           <Counter label="Correos por enviar" value={data.emailsToSend} className="text-blue-600" />
+          {data.stalled !== null && <Counter label="Trabadas" value={data.stalled} className="text-amber-600" />}
         </div>
 
         {data.top.length === 0 ? (

@@ -68,7 +68,7 @@ Los permisos se agrupan en la UI por:
 
 ## Lectura con IA
 
-**Ruta:** `/dashboard/company/document-ai` (Empresa → Administracion → Lectura con IA)
+**Ruta:** `/dashboard/company/document-ai` (Configuración → Administración → Lectura con IA)
 **Archivos:** `src/modules/companies/features/document-ai/`
 **Permiso:** `company.general.users` (`view` para verla, `update` para guardar y probar la conexion)
 

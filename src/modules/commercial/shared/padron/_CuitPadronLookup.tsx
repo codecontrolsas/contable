@@ -6,12 +6,7 @@ import { toast } from 'sonner';
 
 import { Button } from '@/shared/components/ui/button';
 
-import { canLookupClientCuit, lookupClientCuit } from '../padron.server';
-import {
-  buildPadronPatch,
-  type ClientFormCurrent,
-  type PadronPatch,
-} from '../padron-fill';
+import type { PadronPatch } from './padron-fill';
 
 const FIELD_LABELS: Record<keyof PadronPatch, string> = {
   name: 'razón social',
@@ -19,33 +14,53 @@ const FIELD_LABELS: Record<keyof PadronPatch, string> = {
   taxCondition: 'condición de IVA',
 };
 
-interface Props {
-  /** CUIT tal cual está escrito en el formulario */
-  cuit: string;
-  /** Valores actuales del formulario (para no pisar lo que ya se escribió) */
-  getCurrent: () => ClientFormCurrent;
-  /** Aplica los campos a completar en el formulario */
-  onFill: (patch: PadronPatch) => void;
-  enabled: boolean;
+interface LookupResult<TData> {
+  found: boolean;
+  data?: TData;
+  errorMessage?: string;
 }
 
-/** Botón "Consultar en ARCA": completa razón social, condición de IVA y domicilio desde el padrón. */
-export function _CuitPadronLookup({ cuit, getCurrent, onFill, enabled }: Props) {
-  const { data: canLookup = false } = useQuery({
-    queryKey: ['clients', 'padron-available'],
-    queryFn: canLookupClientCuit,
+interface Props<TData> {
+  /** CUIT tal cual está escrito en el formulario */
+  cuit: string;
+  enabled: boolean;
+  /** Clave de React Query de la disponibilidad (distinta por formulario: cada uno tiene su permiso) */
+  availabilityKey: readonly string[];
+  /** ¿Se puede consultar? (permiso + credencial ARCA activa). Si no, el botón no se muestra. */
+  canLookup: () => Promise<boolean>;
+  /** Consulta el padrón. Nunca tira: devuelve errorMessage. */
+  lookup: (cuit: string) => Promise<LookupResult<TData>>;
+  /** Qué completar con los datos del padrón, sin pisar lo que el usuario ya escribió */
+  buildPatch: (data: TData) => PadronPatch;
+  /** Aplica los campos a completar en el formulario */
+  onFill: (patch: PadronPatch) => void;
+}
+
+/** Botón "Consultar en ARCA": completa los datos del formulario desde el padrón. */
+export function _CuitPadronLookup<TData>({
+  cuit,
+  enabled,
+  availabilityKey,
+  canLookup,
+  lookup,
+  buildPatch,
+  onFill,
+}: Props<TData>) {
+  const { data: available = false } = useQuery({
+    queryKey: availabilityKey,
+    queryFn: canLookup,
     enabled,
     staleTime: 60_000,
   });
 
   const mutation = useMutation({
-    mutationFn: lookupClientCuit,
+    mutationFn: lookup,
     onSuccess: (result) => {
       if (!result.found || !result.data) {
         toast.error(result.errorMessage ?? 'No se encontró información para ese CUIT');
         return;
       }
-      const patch = buildPadronPatch(getCurrent(), result.data);
+      const patch = buildPatch(result.data);
       const filled = (Object.keys(patch) as (keyof PadronPatch)[]).map((k) => FIELD_LABELS[k]);
       onFill(patch);
       toast.success(
@@ -57,7 +72,7 @@ export function _CuitPadronLookup({ cuit, getCurrent, onFill, enabled }: Props) 
     onError: () => toast.error('No se pudo consultar el padrón de ARCA. Intentá de nuevo.'),
   });
 
-  if (!canLookup) return null;
+  if (!available) return null;
 
   return (
     <Button

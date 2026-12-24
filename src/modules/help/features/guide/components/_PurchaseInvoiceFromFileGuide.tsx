@@ -18,9 +18,9 @@ export function _PurchaseInvoiceFromFileGuide() {
       </CardHeader>
       <CardContent className="space-y-3">
         <p>
-          Si en <strong>Comercial → Compras → Facturas de Compra</strong> ves el botón{' '}
+          Si en <strong>Compras → Facturas de Compra</strong> ves el botón{' '}
           <strong>Cargar desde archivo</strong>, podés evitar tipear la factura: el sistema lee el
-          archivo y arma el formulario. Si el botón aparece <strong>deshabilitado</strong>, la lectura con IA todavía no está configurada en tu empresa: un administrador la configura en <strong>Empresa → Administración → Lectura con IA</strong> (si tenés ese permiso, el enlace <strong>Configurá la lectura con IA</strong> bajo el botón te lleva ahí). Mientras tanto la carga a mano funciona como siempre.
+          archivo y arma el formulario. Si el botón aparece <strong>deshabilitado</strong>, la lectura con IA todavía no está configurada en tu empresa: un administrador la configura en <strong>Configuración → Administración → Lectura con IA</strong> (si tenés ese permiso, el enlace <strong>Configurá la lectura con IA</strong> bajo el botón te lleva ahí). Mientras tanto la carga a mano funciona como siempre.
         </p>
         <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
           <strong>Importante:</strong> lo que el sistema lee es una propuesta. La factura se guarda

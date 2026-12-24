@@ -19,10 +19,10 @@ export function _SalesInvoiceFromFileGuide() {
       </CardHeader>
       <CardContent className="space-y-3">
         <p>
-          Si en <strong>Comercial → Facturas de Venta</strong> ves el botón{' '}
+          Si en <strong>Ventas → Facturas de Venta</strong> ves el botón{' '}
           <strong>Cargar desde archivo</strong> (también está en <strong>Nueva Factura</strong>), podés
           cargar una factura que <strong>ya emitiste por otro medio</strong>, por ejemplo desde el
-          sitio de ARCA (ex AFIP). Si el botón aparece <strong>deshabilitado</strong>, la lectura con IA todavía no está configurada en tu empresa: un administrador la configura en <strong>Empresa → Administración → Lectura con IA</strong> (si tenés ese permiso, el enlace <strong>Configurá la lectura con IA</strong> bajo el botón te lleva ahí). Mientras tanto la carga a mano funciona como siempre.
+          sitio de ARCA (ex AFIP). Si el botón aparece <strong>deshabilitado</strong>, la lectura con IA todavía no está configurada en tu empresa: un administrador la configura en <strong>Configuración → Administración → Lectura con IA</strong> (si tenés ese permiso, el enlace <strong>Configurá la lectura con IA</strong> bajo el botón te lleva ahí). Mientras tanto la carga a mano funciona como siempre.
         </p>
         <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
           <strong>Importante:</strong> lo que el sistema lee es una propuesta. La factura se guarda como{' '}

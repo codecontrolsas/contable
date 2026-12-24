@@ -957,7 +957,7 @@ export function _TreasuryGuide() {
           <strong>Relación con otros módulos:</strong>
           <ul className="list-disc pl-6 mt-1 space-y-1">
             <li>
-              <strong>Comercial → Facturas</strong>: los recibos se aplican a
+              <strong>Ventas → Facturas de Venta</strong>: los recibos se aplican a
               facturas de venta; las órdenes de pago a facturas de compra
             </li>
             <li>

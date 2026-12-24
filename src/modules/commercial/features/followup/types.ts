@@ -12,6 +12,7 @@ export type ActivityItem = {
   agreements: string | null;
   contactId: string | null;
   contact: ContactRef;
+  opportunityId: string | null;
 };
 
 export type CommitmentItem = {
@@ -20,11 +21,14 @@ export type CommitmentItem = {
   party: CrmCommitmentParty;
   /** 'YYYY-MM-DD' */
   dueDate: string;
+  /** '<secuencia> <n>/<total>' si el compromiso es el paso de una secuencia */
+  sequenceTag: string | null;
   status: CrmCommitmentStatus;
   completedAt: string | null;
   contactId: string | null;
   contact: ContactRef;
   emailId: string | null;
+  opportunityId: string | null;
 };
 
 export type EmailItem = {
@@ -41,6 +45,7 @@ export type EmailItem = {
   contactId: string | null;
   contact: ContactRef;
   quoteId: string | null;
+  opportunityId: string | null;
   createdAt: string;
 };
 

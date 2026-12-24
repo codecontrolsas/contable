@@ -1,0 +1,1 @@
+export { OpportunitiesBoard } from './OpportunitiesBoard';

@@ -32,6 +32,7 @@ export async function EditQuote({ id }: EditQuoteProps) {
       | 'lead',
     customerId: quote.contractor?.id ?? '',
     leadId: quote.lead?.id ?? '',
+    opportunityId: quote.opportunityId ?? '',
     issueDate: new Date(quote.issueDate),
     expirationDate: quote.expirationDate
       ? new Date(quote.expirationDate)

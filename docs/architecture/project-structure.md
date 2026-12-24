@@ -199,7 +199,7 @@ import { formatCurrency } from '@/shared/utils/formatters';
 src/shared/
 ├── components/
 │   ├── ui/                        # shadcn/ui (40+ componentes)
-│   ├── layout/                    # Sidebar, Header, CompanySelector
+│   ├── layout/                    # Sidebar, Header, CompanySelector; nav-config.ts = datos del menú (orden de grupos: ver docs/modules/commercial.md)
 │   └── common/                    # DataTable, DateInput, FileDropzone, AttachmentsCard, PermissionGuard
 │
 ├── hooks/

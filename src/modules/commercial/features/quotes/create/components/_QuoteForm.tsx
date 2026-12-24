@@ -36,6 +36,7 @@ import {
 } from '../../list/actions.server';
 import { quoteFormSchema } from '../../shared/validators';
 import { computeQuoteAmounts } from '../../shared/quote-calculations';
+import { _QuoteOpportunityField } from './_QuoteOpportunityField';
 import { _QuoteLineBillingModeField, _QuoteLineQuantityInput } from './_QuoteLineBillingModeField';
 import { z } from 'zod';
 import { useEffect, useState } from 'react';
@@ -515,6 +516,7 @@ export function QuoteForm({
       recipientType: 'customer',
       customerId: defaultCustomerId ?? '',
       leadId: '',
+      opportunityId: '',
       issueDate: new Date(),
       expirationDate: undefined,
       currency: 'ARS',
@@ -734,6 +736,8 @@ export function QuoteForm({
                 )}
               />
             )}
+
+            <_QuoteOpportunityField control={form.control} setValue={form.setValue} />
 
             {/* Fecha de emisión */}
             <FormField

@@ -48,6 +48,20 @@ describe('getEntityFollowup', () => {
     );
   });
 
+  it('con opportunityId filtra actividades, compromisos y correos por esa oportunidad', async () => {
+    await getEntityFollowup({ kind: 'lead', id: 'l1' }, { opportunityId: 'o1' });
+    for (const model of [db.crmActivity, db.crmCommitment, db.crmEmail]) {
+      expect(model.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ leadId: 'l1', opportunityId: 'o1' }) })
+      );
+    }
+  });
+
+  it('sin opportunityId no agrega el filtro', async () => {
+    await getEntityFollowup({ kind: 'lead', id: 'l1' });
+    expect(db.crmActivity.findMany.mock.calls[0][0].where).not.toHaveProperty('opportunityId');
+  });
+
   it('trae los pendientes y los cumplidos de los últimos 30 días', async () => {
     await getEntityFollowup({ kind: 'lead', id: 'l1' });
     const { where } = db.crmCommitment.findMany.mock.calls[0][0];

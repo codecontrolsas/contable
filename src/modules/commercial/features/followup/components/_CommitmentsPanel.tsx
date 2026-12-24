@@ -14,6 +14,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/shared/components/ui/alert-dialog';
+import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
 import {
   DropdownMenu,
@@ -28,6 +29,7 @@ import { crmCommitmentPartyLabels } from '@/shared/utils/mappers';
 import type { CrmCommitmentParty } from '@/generated/prisma/enums';
 import { cancelCommitment, completeCommitment, postponeCommitment } from '../commitment-actions.server';
 import type { CommitmentItem } from '../types';
+import { completedMessage } from './completed-message';
 import { _PostponeMenu } from './_PostponeMenu';
 import { useFollowupAction } from './useFollowupAction';
 
@@ -60,13 +62,18 @@ export function _CommitmentsPanel({ commitments, onCreate, onEdit }: Props) {
             className="mt-0.5 h-5 w-5 shrink-0"
             aria-label="Completar compromiso"
             disabled={!canUpdate}
-            onClick={() => run(() => completeCommitment(c.id), 'Compromiso cumplido')}
+            onClick={() => run(() => completeCommitment(c.id), completedMessage)}
           />
         ) : (
           <Check className="mt-0.5 h-5 w-5 shrink-0 text-green-600" aria-label="Cumplido" />
         )}
         <div className="min-w-0 flex-1">
           <p className={cn('text-sm', c.status === 'DONE' && 'text-muted-foreground line-through')}>{c.description}</p>
+          {c.sequenceTag && (
+            <Badge variant="outline" className="mt-0.5 px-1.5 py-0 text-[10px]" data-testid="sequence-tag">
+              {c.sequenceTag}
+            </Badge>
+          )}
           <p className="text-xs text-muted-foreground">
             <span className={cn(bucket in dueClass && dueClass[bucket as keyof typeof dueClass])}>
               {moment(c.dueDate, 'YYYY-MM-DD').format('DD/MM/YYYY')}
