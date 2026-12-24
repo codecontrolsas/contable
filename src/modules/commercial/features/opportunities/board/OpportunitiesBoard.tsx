@@ -1,6 +1,6 @@
 import { PermissionGuard } from '@/shared/components/common/PermissionGuard';
 import { getBoard } from '../queries.server';
-import { _Board } from './components/_Board';
+import { _BoardWithPanel } from '../panel';
 
 /** Tablero de oportunidades: columnas por etapa, "Para hoy" y "Trabadas" primero. */
 export async function OpportunitiesBoard() {
@@ -13,7 +13,7 @@ export async function OpportunitiesBoard() {
           <h1 className="text-3xl font-bold tracking-tight">Oportunidades</h1>
           <p className="text-muted-foreground">Tus negocios abiertos, por etapa. Arrastrá una tarjeta para cambiarla de etapa.</p>
         </div>
-        <_Board initialBoard={board} />
+        <_BoardWithPanel initialBoard={board} />
       </div>
     </PermissionGuard>
   );

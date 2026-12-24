@@ -17,7 +17,7 @@ import type { FollowupTarget } from '@/modules/commercial/shared/followup/types'
 import { createOpportunity, updateOpportunity } from '../../actions.server';
 import type { OwnerOption } from '../../types';
 import { opportunityInputSchema, type OpportunityInput } from '../../validators';
-import { OPPORTUNITY_BOARD_QUERY_KEY } from '../query-keys';
+import { OPPORTUNITY_BOARD_QUERY_KEY, OPPORTUNITY_DETAIL_QUERY_KEY } from '../query-keys';
 import { _OwnerPicker } from './_OwnerPicker';
 
 const CURRENCIES: Currency[] = ['ARS', 'USD', 'EUR', 'GBP'];
@@ -61,7 +61,10 @@ export function _OpportunityFormDialog({ target, opportunity, onClose, onSaved }
         return;
       }
       toast.success(opportunity ? 'Oportunidad actualizada' : 'Oportunidad creada');
-      await queryClient.invalidateQueries({ queryKey: OPPORTUNITY_BOARD_QUERY_KEY });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: OPPORTUNITY_BOARD_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: OPPORTUNITY_DETAIL_QUERY_KEY }),
+      ]);
       onSaved?.();
       onClose();
     } catch {

@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import type { CrmLossReason, CrmOpportunityStage } from '@/generated/prisma/enums';
 import { changeOpportunityStage } from '../../actions.server';
 import type { OpportunityCard } from '../../types';
-import { OPPORTUNITY_BOARD_QUERY_KEY } from '../query-keys';
+import { OPPORTUNITY_BOARD_QUERY_KEY, OPPORTUNITY_DETAIL_QUERY_KEY } from '../query-keys';
 import { decideMove, initialStageChangeState, stageChangeReducer } from '../stage-change-reducer';
 
 type Loss = { lossReason: CrmLossReason; lossNote?: string };
@@ -33,7 +33,11 @@ export function useStageChange(canConvert: boolean) {
       to: CrmOpportunityStage,
       loss?: Loss
     ) => {
-      const refetch = () => queryClient.invalidateQueries({ queryKey: OPPORTUNITY_BOARD_QUERY_KEY });
+      const refetch = () =>
+        Promise.all([
+          queryClient.invalidateQueries({ queryKey: OPPORTUNITY_BOARD_QUERY_KEY }),
+          queryClient.invalidateQueries({ queryKey: OPPORTUNITY_DETAIL_QUERY_KEY }),
+        ]);
       try {
         const result = await changeOpportunityStage(card.id, { stage: to, fromStage: from, ...loss });
         if (!result.ok) {

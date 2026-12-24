@@ -78,7 +78,9 @@ export async function getOpportunityDetail(id: string): Promise<OpportunityDetai
           }),
         ])
       : [null, null];
-    const followup = canSeeFollowup.allowed ? await getEntityFollowup(target, { opportunityId: id }) : null;
+    // Sin lead ni cliente (ambos eliminados) no hay a quién pedirle el seguimiento
+    const followup =
+      canSeeFollowup.allowed && owners.length > 0 ? await getEntityFollowup(target, { opportunityId: id }) : null;
 
     return {
       ...toOpportunityCard(row, todayKey()),

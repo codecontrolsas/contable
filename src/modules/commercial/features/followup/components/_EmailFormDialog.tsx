@@ -10,11 +10,13 @@ import { Input } from '@/shared/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
 import { Textarea } from '@/shared/components/ui/textarea';
 import type { EntityContact } from '@/modules/commercial/features/contacts/entity';
+import { pickDefaultOpportunity, type OpportunityOption } from '@/modules/commercial/shared/followup/default-opportunity';
 import type { FollowupTarget } from '@/modules/commercial/shared/followup/types';
 import { createEmail, updateEmail } from '../email-actions.server';
 import type { EmailItem, QuoteOption } from '../types';
 import { emailInputSchema, type EmailInput } from '../validators';
 import { _ContactSelect } from './_ContactSelect';
+import { _OpportunitySelect } from './_OpportunitySelect';
 import { useFollowupAction } from './useFollowupAction';
 
 const NO_QUOTE = 'none';
@@ -24,10 +26,21 @@ interface Props {
   contacts: EntityContact[];
   quotes: QuoteOption[];
   email: EmailItem | null;
+  /** Oportunidades elegibles; sin ellas el campo no se muestra. */
+  opportunities?: OpportunityOption[];
+  defaultOpportunityId?: string | null;
   onClose: () => void;
 }
 
-export function _EmailFormDialog({ target, contacts, quotes, email, onClose }: Props) {
+export function _EmailFormDialog({
+  target,
+  contacts,
+  quotes,
+  email,
+  opportunities = [],
+  defaultOpportunityId,
+  onClose,
+}: Props) {
   const run = useFollowupAction();
   const form = useForm<EmailInput>({
     resolver: zodResolver(emailInputSchema),
@@ -38,6 +51,7 @@ export function _EmailFormDialog({ target, contacts, quotes, email, onClose }: P
       body: email?.body ?? '',
       sendOn: email?.sendOn ?? undefined,
       quoteId: email?.quoteId ?? undefined,
+      opportunityId: email ? email.opportunityId ?? undefined : pickDefaultOpportunity(opportunities, defaultOpportunityId),
     },
   });
 
@@ -156,6 +170,13 @@ export function _EmailFormDialog({ target, contacts, quotes, email, onClose }: P
                 )}
               />
             </div>
+            <FormField
+              control={form.control}
+              name="opportunityId"
+              render={({ field }) => (
+                <_OpportunitySelect opportunities={opportunities} value={field.value} onChange={field.onChange} />
+              )}
+            />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={onClose}>
                 Cancelar

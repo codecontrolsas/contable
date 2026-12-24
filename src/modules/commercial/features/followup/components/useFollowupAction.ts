@@ -1,13 +1,19 @@
 'use client';
 
+import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 
+import { OPPORTUNITY_BOARD_QUERY_KEY, OPPORTUNITY_DETAIL_QUERY_KEY } from '@/modules/commercial/features/opportunities/board/query-keys';
 import type { ActionResult } from '@/shared/utils/action-result';
 
-/** Ejecuta una acción de seguimiento: avisa con un toast y refresca la pantalla. Devuelve si salió bien. */
+/**
+ * Ejecuta una acción de seguimiento: avisa con un toast y refresca la pantalla (y el tablero y el panel
+ * de oportunidades, que muestran el mismo seguimiento). Devuelve si salió bien.
+ */
 export function useFollowupAction() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   return async (action: () => Promise<ActionResult<unknown>>, success: string): Promise<boolean> => {
     try {
       const result = await action();
@@ -17,6 +23,8 @@ export function useFollowupAction() {
       }
       toast.success(success);
       router.refresh();
+      void queryClient.invalidateQueries({ queryKey: OPPORTUNITY_BOARD_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: OPPORTUNITY_DETAIL_QUERY_KEY });
       return true;
     } catch {
       toast.error('No se pudo completar la acción');
