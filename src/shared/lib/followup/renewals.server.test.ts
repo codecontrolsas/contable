@@ -99,10 +99,12 @@ describe('closeRenewal', () => {
   const opportunity = (over: Record<string, unknown> = {}) => ({
     amount: 1500,
     currency: 'USD',
+    renewalOfEndDate: new Date('2025-10-10T00:00:00.000Z'),
     quotes: [],
     subscription: {
       id: 's1',
       name: 'Mantenimiento',
+      status: 'ACTIVE',
       endDate: new Date('2025-10-10T00:00:00.000Z'),
       contractorId: 'k1',
       amount: 1000,
@@ -120,6 +122,49 @@ describe('closeRenewal', () => {
     await run('WON');
     expect(db.crmSubscription.updateMany).not.toHaveBeenCalled();
     expect(stopSequenceRuns).not.toHaveBeenCalled();
+  });
+
+  it('un segundo WON de la misma oportunidad no vuelve a extender el abono', async () => {
+    db.crmOpportunity.findFirst.mockResolvedValue(
+      opportunity({
+        renewalOfEndDate: new Date('2025-10-10T00:00:00.000Z'),
+        subscription: {
+          id: 's1', name: 'Mantenimiento', status: 'ACTIVE', contractorId: 'k1', amount: 1500, currency: 'USD',
+          endDate: new Date('2027-10-10T00:00:00.000Z'),
+        },
+      })
+    );
+    await run('WON');
+    expect(db.crmSubscription.updateMany).not.toHaveBeenCalled();
+    expect(db.crmActivity.create).not.toHaveBeenCalled();
+  });
+
+  it('un LOST viejo (renovación de un período anterior) deja el abono vigente', async () => {
+    db.crmOpportunity.findFirst.mockResolvedValue(
+      opportunity({
+        renewalOfEndDate: new Date('2025-10-10T00:00:00.000Z'),
+        subscription: {
+          id: 's1', name: 'Mantenimiento', status: 'ACTIVE', contractorId: 'k1', amount: 1500, currency: 'USD',
+          endDate: new Date('2027-10-10T00:00:00.000Z'),
+        },
+      })
+    );
+    await run('LOST');
+    expect(db.crmSubscription.updateMany).not.toHaveBeenCalled();
+    expect(stopSequenceRuns).not.toHaveBeenCalled();
+  });
+
+  it('con el abono ya cerrado no cambia nada', async () => {
+    db.crmOpportunity.findFirst.mockResolvedValue(
+      opportunity({
+        subscription: {
+          id: 's1', name: 'Mantenimiento', status: 'CANCELLED', contractorId: 'k1', amount: 1000, currency: 'ARS',
+          endDate: new Date('2025-10-10T00:00:00.000Z'),
+        },
+      })
+    );
+    await run('WON');
+    expect(db.crmSubscription.updateMany).not.toHaveBeenCalled();
   });
 
   it('WON con vencimiento 2025-10-10 y hoy 2026-12-24: extiende hasta 2027-10-10 con el monto de la oportunidad', async () => {

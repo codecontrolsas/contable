@@ -101,10 +101,22 @@ export async function reactivateSubscription(id: string, endDate: string): Promi
     if (existing.status === 'ACTIVE') throw new UserFacingError('El abono ya está vigente');
     const previousEnd = dateKey(existing.endDate);
     if (newEnd <= previousEnd) throw new UserFacingError(REACTIVATE_ERROR);
-    await prisma.crmSubscription.updateMany({
-      where: { id, companyId },
-      data: { status: 'ACTIVE', startDate: existing.endDate, endDate: dateFromKey(newEnd) },
-    });
+    try {
+      await prisma.$transaction(async (tx) => {
+        await tx.crmSubscription.updateMany({
+          where: { id, companyId },
+          data: { status: 'ACTIVE', startDate: existing.endDate, endDate: dateFromKey(newEnd) },
+        });
+        // Si quedó una renovación abierta de antes de la baja, se mueve en vez de crear una segunda
+        await tx.crmOpportunity.updateMany({
+          where: { companyId, subscriptionId: id, stage: { notIn: ['WON', 'LOST'] } },
+          data: { renewalOfEndDate: dateFromKey(newEnd), expectedCloseDate: dateFromKey(newEnd) },
+        });
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new UserFacingError(DUPLICATE_RENEWAL_ERROR);
+      throw error;
+    }
     await ensureRenewalOpportunities(companyId);
     revalidateFollowup({ leadId: null, contractorId: existing.contractorId });
   }, 'Error al reactivar el abono', { id, endDate });

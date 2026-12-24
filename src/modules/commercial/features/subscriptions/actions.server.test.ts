@@ -135,6 +135,19 @@ describe('reactivateSubscription', () => {
     expect(ensureRenewalOpportunities).toHaveBeenCalledWith('c1');
   });
 
+  it('con una renovación abierta la mueve al nuevo vencimiento y no crea otra', async () => {
+    db.crmSubscription.findFirst.mockResolvedValue(existing({ status: 'CANCELLED' }));
+    await reactivateSubscription('s1', '2028-01-13');
+    expect(db.crmOpportunity.updateMany).toHaveBeenCalledWith({
+      where: { companyId: 'c1', subscriptionId: 's1', stage: { notIn: ['WON', 'LOST'] } },
+      data: {
+        renewalOfEndDate: new Date('2028-01-13T00:00:00.000Z'),
+        expectedCloseDate: new Date('2028-01-13T00:00:00.000Z'),
+      },
+    });
+    expect(db.$transaction).toHaveBeenCalledTimes(1);
+  });
+
   it('un abono vigente no se reactiva', async () => {
     db.crmSubscription.findFirst.mockResolvedValue(existing());
     const result = await reactivateSubscription('s1', '2028-01-13');

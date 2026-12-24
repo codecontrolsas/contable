@@ -127,14 +127,24 @@ export async function closeRenewal(
     select: {
       amount: true,
       currency: true,
+      renewalOfEndDate: true,
       quotes: { select: { status: true, issueDate: true, total: true, currency: true } },
       subscription: {
-        select: { id: true, name: true, endDate: true, contractorId: true, amount: true, currency: true },
+        select: { id: true, name: true, status: true, endDate: true, contractorId: true, amount: true, currency: true },
       },
     },
   });
   const sub = opportunity?.subscription;
   if (!opportunity || !sub) return;
+  // Solo la oportunidad que renueva el período vigente de un abono vigente: reabrir y ganar otra vez,
+  // o cerrar una renovación vieja, no vuelven a tocar el abono.
+  if (
+    sub.status !== 'ACTIVE' ||
+    !opportunity.renewalOfEndDate ||
+    dateKey(opportunity.renewalOfEndDate) !== dateKey(sub.endDate)
+  ) {
+    return;
+  }
 
   if (stage === 'WON') {
     const period = renewedPeriod(dateKey(sub.endDate), today);

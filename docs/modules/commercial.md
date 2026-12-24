@@ -1270,7 +1270,8 @@ Los reportes por cliente y por proveedor muestran la columna "Participación" y 
 
 ## Abonos y renovaciones (servidor)
 
-- Feature `src/modules/commercial/features/subscriptions`: `createSubscription`, `updateSubscription`, `cancelSubscription`, `deleteSubscription` (permiso `commercial.subscriptions`) y `getClientSubscriptions`.
+- Feature `src/modules/commercial/features/subscriptions`: `createSubscription`, `updateSubscription`, `reactivateSubscription`, `cancelSubscription`, `deleteSubscription` (permiso `commercial.subscriptions`) y `getClientSubscriptions`.
 - `ensureRenewalOpportunities(companyId)` (`src/shared/lib/followup/renewals.server.ts`): crea la oportunidad "Renovación — <abono> <año>" de cada abono ACTIVE que vence dentro de `RENEWAL_NOTICE_DAYS` (30) días y arranca la secuencia RENEWAL. Idempotente (índice único `subscriptionId + renewalOfEndDate`), sin permisos, nunca lanza. Se llama al cargar el tablero, Seguimiento, el widget del dashboard, la ficha del cliente y al crear/editar un abono.
 - `closeRenewal`: dentro de la transacción de `changeOpportunityStage`. Ganada extiende el abono un período (respeta el aniversario; monto/moneda del presupuesto vigente o monto de la oportunidad) y registra `SUBSCRIPTION_RENEWED`; perdida lo deja NOT_RENEWED y registra `SUBSCRIPTION_NOT_RENEWED`. Ambas detienen las secuencias del abono.
-- Editar un abono NOT_RENEWED/CANCELLED lo reactiva y exige un vencimiento posterior al anterior.
+- `updateSubscription` solo guarda campos y nunca cambia el estado (en un abono cerrado no aplica lógica de renovación). Reactivar es explícito: `reactivateSubscription(id, endDate)` (permiso `update`) solo sobre NOT_RENEWED/CANCELLED, exige un vencimiento posterior al anterior (el período arranca en el vencimiento anterior), mueve la renovación abierta si la hay y revisa renovaciones.
+- `closeRenewal` es idempotente: solo actúa si el abono está ACTIVE y la oportunidad renueva su vencimiento vigente (`renewalOfEndDate` = `endDate`); reabrir y volver a ganar, o cerrar una renovación vieja, no tocan el abono.
