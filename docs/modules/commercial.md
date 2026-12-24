@@ -1120,7 +1120,7 @@ Cada `Crm*` pertenece a un `leadId` **o** a un `contractorId` (cliente) y a una 
 
 `getFollowupOverview(companyId, today)` hace **una consulta por sección** (compromisos pendientes, correos PENDING/SENT, leads sin próximo paso) y reparte los compromisos en JS con `classifyDue`: `overdue`, `today`, `upcoming` (solo `US`) y `waitingOnThem` (`THEM`). Correos sin respuesta: SENT con `sentAt` anterior a hoy − 7 días. "Hoy" es el día de Argentina (`todayKey()`); las fechas sin hora se comparan como claves `'YYYY-MM-DD'`.
 
-**Leads fuera de juego:** `visibleFollowupWhere()` deja solo los pendientes con `contractorId` (clientes, incluidos los leads ya convertidos) o de leads `isActive` con estado NEW/CONTACTED/NEGOTIATING. Los de leads REJECTED, INACTIVE o eliminados se ocultan sin modificarse y reaparecen si el lead vuelve. Se aplica en la pantalla y en el widget del dashboard.
+**Leads fuera de juego:** `visibleFollowupWhere()` deja solo los pendientes con `contractorId` (clientes, incluidos los leads ya convertidos) o de leads `isActive` con estado NEW/CONTACTED (desde la Fase 2, `NEGOTIATING` ya no existe: el avance del negocio vive en la oportunidad; ver `lead_status_without_negotiating`). Los de leads REJECTED, INACTIVE o eliminados se ocultan sin modificarse y reaparecen si el lead vuelve. Se aplica en la pantalla y en el widget del dashboard.
 
 ### Eventos automáticos
 

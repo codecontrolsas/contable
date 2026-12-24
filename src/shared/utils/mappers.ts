@@ -48,7 +48,6 @@ export interface BadgeConfig {
 export const leadStatusLabels: Record<LeadStatus, string> = {
   NEW: 'Nuevo',
   CONTACTED: 'Contactado',
-  NEGOTIATING: 'En negociación',
   CONVERTED: 'Convertido',
   REJECTED: 'Rechazado',
   INACTIVE: 'Inactivo',

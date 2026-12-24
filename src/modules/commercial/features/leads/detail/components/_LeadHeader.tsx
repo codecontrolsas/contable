@@ -32,7 +32,7 @@ interface Props {
 }
 
 // CONVERTED se alcanza solo con "Convertir a cliente"
-const SELECTABLE_STATUSES: LeadStatus[] = ['NEW', 'CONTACTED', 'NEGOTIATING', 'REJECTED', 'INACTIVE'];
+const SELECTABLE_STATUSES: LeadStatus[] = ['NEW', 'CONTACTED', 'REJECTED', 'INACTIVE'];
 
 export function _LeadHeader({ lead }: Props) {
   const router = useRouter();

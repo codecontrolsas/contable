@@ -24,7 +24,6 @@ import { _LastContactCell, _LeadNameLink, _NextStepCell } from './components/_Le
 export const leadStatusBadges: Record<LeadStatus, { label: string; variant: 'default' | 'secondary' | 'destructive' | 'outline' }> = {
   NEW: { label: 'Nuevo', variant: 'secondary' },
   CONTACTED: { label: 'Contactado', variant: 'outline' },
-  NEGOTIATING: { label: 'Negociando', variant: 'default' },
   CONVERTED: { label: 'Convertido', variant: 'default' },
   REJECTED: { label: 'Rechazado', variant: 'destructive' },
   INACTIVE: { label: 'Inactivo', variant: 'secondary' },
@@ -209,11 +208,6 @@ export function getColumns({ onEdit, onConvert, onUpdateStatus, onDelete, permis
                   {lead.status !== 'CONTACTED' && (
                     <DropdownMenuItem onClick={() => onUpdateStatus(lead, 'CONTACTED')}>
                       Marcar como Contactado
-                    </DropdownMenuItem>
-                  )}
-                  {lead.status !== 'NEGOTIATING' && (
-                    <DropdownMenuItem onClick={() => onUpdateStatus(lead, 'NEGOTIATING')}>
-                      Marcar como Negociando
                     </DropdownMenuItem>
                   )}
                   {lead.status !== 'REJECTED' && lead.status !== 'CONVERTED' && (

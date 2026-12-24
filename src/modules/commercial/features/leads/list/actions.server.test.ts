@@ -35,7 +35,7 @@ describe('leads: eventos del historial', () => {
     tx.lead.update.mockResolvedValue({ id: 'l1' });
     tx.lead.create.mockResolvedValue({ id: 'l1' });
     tx.contractor.create.mockResolvedValue({ id: 'cl1' });
-    leadFindFirst.mockResolvedValue({ id: 'l1', status: 'NEGOTIATING', name: 'Acme', contacts: [] });
+    leadFindFirst.mockResolvedValue({ id: 'l1', status: 'NEW', name: 'Acme', contacts: [] });
   });
 
   it('updateLeadStatus registra LEAD_STATUS_CHANGED al cambiar de estado', async () => {
@@ -47,14 +47,14 @@ describe('leads: eventos del historial', () => {
         companyId: 'c1',
         leadId: 'l1',
         event: 'LEAD_STATUS_CHANGED',
-        summary: 'Estado: En negociación → Rechazado',
+        summary: 'Estado: Nuevo → Rechazado',
         createdBy: 'u1',
       }),
     );
   });
 
   it('updateLeadStatus no registra nada si el estado es el mismo', async () => {
-    await updateLeadStatus('l1', 'NEGOTIATING');
+    await updateLeadStatus('l1', 'NEW');
     expect(recordCrmEvent).not.toHaveBeenCalled();
   });
 
@@ -63,11 +63,11 @@ describe('leads: eventos del historial', () => {
     expect(recordCrmEvent).toHaveBeenCalledTimes(1);
     expect(recordCrmEvent).toHaveBeenCalledWith(
       tx,
-      expect.objectContaining({ event: 'LEAD_STATUS_CHANGED', summary: 'Estado: En negociación → Contactado' }),
+      expect.objectContaining({ event: 'LEAD_STATUS_CHANGED', summary: 'Estado: Nuevo → Contactado' }),
     );
 
     recordCrmEvent.mockClear();
-    await updateLead('l1', { name: 'Acme', status: 'NEGOTIATING' });
+    await updateLead('l1', { name: 'Acme', status: 'NEW' });
     await updateLead('l1', { name: 'Acme' });
     expect(recordCrmEvent).not.toHaveBeenCalled();
   });

@@ -22,7 +22,7 @@ describe('pickNextStep', () => {
 
 describe('needsNextStep', () => {
   it('es true para un estado activo sin próximo paso', () => {
-    expect(needsNextStep('NEGOTIATING', null)).toBe(true);
+    expect(needsNextStep('CONTACTED', null)).toBe(true);
   });
   it('es false para estados cerrados', () => {
     expect(needsNextStep('REJECTED', null)).toBe(false);

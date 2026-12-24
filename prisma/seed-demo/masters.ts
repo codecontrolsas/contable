@@ -98,7 +98,7 @@ export async function seedMasters(ctx: DemoContext) {
   const leads = [
     ['Metalúrgica Norte S.A.', '30-71888999-2', 'NEW', 'Pidió catálogo por la web'],
     ['Obras y Servicios SRL', '30-71666777-5', 'CONTACTED', 'Llamar la semana próxima'],
-    ['Agro Las Heras', '30-71222333-0', 'NEGOTIATING', 'Presupuesto de semillas en curso'],
+    ['Agro Las Heras', '30-71222333-0', 'CONTACTED', 'Presupuesto de semillas en curso'],
     ['Talleres Unidos S.A.', '30-71777222-4', 'CONVERTED', 'Convertido en cliente'],
     ['Kiosco El Paso', null, 'REJECTED', 'No le interesa por ahora'],
   ] as const;

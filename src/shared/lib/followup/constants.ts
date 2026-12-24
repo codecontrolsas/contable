@@ -9,4 +9,4 @@ export const UPCOMING_DAYS = 7;
 /** Cantidad máxima de ítems por lista en el widget del dashboard. */
 export const DASHBOARD_TOP_ITEMS = 5;
 /** Estados de lead que deben tener siempre un próximo paso. */
-export const ACTIVE_LEAD_STATUSES: LeadStatus[] = ['NEW', 'CONTACTED', 'NEGOTIATING'];
+export const ACTIVE_LEAD_STATUSES: LeadStatus[] = ['NEW', 'CONTACTED'];

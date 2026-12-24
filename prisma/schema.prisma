@@ -1284,7 +1284,6 @@ model ContractorEmployee {
 enum LeadStatus {
   NEW // Nuevo
   CONTACTED // Contactado
-  NEGOTIATING // En negociación
   CONVERTED // Convertido a cliente
   REJECTED // Rechazado
   INACTIVE // Inactivo
