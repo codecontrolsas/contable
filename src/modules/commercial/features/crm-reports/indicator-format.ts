@@ -1,3 +1,4 @@
+import type { IndicatorId } from '@/shared/lib/followup/report-rules';
 import type { IndicatorMeasure } from './types';
 
 // Módulo puro: textos de los números de las tarjetas.
@@ -15,6 +16,30 @@ export function formatDelta(current: number, previous: number): string {
   if (diff === 0) return '=';
   const abs = Number.isInteger(diff) ? String(Math.abs(diff)) : oneDecimal(Math.abs(diff));
   return `${diff > 0 ? '+' : '−'}${abs}`;
+}
+
+/** Top de un desglose como líneas 'etiqueta · cantidad'; '—' si no hay nada. */
+export function formatBreakdown(breakdown: { label: string; count: number }[] | undefined, max = 3): string[] {
+  if (!breakdown || breakdown.length === 0) return ['—'];
+  return breakdown.slice(0, max).map((b) => `${b.label} · ${b.count}`);
+}
+
+const LOWER_IS_BETTER: ReadonlySet<IndicatorId> = new Set<IndicatorId>([
+  'lost',
+  'renewals_lost',
+  'days_to_win',
+  'actions_per_won',
+  'actions_per_conversion',
+]);
+
+export type DeltaTone = 'good' | 'bad' | 'neutral';
+
+/** Una suba no siempre es buena: en perdidas, días para ganar y acciones por negocio, bajar es mejor. */
+export function deltaTone(id: IndicatorId, delta: string): DeltaTone {
+  if (delta === '=') return 'neutral';
+  const up = delta.startsWith('+');
+  const good = LOWER_IS_BETTER.has(id) ? !up : up;
+  return good ? 'good' : 'bad';
 }
 
 /** Variación contra el período anterior; null si el indicador no compara (foto de hoy, dinero, desglose). */

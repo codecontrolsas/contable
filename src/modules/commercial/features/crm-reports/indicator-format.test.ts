@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deltaLabel, formatAverage, formatDelta, formatPercentValue } from './indicator-format';
+import { deltaLabel, deltaTone, formatAverage, formatBreakdown, formatDelta, formatPercentValue } from './indicator-format';
 
 describe('indicator-format', () => {
   it('variación con signo, menos tipográfico e igual', () => {
@@ -14,6 +14,23 @@ describe('indicator-format', () => {
     expect(formatAverage(null)).toBe('—');
     expect(formatPercentValue(43.127)).toBe('43,1%');
     expect(formatPercentValue(null)).toBe('—');
+  });
+
+  it('desglose: top 3 y — cuando está vacío', () => {
+    expect(formatBreakdown(undefined)).toEqual(['—']);
+    expect(formatBreakdown([])).toEqual(['—']);
+    const rows = [1, 2, 3, 4].map((n) => ({ label: `M${n}`, count: n }));
+    expect(formatBreakdown(rows)).toEqual(['M1 · 1', 'M2 · 2', 'M3 · 3']);
+  });
+
+  it('polaridad: en perdidas y eficiencia bajar es bueno', () => {
+    expect(deltaTone('won', '+2')).toBe('good');
+    expect(deltaTone('won', '−2')).toBe('bad');
+    expect(deltaTone('lost', '+1')).toBe('bad');
+    expect(deltaTone('lost', '−1')).toBe('good');
+    expect(deltaTone('days_to_win', '−3')).toBe('good');
+    expect(deltaTone('actions_per_won', '+1,5')).toBe('bad');
+    expect(deltaTone('calls', '=')).toBe('neutral');
   });
 
   it('no compara las fotos de hoy ni el dinero', () => {

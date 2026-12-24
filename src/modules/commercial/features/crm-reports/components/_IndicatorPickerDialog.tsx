@@ -59,6 +59,7 @@ export function _IndicatorPickerDialog({ selected, onChange, onReset }: Props) {
                   <label key={id} className="flex cursor-pointer items-center gap-2 text-sm">
                     <Checkbox
                       checked={selected.includes(id)}
+                      disabled={selected.length === 1 && selected.includes(id)}
                       onCheckedChange={(checked) => toggle(id, checked === true)}
                     />
                     {INDICATORS[id].label}

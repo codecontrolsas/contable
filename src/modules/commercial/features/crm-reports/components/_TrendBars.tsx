@@ -1,6 +1,7 @@
 'use client';
 
 import moment from 'moment';
+import 'moment/locale/es';
 
 /** Tendencia por mes: barras de alto proporcional al máximo. */
 export function _TrendBars({ trend }: { trend: { month: string; count: number }[] }) {
