@@ -78,7 +78,7 @@ describe('contactos de una empresa', () => {
 
   it('updateEntityContact exige que el contacto sea de la empresa', async () => {
     db.contact.findFirst.mockResolvedValue(null);
-    await expect(updateEntityContact('x', { firstName: 'Ana', lastName: 'Paz' })).rejects.toThrow('Contacto no encontrado');
+    await expect(updateEntityContact('x', { firstName: 'Ana', lastName: 'Paz' })).resolves.toEqual({ ok: false, error: 'Contacto no encontrado' });
     expect(db.contact.update).not.toHaveBeenCalled();
   });
 

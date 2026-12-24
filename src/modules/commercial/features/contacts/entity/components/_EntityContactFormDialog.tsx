@@ -53,13 +53,13 @@ export function _EntityContactFormDialog({ open, onOpenChange, target, contact, 
 
   const onSubmit = async (data: EntityContactInput) => {
     try {
-      if (contact) await updateEntityContact(contact.id, data);
-      else await addEntityContact(target, data);
+      const result = contact ? await updateEntityContact(contact.id, data) : await addEntityContact(target, data);
+      if (!result.ok) return toast.error(result.error);
       toast.success(isEditing ? 'Contacto actualizado' : 'Contacto agregado');
       onSuccess();
       onOpenChange(false);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Error al guardar el contacto');
+    } catch {
+      toast.error('Error al guardar el contacto');
     }
   };
 

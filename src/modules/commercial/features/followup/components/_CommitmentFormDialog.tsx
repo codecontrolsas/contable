@@ -1,12 +1,12 @@
 'use client';
 
-import { useState } from 'react';
-import { toast } from 'sonner';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useForm } from 'react-hook-form';
 
 import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/shared/components/ui/form';
 import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
 import { FOLLOWUP_SUGGESTED_DAYS, addDaysKey, todayKey } from '@/shared/lib/followup';
 import { crmCommitmentPartyLabels } from '@/shared/utils/mappers';
@@ -15,7 +15,7 @@ import type { EntityContact } from '@/modules/commercial/features/contacts/entit
 import type { FollowupTarget } from '@/modules/commercial/shared/followup/types';
 import { createCommitment, updateCommitment } from '../commitment-actions.server';
 import type { CommitmentItem } from '../types';
-import { commitmentInputSchema } from '../validators';
+import { commitmentInputSchema, type CommitmentInput } from '../validators';
 import { _ContactSelect } from './_ContactSelect';
 import { useFollowupAction } from './useFollowupAction';
 
@@ -30,21 +30,21 @@ interface Props {
 
 export function _CommitmentFormDialog({ target, contacts, commitment, defaultParty = 'US', onClose }: Props) {
   const run = useFollowupAction();
-  const [description, setDescription] = useState(commitment?.description ?? '');
-  const [party, setParty] = useState<CrmCommitmentParty>(commitment?.party ?? defaultParty);
-  const [dueDate, setDueDate] = useState(commitment?.dueDate ?? addDaysKey(todayKey(), FOLLOWUP_SUGGESTED_DAYS));
-  const [contactId, setContactId] = useState(commitment?.contactId ?? undefined);
-  const [saving, setSaving] = useState(false);
+  const form = useForm<CommitmentInput>({
+    resolver: zodResolver(commitmentInputSchema),
+    defaultValues: {
+      description: commitment?.description ?? '',
+      party: commitment?.party ?? defaultParty,
+      dueDate: commitment?.dueDate ?? addDaysKey(todayKey(), FOLLOWUP_SUGGESTED_DAYS),
+      contactId: commitment?.contactId ?? undefined,
+    },
+  });
 
-  const submit = async () => {
-    const parsed = commitmentInputSchema.safeParse({ description, party, dueDate, contactId });
-    if (!parsed.success) return toast.error(parsed.error.issues[0]?.message ?? 'Revisá los datos');
-    setSaving(true);
+  const onSubmit = async (values: CommitmentInput) => {
     const ok = await run(
-      () => (commitment ? updateCommitment(commitment.id, parsed.data) : createCommitment(target, parsed.data)),
+      () => (commitment ? updateCommitment(commitment.id, values) : createCommitment(target, values)),
       commitment ? 'Compromiso actualizado' : 'Compromiso creado'
     );
-    setSaving(false);
     if (ok) onClose();
   };
 
@@ -54,45 +54,81 @@ export function _CommitmentFormDialog({ target, contacts, commitment, defaultPar
         <DialogHeader>
           <DialogTitle>{commitment ? 'Editar compromiso' : 'Nuevo compromiso'}</DialogTitle>
         </DialogHeader>
-        <div className="space-y-4">
-          <div className="space-y-1.5">
-            <Label htmlFor="commitment-description">Descripción</Label>
-            <Input id="commitment-description" maxLength={200} value={description} onChange={(e) => setDescription(e.target.value)} />
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label>Quién se compromete</Label>
-              <Select value={party} onValueChange={(v) => setParty(v as CrmCommitmentParty)}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {(['US', 'THEM'] as const).map((p) => (
-                    <SelectItem key={p} value={p}>
-                      {crmCommitmentPartyLabels[p]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+        <Form {...form}>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+            <FormField
+              control={form.control}
+              name="description"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Descripción</FormLabel>
+                  <FormControl>
+                    <Input maxLength={200} {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <FormField
+                control={form.control}
+                name="party"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Quién se compromete</FormLabel>
+                    <Select value={field.value} onValueChange={field.onChange}>
+                      <FormControl>
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        {(['US', 'THEM'] as const).map((p) => (
+                          <SelectItem key={p} value={p}>
+                            {crmCommitmentPartyLabels[p]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="dueDate"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Fecha</FormLabel>
+                    <FormControl>
+                      <Input type="date" {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="commitment-due">Fecha</Label>
-              <Input id="commitment-due" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
-            </div>
-          </div>
-          <div className="space-y-1.5">
-            <Label>Contacto</Label>
-            <_ContactSelect contacts={contacts} value={contactId} onChange={setContactId} />
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
-            Cancelar
-          </Button>
-          <Button onClick={submit} disabled={saving}>
-            {saving ? 'Guardando…' : 'Guardar'}
-          </Button>
-        </DialogFooter>
+            <FormField
+              control={form.control}
+              name="contactId"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Contacto</FormLabel>
+                  <_ContactSelect contacts={contacts} value={field.value} onChange={field.onChange} />
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={onClose}>
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={form.formState.isSubmitting}>
+                {form.formState.isSubmitting ? 'Guardando…' : 'Guardar'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </Form>
       </DialogContent>
     </Dialog>
   );

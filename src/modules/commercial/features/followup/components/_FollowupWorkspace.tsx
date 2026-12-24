@@ -10,6 +10,7 @@ import type { EntityContact } from '@/modules/commercial/features/contacts/entit
 import type { FollowupTarget } from '@/modules/commercial/shared/followup/types';
 import type { ActivityItem, CommitmentItem, EmailItem, EntityFollowup, QuoteOption } from '../types';
 import { _ActivityFormDialog } from './_ActivityFormDialog';
+import { _CollapsibleSection } from './_CollapsibleSection';
 import { _CommitmentFormDialog } from './_CommitmentFormDialog';
 import { _CommitmentsPanel } from './_CommitmentsPanel';
 import { _EmailFormDialog } from './_EmailFormDialog';
@@ -61,18 +62,22 @@ export function _FollowupWorkspace({ target, data, contacts, quotes, contactsSlo
           <_Timeline activities={data.activities} onEdit={(item) => setDialog({ kind: 'activity', item })} />
         </div>
         <aside className="order-1 min-w-0 space-y-6 lg:order-2">
-          <_CommitmentsPanel
-            commitments={data.commitments}
-            onCreate={(party) => setDialog({ kind: 'commitment', item: null, party })}
-            onEdit={(item) => setDialog({ kind: 'commitment', item })}
-          />
-          <_EmailsPanel
-            emails={data.emails}
-            onCreate={() => setDialog({ kind: 'email', item: null })}
-            onEdit={(item) => setDialog({ kind: 'email', item })}
-          />
-          {contactsSlot}
-          {asideSlot}
+          <_CollapsibleSection title="Compromisos" defaultOpen>
+            <_CommitmentsPanel
+              commitments={data.commitments}
+              onCreate={(party) => setDialog({ kind: 'commitment', item: null, party })}
+              onEdit={(item) => setDialog({ kind: 'commitment', item })}
+            />
+          </_CollapsibleSection>
+          <_CollapsibleSection title="Correos">
+            <_EmailsPanel
+              emails={data.emails}
+              onCreate={() => setDialog({ kind: 'email', item: null })}
+              onEdit={(item) => setDialog({ kind: 'email', item })}
+            />
+          </_CollapsibleSection>
+          <_CollapsibleSection title="Contactos">{contactsSlot}</_CollapsibleSection>
+          {asideSlot && <_CollapsibleSection title="Presupuestos y más">{asideSlot}</_CollapsibleSection>}
         </aside>
       </div>
 

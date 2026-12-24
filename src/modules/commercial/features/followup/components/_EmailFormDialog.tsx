@@ -1,19 +1,19 @@
 'use client';
 
-import { useState } from 'react';
-import { toast } from 'sonner';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useForm } from 'react-hook-form';
 
 import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/shared/components/ui/form';
 import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
 import { Textarea } from '@/shared/components/ui/textarea';
 import type { EntityContact } from '@/modules/commercial/features/contacts/entity';
 import type { FollowupTarget } from '@/modules/commercial/shared/followup/types';
 import { createEmail, updateEmail } from '../email-actions.server';
 import type { EmailItem, QuoteOption } from '../types';
-import { emailInputSchema } from '../validators';
+import { emailInputSchema, type EmailInput } from '../validators';
 import { _ContactSelect } from './_ContactSelect';
 import { useFollowupAction } from './useFollowupAction';
 
@@ -29,36 +29,30 @@ interface Props {
 
 export function _EmailFormDialog({ target, contacts, quotes, email, onClose }: Props) {
   const run = useFollowupAction();
-  const [contactId, setContactId] = useState(email?.contactId ?? undefined);
-  const [toEmail, setToEmail] = useState(email?.toEmail ?? '');
-  const [subject, setSubject] = useState(email?.subject ?? '');
-  const [body, setBody] = useState(email?.body ?? '');
-  const [sendOn, setSendOn] = useState(email?.sendOn ?? '');
-  const [quoteId, setQuoteId] = useState(email?.quoteId ?? NO_QUOTE);
-  const [saving, setSaving] = useState(false);
+  const form = useForm<EmailInput>({
+    resolver: zodResolver(emailInputSchema),
+    defaultValues: {
+      contactId: email?.contactId ?? undefined,
+      toEmail: email?.toEmail ?? '',
+      subject: email?.subject ?? '',
+      body: email?.body ?? '',
+      sendOn: email?.sendOn ?? undefined,
+      quoteId: email?.quoteId ?? undefined,
+    },
+  });
 
   const pickContact = (id: string | undefined) => {
-    setContactId(id);
+    form.setValue('contactId', id);
     const contact = contacts.find((c) => c.id === id);
-    if (contact?.email) setToEmail(contact.email);
+    if (contact?.email) form.setValue('toEmail', contact.email, { shouldValidate: true });
   };
 
-  const submit = async () => {
-    const parsed = emailInputSchema.safeParse({
-      contactId,
-      toEmail: toEmail.trim(),
-      subject,
-      body,
-      sendOn: sendOn || undefined,
-      quoteId: quoteId === NO_QUOTE ? undefined : quoteId,
-    });
-    if (!parsed.success) return toast.error(parsed.error.issues[0]?.message ?? 'Revisá los datos');
-    setSaving(true);
+  const onSubmit = async (values: EmailInput) => {
+    const input = { ...values, toEmail: values.toEmail?.trim() };
     const ok = await run(
-      () => (email ? updateEmail(email.id, parsed.data) : createEmail(target, parsed.data)),
+      () => (email ? updateEmail(email.id, input) : createEmail(target, input)),
       email ? 'Correo actualizado' : 'Correo guardado'
     );
-    setSaving(false);
     if (ok) onClose();
   };
 
@@ -68,56 +62,110 @@ export function _EmailFormDialog({ target, contacts, quotes, email, onClose }: P
         <DialogHeader>
           <DialogTitle>{email ? 'Editar correo' : 'Nuevo correo'}</DialogTitle>
         </DialogHeader>
-        <div className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label>Contacto</Label>
-              <_ContactSelect contacts={contacts} value={contactId} onChange={pickContact} />
+        <Form {...form}>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <FormField
+                control={form.control}
+                name="contactId"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Contacto</FormLabel>
+                    <_ContactSelect contacts={contacts} value={field.value} onChange={pickContact} />
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="toEmail"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Destinatario</FormLabel>
+                    <FormControl>
+                      <Input type="email" {...field} value={field.value ?? ''} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="email-to">Destinatario</Label>
-              <Input id="email-to" type="email" value={toEmail} onChange={(e) => setToEmail(e.target.value)} />
+            <FormField
+              control={form.control}
+              name="subject"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Asunto</FormLabel>
+                  <FormControl>
+                    <Input maxLength={300} {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="body"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Cuerpo</FormLabel>
+                  <FormControl>
+                    <Textarea rows={12} className="font-mono text-sm" {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <FormField
+                control={form.control}
+                name="sendOn"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Enviar el (opcional)</FormLabel>
+                    <FormControl>
+                      <Input type="date" {...field} value={field.value ?? ''} onChange={(e) => field.onChange(e.target.value || undefined)} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="quoteId"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Presupuesto vinculado (opcional)</FormLabel>
+                    <Select value={field.value ?? NO_QUOTE} onValueChange={(v) => field.onChange(v === NO_QUOTE ? undefined : v)}>
+                      <FormControl>
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        <SelectItem value={NO_QUOTE}>Sin presupuesto</SelectItem>
+                        {quotes.map((q) => (
+                          <SelectItem key={q.id} value={q.id}>
+                            {q.number}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
             </div>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="email-subject">Asunto</Label>
-            <Input id="email-subject" maxLength={300} value={subject} onChange={(e) => setSubject(e.target.value)} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="email-body">Cuerpo</Label>
-            <Textarea id="email-body" rows={12} className="font-mono text-sm" value={body} onChange={(e) => setBody(e.target.value)} />
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="email-send-on">Enviar el (opcional)</Label>
-              <Input id="email-send-on" type="date" value={sendOn} onChange={(e) => setSendOn(e.target.value)} />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Presupuesto vinculado (opcional)</Label>
-              <Select value={quoteId} onValueChange={setQuoteId}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NO_QUOTE}>Sin presupuesto</SelectItem>
-                  {quotes.map((q) => (
-                    <SelectItem key={q.id} value={q.id}>
-                      {q.number}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
-            Cancelar
-          </Button>
-          <Button onClick={submit} disabled={saving}>
-            {saving ? 'Guardando…' : 'Guardar'}
-          </Button>
-        </DialogFooter>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={onClose}>
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={form.formState.isSubmitting}>
+                {form.formState.isSubmitting ? 'Guardando…' : 'Guardar'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </Form>
       </DialogContent>
     </Dialog>
   );

@@ -3,10 +3,10 @@
 import { revalidatePath } from 'next/cache';
 import { checkPermission } from '@/shared/lib/permissions';
 import { prisma } from '@/shared/lib/prisma';
-import { UserFacingError } from '@/shared/utils/action-result';
+import { UserFacingError, type ActionResult } from '@/shared/utils/action-result';
 import type { FollowupTarget } from '@/modules/commercial/shared/followup/types';
 import { resolveTargetIds, targetWhere } from '@/modules/commercial/shared/followup/target.server';
-import { requireCompanyId, rethrowFollowupError } from '@/modules/commercial/features/followup/helpers.server';
+import { followupResult, requireCompanyId, rethrowFollowupError } from '@/modules/commercial/features/followup/helpers.server';
 import { entityContactSchema, type EntityContact, type EntityContactInput } from './validators';
 
 const contactSelect = {
@@ -57,9 +57,9 @@ export async function getEntityContacts(target: FollowupTarget): Promise<EntityC
 }
 
 /** Agrega un contacto. El primero de la empresa queda como principal aunque no se pida. */
-export async function addEntityContact(target: FollowupTarget, input: EntityContactInput): Promise<{ id: string }> {
+export async function addEntityContact(target: FollowupTarget, input: EntityContactInput): Promise<ActionResult<{ id: string }>> {
   await checkPermission('commercial.contacts', 'create', { redirect: true });
-  try {
+  return followupResult(async () => {
     const data = entityContactSchema.parse(input);
     const companyId = await requireCompanyId();
     const ids = await resolveTargetIds(prisma, companyId, target);
@@ -79,15 +79,13 @@ export async function addEntityContact(target: FollowupTarget, input: EntityCont
     });
     revalidateContacts(ids);
     return created;
-  } catch (error) {
-    rethrowFollowupError(error, 'Error al agregar el contacto', { target });
-  }
+  }, 'Error al agregar el contacto', { target });
 }
 
 /** Edita los datos de un contacto (no cambia cuál es el principal). */
-export async function updateEntityContact(id: string, input: EntityContactInput): Promise<void> {
+export async function updateEntityContact(id: string, input: EntityContactInput): Promise<ActionResult<void>> {
   await checkPermission('commercial.contacts', 'update', { redirect: true });
-  try {
+  return followupResult(async () => {
     const data = entityContactSchema.omit({ isPrimary: true }).parse(input);
     const companyId = await requireCompanyId();
     const contact = await findOwned(id, companyId);
@@ -102,15 +100,13 @@ export async function updateEntityContact(id: string, input: EntityContactInput)
       },
     });
     revalidateContacts(contact);
-  } catch (error) {
-    rethrowFollowupError(error, 'Error al actualizar el contacto', { id });
-  }
+  }, 'Error al actualizar el contacto', { id });
 }
 
 /** Marca un contacto como principal y desmarca a los demás de su empresa. */
-export async function setPrimaryContact(id: string): Promise<void> {
+export async function setPrimaryContact(id: string): Promise<ActionResult<void>> {
   await checkPermission('commercial.contacts', 'update', { redirect: true });
-  try {
+  return followupResult(async () => {
     const companyId = await requireCompanyId();
     const contact = await findOwned(id, companyId);
     await prisma.$transaction(async (tx) => {
@@ -121,15 +117,13 @@ export async function setPrimaryContact(id: string): Promise<void> {
       await tx.contact.update({ where: { id: contact.id }, data: { isPrimary: true } });
     });
     revalidateContacts(contact);
-  } catch (error) {
-    rethrowFollowupError(error, 'Error al cambiar el contacto principal', { id });
-  }
+  }, 'Error al cambiar el contacto principal', { id });
 }
 
 /** Deja el contacto sin vínculo. Si era el principal, el más antiguo que quede lo reemplaza. */
-export async function unlinkEntityContact(id: string): Promise<void> {
+export async function unlinkEntityContact(id: string): Promise<ActionResult<void>> {
   await checkPermission('commercial.contacts', 'delete', { redirect: true });
-  try {
+  return followupResult(async () => {
     const companyId = await requireCompanyId();
     const contact = await findOwned(id, companyId);
     await prisma.$transaction(async (tx) => {
@@ -146,7 +140,5 @@ export async function unlinkEntityContact(id: string): Promise<void> {
       if (next) await tx.contact.update({ where: { id: next.id }, data: { isPrimary: true } });
     });
     revalidateContacts(contact);
-  } catch (error) {
-    rethrowFollowupError(error, 'Error al desvincular el contacto', { id });
-  }
+  }, 'Error al desvincular el contacto', { id });
 }

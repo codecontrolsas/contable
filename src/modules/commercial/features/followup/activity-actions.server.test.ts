@@ -54,7 +54,7 @@ describe('createActivity', () => {
   });
 
   it('rechaza el tipo SYSTEM', async () => {
-    await expect(createActivity({ kind: 'lead', id: 'l1' }, { ...base, type: 'SYSTEM' as never })).rejects.toThrow();
+    await expect(createActivity({ kind: 'lead', id: 'l1' }, { ...base, type: 'SYSTEM' as never })).resolves.toMatchObject({ ok: false });
     expect(db.crmActivity.create).not.toHaveBeenCalled();
   });
 });
@@ -62,7 +62,7 @@ describe('createActivity', () => {
 describe('deleteActivity', () => {
   it('sobre una SYSTEM lanza el error exacto y no borra', async () => {
     db.crmActivity.findFirst.mockResolvedValue({ id: 'a1', type: 'SYSTEM', leadId: 'l1', contractorId: null });
-    await expect(deleteActivity('a1')).rejects.toThrow('Los eventos automáticos no se pueden modificar');
+    await expect(deleteActivity('a1')).resolves.toEqual({ ok: false, error: 'Los eventos automáticos no se pueden modificar' });
     expect(db.crmActivity.delete).not.toHaveBeenCalled();
   });
 });

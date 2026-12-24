@@ -3,13 +3,13 @@
 import { getCurrentUserId } from '@/shared/lib/current-user';
 import { checkPermission } from '@/shared/lib/permissions';
 import { prisma } from '@/shared/lib/prisma';
-import { UserFacingError } from '@/shared/utils/action-result';
+import { UserFacingError, type ActionResult } from '@/shared/utils/action-result';
 import { dateFromKey } from '@/shared/lib/followup';
 import type { FollowupTarget } from '@/modules/commercial/shared/followup/types';
 import { resolveTargetIds } from '@/modules/commercial/shared/followup/target.server';
 import { recordCrmEvent } from '@/modules/commercial/shared/followup/events.server';
 import { emailInputSchema, followUpDateSchema, replySummarySchema, type EmailInput } from './validators';
-import { assertCompanyRefs, requireCompanyId, rethrowFollowupError } from './helpers.server';
+import { assertCompanyRefs, followupResult, requireCompanyId } from './helpers.server';
 import { revalidateFollowup } from './revalidate.server';
 
 const ALREADY_SENT = 'El correo ya fue marcado como enviado';
@@ -32,9 +32,9 @@ const emailData = (data: ReturnType<typeof emailInputSchema.parse>) => ({
   quoteId: data.quoteId ?? null,
 });
 
-export async function createEmail(target: FollowupTarget, input: EmailInput): Promise<{ id: string }> {
+export async function createEmail(target: FollowupTarget, input: EmailInput): Promise<ActionResult<{ id: string }>> {
   await checkPermission('commercial.followup', 'create', { redirect: true });
-  try {
+  return followupResult(async () => {
     const data = emailInputSchema.parse(input);
     const companyId = await requireCompanyId();
     const createdBy = (await getCurrentUserId()) ?? '';
@@ -47,15 +47,13 @@ export async function createEmail(target: FollowupTarget, input: EmailInput): Pr
     });
     revalidateFollowup(ids);
     return created;
-  } catch (error) {
-    rethrowFollowupError(error, 'Error al guardar el correo', { target });
-  }
+  }, 'Error al guardar el correo', { target });
 }
 
 /** Edita un correo por enviar. Una vez enviado o descartado no se modifica. */
-export async function updateEmail(id: string, input: EmailInput): Promise<void> {
+export async function updateEmail(id: string, input: EmailInput): Promise<ActionResult<void>> {
   await checkPermission('commercial.followup', 'update', { redirect: true });
-  try {
+  return followupResult(async () => {
     const data = emailInputSchema.parse(input);
     const companyId = await requireCompanyId();
     const existing = await findOwned(id, companyId);
@@ -68,14 +66,12 @@ export async function updateEmail(id: string, input: EmailInput): Promise<void> 
     });
     if (count === 0) throw new UserFacingError('Solo se puede editar un correo pendiente');
     revalidateFollowup(existing);
-  } catch (error) {
-    rethrowFollowupError(error, 'Error al actualizar el correo', { id });
-  }
+  }, 'Error al actualizar el correo', { id });
 }
 
-export async function discardEmail(id: string): Promise<void> {
+export async function discardEmail(id: string): Promise<ActionResult<void>> {
   await checkPermission('commercial.followup', 'update', { redirect: true });
-  try {
+  return followupResult(async () => {
     const companyId = await requireCompanyId();
     const existing = await findOwned(id, companyId);
     const { count } = await prisma.crmEmail.updateMany({
@@ -84,15 +80,13 @@ export async function discardEmail(id: string): Promise<void> {
     });
     if (count === 0) throw new UserFacingError('Solo se puede descartar un correo pendiente');
     revalidateFollowup(existing);
-  } catch (error) {
-    rethrowFollowupError(error, 'Error al descartar el correo', { id });
-  }
+  }, 'Error al descartar el correo', { id });
 }
 
 /** Marca el correo como enviado, deja el evento y, si hay fecha, el compromiso de seguimiento. */
-export async function markEmailSent(id: string, followUpDate: string | null): Promise<void> {
+export async function markEmailSent(id: string, followUpDate: string | null): Promise<ActionResult<void>> {
   await checkPermission('commercial.followup', 'update', { redirect: true });
-  try {
+  return followupResult(async () => {
     const followUp = followUpDateSchema.parse(followUpDate);
     const companyId = await requireCompanyId();
     const existing = await findOwned(id, companyId);
@@ -132,15 +126,13 @@ export async function markEmailSent(id: string, followUpDate: string | null): Pr
       }
     });
     revalidateFollowup(existing);
-  } catch (error) {
-    rethrowFollowupError(error, 'Error al marcar el correo como enviado', { id });
-  }
+  }, 'Error al marcar el correo como enviado', { id });
 }
 
 /** Registra que respondieron un correo enviado y da por cumplidos sus seguimientos pendientes. */
-export async function registerEmailReply(id: string, replySummary: string | null): Promise<void> {
+export async function registerEmailReply(id: string, replySummary: string | null): Promise<ActionResult<void>> {
   await checkPermission('commercial.followup', 'update', { redirect: true });
-  try {
+  return followupResult(async () => {
     const summary = replySummarySchema.parse(replySummary) || null;
     const companyId = await requireCompanyId();
     const existing = await findOwned(id, companyId);
@@ -176,7 +168,5 @@ export async function registerEmailReply(id: string, replySummary: string | null
       });
     });
     revalidateFollowup(existing);
-  } catch (error) {
-    rethrowFollowupError(error, 'Error al registrar la respuesta', { id });
-  }
+  }, 'Error al registrar la respuesta', { id });
 }

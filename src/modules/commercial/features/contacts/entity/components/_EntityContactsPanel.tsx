@@ -23,6 +23,7 @@ import {
   DropdownMenuTrigger,
 } from '@/shared/components/ui/dropdown-menu';
 import { usePermissions } from '@/shared/hooks/usePermissions';
+import type { ActionResult } from '@/shared/utils/action-result';
 import type { FollowupTarget } from '@/modules/commercial/shared/followup/types';
 import { setPrimaryContact, unlinkEntityContact } from '../actions.server';
 import type { EntityContact } from '../validators';
@@ -44,13 +45,14 @@ export function _EntityContactsPanel({ target, contacts }: Props) {
   const canUpdate = hasPermission('commercial.contacts', 'update');
   const canDelete = hasPermission('commercial.contacts', 'delete');
 
-  const run = async (action: () => Promise<void>, success: string) => {
+  const run = async (action: () => Promise<ActionResult<void>>, success: string) => {
     try {
-      await action();
+      const result = await action();
+      if (!result.ok) return toast.error(result.error);
       toast.success(success);
       router.refresh();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'No se pudo completar la acción');
+    } catch {
+      toast.error('No se pudo completar la acción');
     }
   };
 

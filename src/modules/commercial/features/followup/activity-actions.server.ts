@@ -3,20 +3,20 @@
 import { getCurrentUserId } from '@/shared/lib/current-user';
 import { checkPermission } from '@/shared/lib/permissions';
 import { prisma } from '@/shared/lib/prisma';
-import { UserFacingError } from '@/shared/utils/action-result';
+import { UserFacingError, type ActionResult } from '@/shared/utils/action-result';
 import { dateFromKey } from '@/shared/lib/followup';
 import type { FollowupTarget } from '@/modules/commercial/shared/followup/types';
 import { resolveTargetIds } from '@/modules/commercial/shared/followup/target.server';
 import { activityInputSchema, type ActivityInput } from './validators';
-import { assertCompanyRefs, requireCompanyId, rethrowFollowupError } from './helpers.server';
+import { assertCompanyRefs, followupResult, requireCompanyId } from './helpers.server';
 import { revalidateFollowup } from './revalidate.server';
 
 const SYSTEM_LOCKED = 'Los eventos automáticos no se pueden modificar';
 
 /** Crea una actividad y, si viene `commitment`, su compromiso vinculado, en una transacción. */
-export async function createActivity(target: FollowupTarget, input: ActivityInput): Promise<{ id: string }> {
+export async function createActivity(target: FollowupTarget, input: ActivityInput): Promise<ActionResult<{ id: string }>> {
   await checkPermission('commercial.followup', 'create', { redirect: true });
-  try {
+  return followupResult(async () => {
     const data = activityInputSchema.parse(input);
     const companyId = await requireCompanyId();
     const createdBy = (await getCurrentUserId()) ?? '';
@@ -56,15 +56,13 @@ export async function createActivity(target: FollowupTarget, input: ActivityInpu
 
     revalidateFollowup(ids);
     return { id: activity.id };
-  } catch (error) {
-    rethrowFollowupError(error, 'Error al registrar la actividad', { target });
-  }
+  }, 'Error al registrar la actividad', { target });
 }
 
 /** Edita una actividad manual. El compromiso asociado no se modifica desde acá. */
-export async function updateActivity(id: string, input: ActivityInput): Promise<void> {
+export async function updateActivity(id: string, input: ActivityInput): Promise<ActionResult<void>> {
   await checkPermission('commercial.followup', 'update', { redirect: true });
-  try {
+  return followupResult(async () => {
     const data = activityInputSchema.parse(input);
     const companyId = await requireCompanyId();
     const existing = await prisma.crmActivity.findFirst({
@@ -86,14 +84,12 @@ export async function updateActivity(id: string, input: ActivityInput): Promise<
       },
     });
     revalidateFollowup(existing);
-  } catch (error) {
-    rethrowFollowupError(error, 'Error al actualizar la actividad', { id });
-  }
+  }, 'Error al actualizar la actividad', { id });
 }
 
-export async function deleteActivity(id: string): Promise<void> {
+export async function deleteActivity(id: string): Promise<ActionResult<void>> {
   await checkPermission('commercial.followup', 'delete', { redirect: true });
-  try {
+  return followupResult(async () => {
     const companyId = await requireCompanyId();
     const existing = await prisma.crmActivity.findFirst({
       where: { id, companyId },
@@ -104,7 +100,5 @@ export async function deleteActivity(id: string): Promise<void> {
 
     await prisma.crmActivity.delete({ where: { id } });
     revalidateFollowup(existing);
-  } catch (error) {
-    rethrowFollowupError(error, 'Error al eliminar la actividad', { id });
-  }
+  }, 'Error al eliminar la actividad', { id });
 }

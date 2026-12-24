@@ -3,13 +3,13 @@
 import { getCurrentUserId } from '@/shared/lib/current-user';
 import { checkPermission } from '@/shared/lib/permissions';
 import { prisma } from '@/shared/lib/prisma';
-import { UserFacingError } from '@/shared/utils/action-result';
+import { UserFacingError, type ActionResult } from '@/shared/utils/action-result';
 import { dateFromKey } from '@/shared/lib/followup';
 import type { FollowupTarget } from '@/modules/commercial/shared/followup/types';
 import { resolveTargetIds } from '@/modules/commercial/shared/followup/target.server';
 import { recordCrmEvent } from '@/modules/commercial/shared/followup/events.server';
 import { commitmentInputSchema, type CommitmentInput } from './validators';
-import { assertCompanyRefs, requireCompanyId, rethrowFollowupError } from './helpers.server';
+import { assertCompanyRefs, followupResult, requireCompanyId } from './helpers.server';
 import { revalidateFollowup } from './revalidate.server';
 
 const findOwned = async (id: string, companyId: string) => {
@@ -21,9 +21,9 @@ const findOwned = async (id: string, companyId: string) => {
   return commitment;
 };
 
-export async function createCommitment(target: FollowupTarget, input: CommitmentInput): Promise<{ id: string }> {
+export async function createCommitment(target: FollowupTarget, input: CommitmentInput): Promise<ActionResult<{ id: string }>> {
   await checkPermission('commercial.followup', 'create', { redirect: true });
-  try {
+  return followupResult(async () => {
     const data = commitmentInputSchema.parse(input);
     const companyId = await requireCompanyId();
     const createdBy = (await getCurrentUserId()) ?? '';
@@ -44,14 +44,12 @@ export async function createCommitment(target: FollowupTarget, input: Commitment
     });
     revalidateFollowup(ids);
     return created;
-  } catch (error) {
-    rethrowFollowupError(error, 'Error al crear el compromiso', { target });
-  }
+  }, 'Error al crear el compromiso', { target });
 }
 
-export async function updateCommitment(id: string, input: CommitmentInput): Promise<void> {
+export async function updateCommitment(id: string, input: CommitmentInput): Promise<ActionResult<void>> {
   await checkPermission('commercial.followup', 'update', { redirect: true });
-  try {
+  return followupResult(async () => {
     const data = commitmentInputSchema.parse(input);
     const companyId = await requireCompanyId();
     const existing = await findOwned(id, companyId);
@@ -67,40 +65,34 @@ export async function updateCommitment(id: string, input: CommitmentInput): Prom
       },
     });
     revalidateFollowup(existing);
-  } catch (error) {
-    rethrowFollowupError(error, 'Error al actualizar el compromiso', { id });
-  }
+  }, 'Error al actualizar el compromiso', { id });
 }
 
-export async function postponeCommitment(id: string, dueDate: string): Promise<void> {
+export async function postponeCommitment(id: string, dueDate: string): Promise<ActionResult<void>> {
   await checkPermission('commercial.followup', 'update', { redirect: true });
-  try {
+  return followupResult(async () => {
     const data = commitmentInputSchema.shape.dueDate.parse(dueDate);
     const companyId = await requireCompanyId();
     const existing = await findOwned(id, companyId);
     await prisma.crmCommitment.update({ where: { id }, data: { dueDate: dateFromKey(data) } });
     revalidateFollowup(existing);
-  } catch (error) {
-    rethrowFollowupError(error, 'Error al posponer el compromiso', { id, dueDate });
-  }
+  }, 'Error al posponer el compromiso', { id, dueDate });
 }
 
-export async function cancelCommitment(id: string): Promise<void> {
+export async function cancelCommitment(id: string): Promise<ActionResult<void>> {
   await checkPermission('commercial.followup', 'update', { redirect: true });
-  try {
+  return followupResult(async () => {
     const companyId = await requireCompanyId();
     const existing = await findOwned(id, companyId);
     await prisma.crmCommitment.update({ where: { id }, data: { status: 'CANCELLED' } });
     revalidateFollowup(existing);
-  } catch (error) {
-    rethrowFollowupError(error, 'Error al cancelar el compromiso', { id });
-  }
+  }, 'Error al cancelar el compromiso', { id });
 }
 
 /** Completa un compromiso y deja el evento en el historial. Si ya estaba cumplido no hace nada. */
-export async function completeCommitment(id: string): Promise<void> {
+export async function completeCommitment(id: string): Promise<ActionResult<void>> {
   await checkPermission('commercial.followup', 'update', { redirect: true });
-  try {
+  return followupResult(async () => {
     const companyId = await requireCompanyId();
     const existing = await findOwned(id, companyId);
     if (existing.status === 'DONE') return;
@@ -124,7 +116,5 @@ export async function completeCommitment(id: string): Promise<void> {
       });
     });
     revalidateFollowup(existing);
-  } catch (error) {
-    rethrowFollowupError(error, 'Error al completar el compromiso', { id });
-  }
+  }, 'Error al completar el compromiso', { id });
 }

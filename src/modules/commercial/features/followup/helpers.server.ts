@@ -1,6 +1,6 @@
 import { logger } from '@/shared/lib/logger';
 import { getActiveCompanyId } from '@/shared/lib/company';
-import { UserFacingError } from '@/shared/utils/action-result';
+import { UserFacingError, toActionResult, type ActionResult } from '@/shared/utils/action-result';
 import type { FollowupDb } from '@/modules/commercial/shared/followup/types';
 
 /** Empresa activa o error de usuario. */
@@ -31,4 +31,13 @@ export function rethrowFollowupError(error: unknown, fallback: string, data: Rec
   logger.error(fallback, { data: { error, ...data } });
   if (error instanceof UserFacingError) throw error;
   throw new Error(fallback);
+}
+
+/** Ejecuta una mutación y devuelve un ActionResult: el mensaje de los UserFacingError llega al usuario aun en producción. */
+export function followupResult<T>(
+  fn: () => Promise<T>,
+  fallback: string,
+  data: Record<string, unknown>
+): Promise<ActionResult<T>> {
+  return toActionResult(fn, fallback, (error) => logger.error(fallback, { data: { error, ...data } }));
 }

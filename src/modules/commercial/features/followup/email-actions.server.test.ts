@@ -55,14 +55,14 @@ describe('markEmailSent', () => {
     db.crmEmail.findFirst.mockResolvedValue(email('PENDING'));
     await markEmailSent('e1', '2026-12-28');
     db.crmEmail.findFirst.mockResolvedValue(email('SENT'));
-    await expect(markEmailSent('e1', '2026-12-28')).rejects.toThrow('El correo ya fue marcado como enviado');
+    await expect(markEmailSent('e1', '2026-12-28')).resolves.toEqual({ ok: false, error: 'El correo ya fue marcado como enviado' });
     expect(db.crmCommitment.create).toHaveBeenCalledTimes(1);
   });
 
   it('si otra llamada ganó la carrera (count 0) lanza el mismo error y no crea nada', async () => {
     db.crmEmail.findFirst.mockResolvedValue(email('PENDING'));
     db.crmEmail.updateMany.mockResolvedValue({ count: 0 });
-    await expect(markEmailSent('e1', '2026-12-28')).rejects.toThrow('El correo ya fue marcado como enviado');
+    await expect(markEmailSent('e1', '2026-12-28')).resolves.toEqual({ ok: false, error: 'El correo ya fue marcado como enviado' });
     expect(db.crmCommitment.create).not.toHaveBeenCalled();
     expect(db.crmActivity.create).not.toHaveBeenCalled();
   });
@@ -105,7 +105,7 @@ describe('registerEmailReply', () => {
 
   it('rechaza un correo que no está enviado', async () => {
     db.crmEmail.findFirst.mockResolvedValue(email('PENDING'));
-    await expect(registerEmailReply('e1', null)).rejects.toThrow('Solo se puede registrar la respuesta de un correo enviado');
+    await expect(registerEmailReply('e1', null)).resolves.toEqual({ ok: false, error: 'Solo se puede registrar la respuesta de un correo enviado' });
     expect(db.crmCommitment.updateMany).not.toHaveBeenCalled();
   });
 });

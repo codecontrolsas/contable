@@ -32,11 +32,15 @@ import { _MarkSentDialog } from './_MarkSentDialog';
 import { _ReplyDialog } from './_ReplyDialog';
 import { useFollowupAction } from './useFollowupAction';
 
-const copy = (text: string) =>
-  navigator.clipboard.writeText(text).then(
-    () => toast.success('Copiado'),
-    () => toast.error('No se pudo copiar')
-  );
+const copy = async (text: string) => {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast.success('Copiado');
+  } catch {
+    // navigator.clipboard no existe fuera de orígenes seguros
+    toast.error('No se pudo copiar');
+  }
+};
 
 interface Props {
   email: EmailItem;

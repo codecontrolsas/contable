@@ -1,4 +1,4 @@
-'use server';
+import 'server-only';
 
 import moment from 'moment';
 import { checkPermission } from '@/shared/lib/permissions';

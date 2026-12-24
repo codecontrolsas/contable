@@ -19,11 +19,12 @@ export async function FollowupSection({ target, contactsSlot, asideSlot }: Props
   const { allowed } = await checkPermission('commercial.followup', 'view');
   if (!allowed) return null;
   const canSeeContacts = (await checkPermission('commercial.contacts', 'view')).allowed;
+  const canSeeQuotes = (await checkPermission('commercial.quotes', 'view')).allowed;
 
   const [data, contacts, quotes] = await Promise.all([
     getEntityFollowup(target),
     canSeeContacts ? getEntityContacts(target) : Promise.resolve([]),
-    getFollowupQuoteOptions(target),
+    canSeeQuotes ? getFollowupQuoteOptions(target) : Promise.resolve([]),
   ]);
 
   return (
