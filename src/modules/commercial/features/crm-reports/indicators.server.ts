@@ -2,7 +2,7 @@ import 'server-only';
 
 import moment from 'moment';
 import type { Prisma } from '@/generated/prisma/client';
-import type { CrmActivityType, CrmLossReason, CrmOpportunityStage, Currency, LeadStatus } from '@/generated/prisma/enums';
+import type { CrmActivityType, CrmLossReason, CrmOpportunityStage, Currency, LeadStatus, QuoteStatus } from '@/generated/prisma/enums';
 import { prisma } from '@/shared/lib/prisma';
 import {
   ACTIVE_LEAD_STATUSES,
@@ -14,6 +14,7 @@ import {
   dateFromKey,
   dateKey,
   inPeriod,
+  pickDisplayAmount,
   rate,
   sumByCurrency,
   todayKey,
@@ -59,6 +60,7 @@ type ClosedRec = Owner & {
   createdAt: Date;
   closedAt: Date | null;
   subscriptionId: string | null;
+  quotes: { status: QuoteStatus; issueDate: Date; total: { toString(): string }; currency: Currency }[];
 };
 type ConvertedRec = { id: string; name: string; convertedAt: Date | null; convertedToClientId: string | null };
 
@@ -185,7 +187,9 @@ export async function loadPeriodData(companyId: string, range: Period, ids: Read
           },
           select: {
             id: true, name: true, stage: true, amount: true, currency: true, lossReason: true, createdAt: true,
-            closedAt: true, subscriptionId: true, ...ownerSelect,
+            closedAt: true, subscriptionId: true,
+            quotes: { select: { status: true, issueDate: true, total: true, currency: true } },
+            ...ownerSelect,
           },
         })
       : none,
@@ -295,7 +299,12 @@ const quoteSentItem = (e: QuoteSentRec): Item => ({
 });
 
 const money = (amount: number | null, currency: Currency) => (amount === null ? '—' : formatCurrency(amount, currency));
-const amountOf = (o: ClosedRec) => (o.amount === null ? null : Number(o.amount));
+/** Mismo monto que muestra el tablero: presupuesto vigente más reciente; si no hay, el monto manual. */
+const displayAmountOf = (o: ClosedRec) =>
+  pickDisplayAmount(
+    o.quotes.map((q) => ({ ...q, total: Number(q.total) })),
+    { amount: o.amount === null ? null : Number(o.amount), currency: o.currency }
+  );
 
 const closedItem = (o: ClosedRec, value?: string): Item => ({
   at: o.closedAt ?? o.createdAt,
@@ -313,11 +322,21 @@ function salesActionsOf(linked: Linked | undefined, until: Date): number {
 }
 
 function moneyComputed(opps: ClosedRec[]): Computed {
-  const totals = sumByCurrency(opps.map((o) => ({ amount: amountOf(o), currency: o.currency })));
-  const order = (c: Currency) => totals.findIndex((t) => t.currency === c);
-  const rows = [...opps]
-    .sort((a, b) => order(a.currency) - order(b.currency) || (b.closedAt?.getTime() ?? 0) - (a.closedAt?.getTime() ?? 0))
-    .map((o) => closedItem(o, money(amountOf(o), o.currency)).row);
+  const shown = opps.map((o) => ({ opp: o, display: displayAmountOf(o) }));
+  const totals = sumByCurrency(
+    shown.flatMap((s) => (s.display ? [{ amount: s.display.amount, currency: s.display.currency }] : []))
+  );
+  const order = (c: Currency | undefined) => {
+    const idx = c ? totals.findIndex((t) => t.currency === c) : -1;
+    return idx === -1 ? totals.length : idx;
+  };
+  const rows = shown
+    .sort(
+      (a, b) =>
+        order(a.display?.currency) - order(b.display?.currency) ||
+        (b.opp.closedAt?.getTime() ?? 0) - (a.opp.closedAt?.getTime() ?? 0)
+    )
+    .map((s) => closedItem(s.opp, s.display ? money(s.display.amount, s.display.currency) : '—').row);
   return { measure: { money: totals }, rows, total: opps.length };
 }
 

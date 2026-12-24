@@ -9,6 +9,7 @@ import {
   previousPeriod,
   resolvePeriod,
   todayKey,
+  daysBetweenKeys,
   trendMonths,
   type IndicatorId,
   type Period,
@@ -29,16 +30,20 @@ const dayKey = z
   .regex(/^\d{4}-\d{2}-\d{2}$/)
   .refine((key) => moment.utc(key, 'YYYY-MM-DD', true).isValid());
 
+const MAX_RANGE_DAYS = 3 * 366;
+
 const periodSchema = z
   .object({
     preset: z.enum(['this_month', 'last_month', 'this_quarter', 'this_year', 'range']),
     range: z.object({ from: dayKey, to: dayKey }).optional(),
   })
-  .refine((p) => p.preset !== 'range' || (p.range !== undefined && p.range.from <= p.range.to));
+  .refine((p) => p.preset !== 'range' || (p.range !== undefined && p.range.from <= p.range.to))
+  .refine((p) => p.preset !== 'range' || !p.range || daysBetweenKeys(p.range.from, p.range.to) <= MAX_RANGE_DAYS);
 
 const indicatorSchema = z.enum(INDICATOR_IDS as [IndicatorId, ...IndicatorId[]]);
 
 const INVALID_PERIOD = 'Período inválido';
+const INVALID_INDICATOR = 'Indicador inválido';
 
 /** La URL puede traer cualquier valor: todo se valida antes de tocar la base. */
 function parsePeriod(req: { preset: PeriodPreset; range?: Period }): { preset: PeriodPreset; period: Period; previous: Period } {
@@ -52,7 +57,7 @@ function parsePeriod(req: { preset: PeriodPreset; range?: Period }): { preset: P
 /** Indicadores pedidos, sin repetidos y en el orden recibido. */
 function parseIndicators(indicators: unknown): IndicatorId[] {
   const parsed = z.array(indicatorSchema).safeParse(indicators);
-  if (!parsed.success) throw new UserFacingError(INVALID_PERIOD);
+  if (!parsed.success) throw new UserFacingError(INVALID_INDICATOR);
   return [...new Set(parsed.data)];
 }
 
@@ -102,7 +107,7 @@ export async function getIndicatorDetail(
 ): Promise<IndicatorDetail> {
   await checkPermission('commercial.crm-reports', 'view', { redirect: true });
   try {
-    if (!indicatorSchema.safeParse(id).success) throw new UserFacingError(INVALID_PERIOD);
+    if (!indicatorSchema.safeParse(id).success) throw new UserFacingError(INVALID_INDICATOR);
     const { period, previous } = parsePeriod(req);
     const companyId = await requireCompanyId();
 

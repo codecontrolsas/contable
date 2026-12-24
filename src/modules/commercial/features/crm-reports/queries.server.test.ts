@@ -89,7 +89,7 @@ describe('getCrmReport', () => {
 
   it('dos ganadas, una en ARS y otra en USD, dan dos entradas de dinero', async () => {
     const closed = (id: string, amount: string, currency: 'ARS' | 'USD') => ({
-      id, name: id, stage: 'WON', amount, currency, lossReason: null, subscriptionId: null,
+      id, name: id, stage: 'WON', amount, currency, lossReason: null, subscriptionId: null, quotes: [],
       createdAt: d('2026-12-01T15:00:00Z'), closedAt: d('2026-12-10T15:00:00Z'), ...owner,
     });
     db.crmOpportunity.findMany.mockResolvedValue([closed('o1', '1000', 'ARS'), closed('o2', '50', 'USD')]);
@@ -100,6 +100,42 @@ describe('getCrmReport', () => {
     ]);
   });
 
+  describe('monto ganado usa el monto que muestra el tablero', () => {
+    const won = (id: string, over: object) => ({
+      id, name: id, stage: 'WON', amount: null, currency: 'ARS', lossReason: null, subscriptionId: null, quotes: [],
+      createdAt: d('2026-12-01T15:00:00Z'), closedAt: d('2026-12-10T15:00:00Z'), ...owner, ...over,
+    });
+    const quote = (status: string, total: string, currency = 'ARS', issueDate = '2026-12-05T00:00:00Z') => ({
+      status, total, currency, issueDate: d(issueDate),
+    });
+
+    it('sin monto manual y con presupuesto aceptado suma el total del presupuesto', async () => {
+      db.crmOpportunity.findMany.mockResolvedValue([won('o1', { quotes: [quote('ACCEPTED', '492387.72')] })]);
+      const [value] = (await report(['won_amount'])).values;
+      expect(value.money).toEqual([{ currency: 'ARS', amount: 492387.72 }]);
+    });
+
+    it('con monto manual en USD y sin presupuesto suma una entrada USD', async () => {
+      db.crmOpportunity.findMany.mockResolvedValue([won('o1', { amount: '300', currency: 'USD' })]);
+      const [value] = (await report(['won_amount'])).values;
+      expect(value.money).toEqual([{ currency: 'USD', amount: 300 }]);
+    });
+
+    it('un presupuesto REJECTED se ignora y queda el monto manual', async () => {
+      db.crmOpportunity.findMany.mockResolvedValue([won('o1', { amount: '100', quotes: [quote('REJECTED', '999')] })]);
+      const [value] = (await report(['won_amount'])).values;
+      expect(value.money).toEqual([{ currency: 'ARS', amount: 100 }]);
+    });
+
+    it('sin ninguno de los dos no suma, pero aparece en el detalle con —', async () => {
+      db.crmOpportunity.findMany.mockResolvedValue([won('o1', {}), won('o2', { quotes: [quote('ACCEPTED', '50', 'USD')] })]);
+      const [value] = (await report(['won_amount'])).values;
+      expect(value.money).toEqual([{ currency: 'USD', amount: 50 }]);
+      const detail = await getIndicatorDetail('won_amount', { preset: 'this_month' });
+      expect(detail.rows.map((r) => r.value?.replace(/\s/g, ' '))).toEqual([expect.stringContaining('50'), '—']);
+    });
+  });
+
   it('tasa de cierre sin cerradas es null', async () => {
     const [value] = (await report(['close_rate'])).values;
     expect(value.percent).toBeNull();
@@ -107,7 +143,7 @@ describe('getCrmReport', () => {
 
   it('tasa de cierre: ganadas / (ganadas + perdidas)', async () => {
     const closed = (id: string, stage: 'WON' | 'LOST') => ({
-      id, name: id, stage, amount: null, currency: 'ARS', lossReason: null, subscriptionId: null,
+      id, name: id, stage, amount: null, currency: 'ARS', lossReason: null, subscriptionId: null, quotes: [],
       createdAt: d('2026-12-01T15:00:00Z'), closedAt: d('2026-12-10T15:00:00Z'), ...owner,
     });
     db.crmOpportunity.findMany.mockResolvedValue([closed('a', 'WON'), closed('b', 'LOST'), closed('c', 'LOST'), closed('d', 'LOST')]);
@@ -117,7 +153,7 @@ describe('getCrmReport', () => {
 
   it('acciones por negocio ganado: promedio sobre lo vinculado a cada oportunidad', async () => {
     const won = (id: string) => ({
-      id, name: id, stage: 'WON', amount: null, currency: 'ARS', lossReason: null, subscriptionId: null,
+      id, name: id, stage: 'WON', amount: null, currency: 'ARS', lossReason: null, subscriptionId: null, quotes: [],
       createdAt: d('2026-12-01T15:00:00Z'), closedAt: d('2026-12-20T15:00:00Z'), ...owner,
     });
     db.crmOpportunity.findMany.mockResolvedValue([won('o1'), won('o2')]);
@@ -176,14 +212,19 @@ describe('getCrmReport', () => {
 
     it.each([
       ['preset desconocido', { preset: 'next_decade', indicators: ['calls'] }],
-      ['indicador desconocido', { preset: 'this_month', indicators: ['nope'] }],
-      ['rango sin fechas', { preset: 'range', indicators: ['calls'] }],
+            ['rango sin fechas', { preset: 'range', indicators: ['calls'] }],
       ['fecha mal formada', { preset: 'range', range: { from: '2026-1-01', to: '2026-12-31' }, indicators: ['calls'] }],
       ['fecha inexistente', { preset: 'range', range: { from: '2026-02-30', to: '2026-12-31' }, indicators: ['calls'] }],
+      ['rango de más de 3 años', { preset: 'range', range: { from: '2020-01-01', to: '2026-12-31' }, indicators: ['calls'] }],
       ['desde posterior a hasta', { preset: 'range', range: { from: '2026-12-31', to: '2026-12-01' }, indicators: ['calls'] }],
     ])('%s → Período inválido, sin consultar la base', async (_name, req) => {
       await expect(getCrmReport(req as never)).rejects.toThrow('Período inválido');
       for (const model of Object.values(db)) expect(model.findMany).not.toHaveBeenCalled();
+    });
+
+    it('un indicador desconocido → Indicador inválido', async () => {
+      await expect(getCrmReport({ preset: 'this_month', indicators: ['nope'] } as never)).rejects.toThrow('Indicador inválido');
+      await expect(getIndicatorDetail('nope' as never, { preset: 'this_month' })).rejects.toThrow('Indicador inválido');
     });
 
     it('un rango válido compara con los mismos días inmediatamente antes', async () => {
@@ -213,7 +254,7 @@ describe('getIndicatorDetail', () => {
 
   it('en monto ganado la tendencia cuenta oportunidades y las filas enlazan al panel', async () => {
     db.crmOpportunity.findMany.mockResolvedValue([
-      { id: 'o1', name: 'Negocio', stage: 'WON', amount: '1000', currency: 'ARS', lossReason: null, subscriptionId: null,
+      { id: 'o1', name: 'Negocio', stage: 'WON', amount: '1000', currency: 'ARS', lossReason: null, subscriptionId: null, quotes: [],
         createdAt: d('2026-12-01T15:00:00Z'), closedAt: d('2026-12-10T15:00:00Z'), ...owner },
     ]);
     const detail = await getIndicatorDetail('won_amount', { preset: 'this_month' });
