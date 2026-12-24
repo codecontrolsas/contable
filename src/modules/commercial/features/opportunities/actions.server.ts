@@ -5,13 +5,14 @@ import type { QuoteStatus } from '@/generated/prisma/enums';
 import { getCurrentUserId } from '@/shared/lib/current-user';
 import { checkPermission } from '@/shared/lib/permissions';
 import { prisma } from '@/shared/lib/prisma';
-import { dateFromKey } from '@/shared/lib/followup';
+import { dateFromKey, todayKey } from '@/shared/lib/followup';
 import { UserFacingError, type ActionResult } from '@/shared/utils/action-result';
 import { lossReasonLabels, opportunityStageLabels } from '@/shared/utils/mappers';
 import type { FollowupTarget } from '@/modules/commercial/shared/followup/types';
 import { resolveTargetIds } from '@/modules/commercial/shared/followup/target.server';
 import { recordCrmEvent } from '@/modules/commercial/shared/followup/events.server';
 import { stopSequenceRuns } from '@/shared/lib/followup/sequences.server';
+import { closeRenewal } from '@/shared/lib/followup/renewals.server';
 import { advanceOnQuoteSent } from '@/modules/commercial/shared/followup/opportunity-link.server';
 import { followupResult, requireCompanyId } from '@/modules/commercial/features/followup/helpers.server';
 import { revalidateFollowup } from '@/modules/commercial/features/followup/revalidate.server';
@@ -148,6 +149,7 @@ export async function changeOpportunityStage(
       });
       if (data.stage === 'WON' || data.stage === 'LOST') {
         await stopSequenceRuns(tx, { companyId, where: { opportunityId: id }, reason: 'OPPORTUNITY_CLOSED', createdBy });
+        await closeRenewal(tx, { companyId, opportunityId: id, stage: data.stage, createdBy, today: todayKey() });
       }
     });
     revalidateFollowup(existing);

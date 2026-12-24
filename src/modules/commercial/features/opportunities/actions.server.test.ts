@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const stopSequenceRuns = vi.fn(async () => 0);
+const closeRenewal = vi.fn(async () => undefined);
 
 const db = {
   lead: { findFirst: vi.fn() },
@@ -25,6 +26,7 @@ vi.mock('@/shared/lib/company', () => ({ getActiveCompanyId: vi.fn(async () => '
 vi.mock('@/shared/lib/current-user', () => ({ getCurrentUserId: vi.fn(async () => 'u1') }));
 vi.mock('@/shared/lib/permissions', () => ({ checkPermission: vi.fn(async () => undefined) }));
 vi.mock('@/shared/lib/followup/sequences.server', () => ({ stopSequenceRuns }));
+vi.mock('@/shared/lib/followup/renewals.server', () => ({ closeRenewal }));
 const { createOpportunity, changeOpportunityStage, linkQuoteToOpportunity } = await import('./actions.server');
 
 const baseInput = { name: 'Flota', currency: 'ARS' as const };
@@ -120,6 +122,23 @@ describe('changeOpportunityStage', () => {
     stopSequenceRuns.mockClear();
     await changeOpportunityStage('o1', { stage: 'CONTACT', fromStage: 'NEGOTIATION' });
     expect(stopSequenceRuns).not.toHaveBeenCalled();
+  });
+
+  it('ganar o perder cierra la renovación en la misma transacción; mover de etapa no', async () => {
+    await changeOpportunityStage('o1', { stage: 'WON', fromStage: 'NEGOTIATION' });
+    expect(closeRenewal).toHaveBeenCalledWith(db, {
+      companyId: 'c1',
+      opportunityId: 'o1',
+      stage: 'WON',
+      createdBy: 'u1',
+      today: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+    });
+    closeRenewal.mockClear();
+    await changeOpportunityStage('o1', { stage: 'LOST', fromStage: 'NEGOTIATION', lossReason: 'PRICE' });
+    expect(closeRenewal).toHaveBeenCalledWith(db, expect.objectContaining({ stage: 'LOST' }));
+    closeRenewal.mockClear();
+    await changeOpportunityStage('o1', { stage: 'CONTACT', fromStage: 'NEGOTIATION' });
+    expect(closeRenewal).not.toHaveBeenCalled();
   });
 
   it('WON sobre un cliente no ofrece la conversión', async () => {

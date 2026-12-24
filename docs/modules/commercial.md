@@ -1267,3 +1267,10 @@ Ruta `/dashboard/company/commercial/opportunities` (ítem "Oportunidades" bajo "
 Todos los reportes de ventas, compras e impositivos incluyen solo comprobantes `CONFIRMED`, `PAID` y `PARTIAL_PAID` (nunca borradores ni anulados). Las notas de crédito se guardan en positivo: se listan en negativo y restan de los totales con `signedVoucherAmount()` (`shared/utils/share.ts`). Es el mismo criterio que la Posición Mensual de IVA de Contabilidad.
 
 Los reportes por cliente y por proveedor muestran la columna "Participación" y una torta de participación (`shared/components/common/_SharePieChart.tsx`).
+
+## Abonos y renovaciones (servidor)
+
+- Feature `src/modules/commercial/features/subscriptions`: `createSubscription`, `updateSubscription`, `cancelSubscription`, `deleteSubscription` (permiso `commercial.subscriptions`) y `getClientSubscriptions`.
+- `ensureRenewalOpportunities(companyId)` (`src/shared/lib/followup/renewals.server.ts`): crea la oportunidad "Renovación — <abono> <año>" de cada abono ACTIVE que vence dentro de `RENEWAL_NOTICE_DAYS` (30) días y arranca la secuencia RENEWAL. Idempotente (índice único `subscriptionId + renewalOfEndDate`), sin permisos, nunca lanza. Se llama al cargar el tablero, Seguimiento, el widget del dashboard, la ficha del cliente y al crear/editar un abono.
+- `closeRenewal`: dentro de la transacción de `changeOpportunityStage`. Ganada extiende el abono un período (respeta el aniversario; monto/moneda del presupuesto vigente o monto de la oportunidad) y registra `SUBSCRIPTION_RENEWED`; perdida lo deja NOT_RENEWED y registra `SUBSCRIPTION_NOT_RENEWED`. Ambas detienen las secuencias del abono.
+- Editar un abono NOT_RENEWED/CANCELLED lo reactiva y exige un vencimiento posterior al anterior.

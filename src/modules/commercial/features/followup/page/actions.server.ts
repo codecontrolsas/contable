@@ -4,6 +4,7 @@ import { getActiveCompanyId } from '@/shared/lib/company';
 import { checkPermission } from '@/shared/lib/permissions';
 import { getFollowupOverview, type FollowupOverview } from '@/shared/lib/followup/queries.server';
 import { todayKey } from '@/shared/lib/followup';
+import { ensureRenewalOpportunities } from '@/shared/lib/followup/renewals.server';
 import { logger } from '@/shared/lib/logger';
 
 const EMPTY: FollowupOverview = {
@@ -17,6 +18,7 @@ export async function getFollowupPageData(): Promise<FollowupOverview> {
   const companyId = await getActiveCompanyId();
   if (!companyId) return EMPTY;
   try {
+    await ensureRenewalOpportunities(companyId);
     const overview = await getFollowupOverview(companyId, todayKey());
     // Las secciones de oportunidades y presupuestos exigen su propio permiso de lectura (sin redirigir)
     const [opportunities, quotes] = await Promise.all([
