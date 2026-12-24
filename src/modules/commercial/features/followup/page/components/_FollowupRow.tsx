@@ -37,16 +37,14 @@ export function _CommitmentRow({ row }: { row: CommitmentRow }) {
   const bucket = classifyDue(row.dueDate, todayKey());
   return (
     <li className="flex items-start gap-2 py-2">
-      {row.party === 'US' && (
-        <Button
-          variant="outline"
-          size="icon"
-          className="mt-0.5 h-5 w-5 shrink-0"
-          aria-label="Completar compromiso"
-          disabled={!canUpdate}
-          onClick={() => run(() => completeCommitment(row.id), 'Compromiso cumplido')}
-        />
-      )}
+      <Button
+        variant="outline"
+        size="icon"
+        className="mt-0.5 h-5 w-5 shrink-0"
+        aria-label="Completar compromiso"
+        disabled={!canUpdate}
+        onClick={() => run(() => completeCommitment(row.id), 'Compromiso cumplido')}
+      />
       <div className="min-w-0 flex-1">
         <p className="text-sm">{row.description}</p>
         <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
@@ -72,12 +70,12 @@ export function _EmailRow({ row }: { row: EmailRow }) {
     contactId: null, contact: null, quoteId: null, createdAt: '',
   };
   return (
-    <div className="space-y-1 py-2">
+    <li className="space-y-1 py-2">
       <TargetLink target={row.target} />
       <ul>
         <_EmailCard email={email} compact />
       </ul>
-    </div>
+    </li>
   );
 }
 

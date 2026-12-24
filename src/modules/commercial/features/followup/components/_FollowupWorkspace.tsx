@@ -76,7 +76,7 @@ export function _FollowupWorkspace({ target, data, contacts, quotes, contactsSlo
               onEdit={(item) => setDialog({ kind: 'email', item })}
             />
           </_CollapsibleSection>
-          <_CollapsibleSection title="Contactos">{contactsSlot}</_CollapsibleSection>
+          {contactsSlot && <_CollapsibleSection title="Contactos">{contactsSlot}</_CollapsibleSection>}
           {asideSlot && <_CollapsibleSection title="Presupuestos y más">{asideSlot}</_CollapsibleSection>}
         </aside>
       </div>
