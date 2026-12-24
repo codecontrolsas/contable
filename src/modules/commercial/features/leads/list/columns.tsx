@@ -19,6 +19,7 @@ import { DataTableColumnHeader } from '@/shared/components/common/DataTable';
 import type { ModulePermissions } from '@/shared/lib/permissions';
 import type { LeadStatus } from '@/generated/prisma/enums';
 import type { LeadListItem } from './actions.server';
+import { _LastContactCell, _LeadNameLink, _NextStepCell } from './components/_LeadFollowupCells';
 
 export const leadStatusBadges: Record<LeadStatus, { label: string; variant: 'default' | 'secondary' | 'destructive' | 'outline' }> = {
   NEW: { label: 'Nuevo', variant: 'secondary' },
@@ -76,7 +77,7 @@ export function getColumns({ onEdit, onConvert, onUpdateStatus, onDelete, permis
               <Building2 className="h-4 w-4 text-primary" />
             </div>
             <div>
-              <span className="font-medium">{lead.name}</span>
+              <_LeadNameLink lead={lead} />
               {lead.contact && (
                 <p className="text-xs text-muted-foreground">
                   {lead.contact.firstName} {lead.contact.lastName}
@@ -130,6 +131,20 @@ export function getColumns({ onEdit, onConvert, onUpdateStatus, onDelete, permis
           </Badge>
         );
       },
+    },
+    {
+      id: 'nextStep',
+      meta: { title: 'Próximo paso' },
+      header: ({ column }) => <DataTableColumnHeader column={column} title="Próximo paso" />,
+      cell: ({ row }) => <_NextStepCell lead={row.original} />,
+      enableSorting: false,
+    },
+    {
+      id: 'lastContactAt',
+      meta: { title: 'Último contacto' },
+      header: ({ column }) => <DataTableColumnHeader column={column} title="Último contacto" />,
+      cell: ({ row }) => <_LastContactCell lead={row.original} />,
+      enableSorting: false,
     },
     {
       accessorKey: 'createdAt',

@@ -8,6 +8,8 @@ import { prisma } from '@/shared/lib/prisma';
 import { buildFiltersWhere, buildDateRangeFiltersWhere } from '@/shared/components/common/DataTable/helpers';
 import { getCurrentUserId } from '@/shared/lib/current-user';
 import { leadStatusLabels } from '@/shared/utils/mappers';
+import { dateFromKey, dateKey, todayKey } from '@/shared/lib/followup';
+import { buildFollowupFilterWhere } from './followup-filter';
 import { recordCrmEvent } from '@/modules/commercial/shared/followup/events.server';
 import { transferLeadFollowupToClient } from '@/modules/commercial/shared/followup/transfer.server';
 import { revalidatePath } from 'next/cache';
@@ -43,9 +45,13 @@ export async function getLeads(params: GetLeadsParams = {}) {
     // Filtro de rango de fecha
     const dateFiltersWhere = buildDateRangeFiltersWhere(filters, ['createdAt']);
 
+    const followupValues = filters.followup ?? [];
+    const today = dateFromKey(todayKey());
+
     const where = {
       companyId,
       isActive: true,
+      ...(followupValues.length > 0 && { AND: [buildFollowupFilterWhere(followupValues, today)] }),
       ...(status && { status }),
       ...filtersWhere,
       ...textWhere,
@@ -85,6 +91,18 @@ export async function getLeads(params: GetLeadsParams = {}) {
               name: true,
             },
           },
+          crmCommitments: {
+            where: { status: 'PENDING', party: 'US' },
+            orderBy: { dueDate: 'asc' },
+            take: 1,
+            select: { description: true, dueDate: true },
+          },
+          crmActivities: {
+            where: { type: { not: 'SYSTEM' } },
+            orderBy: { occurredAt: 'desc' },
+            take: 1,
+            select: { occurredAt: true },
+          },
         },
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * pageSize,
@@ -94,7 +112,14 @@ export async function getLeads(params: GetLeadsParams = {}) {
     ]);
 
     return {
-      data: leads.map(({ contacts, ...lead }) => ({ ...lead, contact: contacts[0] ?? null })),
+      data: leads.map(({ contacts, crmCommitments, crmActivities, ...lead }) => ({
+        ...lead,
+        contact: contacts[0] ?? null,
+        nextStep: crmCommitments[0]
+          ? { description: crmCommitments[0].description, dueDate: dateKey(crmCommitments[0].dueDate) }
+          : null,
+        lastContactAt: crmActivities[0]?.occurredAt ?? null,
+      })),
       pagination: {
         page,
         pageSize,
@@ -522,14 +547,21 @@ export async function getLeadFacetCounts() {
   const companyId = await getActiveCompanyId();
   if (!companyId) throw new Error('No hay empresa activa');
 
-  const statusCounts = await prisma.lead.groupBy({
-    by: ['status'],
-    where: { companyId, isActive: true },
-    _count: { status: true },
-  });
+  const today = dateFromKey(todayKey());
+  const base = { companyId, isActive: true };
+  const [statusCounts, overdue, none] = await Promise.all([
+    prisma.lead.groupBy({
+      by: ['status'],
+      where: base,
+      _count: { status: true },
+    }),
+    prisma.lead.count({ where: { ...base, ...buildFollowupFilterWhere(['overdue'], today) } }),
+    prisma.lead.count({ where: { ...base, ...buildFollowupFilterWhere(['none'], today) } }),
+  ]);
 
   return {
     status: Object.fromEntries(statusCounts.map((s) => [s.status, s._count.status])),
+    followup: { overdue, none },
   };
 }
 

@@ -26,6 +26,9 @@ import {
 import { Input } from '@/shared/components/ui/input';
 import { convertLeadToClient, type LeadListItem } from '../actions.server';
 
+/** Los datos del lead que usa el modal: sirven tanto la fila de la tabla como la ficha. */
+export type ConvertLeadSource = Pick<LeadListItem, 'id' | 'name' | 'taxId' | 'email' | 'phone' | 'address'>;
+
 const formSchema = z.object({
   address: z.string().optional(),
   phone: z.string().optional(),
@@ -37,7 +40,7 @@ type FormData = z.infer<typeof formSchema>;
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  lead: LeadListItem | null;
+  lead: ConvertLeadSource | null;
   onSuccess: () => void;
 }
 
