@@ -642,7 +642,7 @@ Las acciones devuelven `ActionResult` con `UserFacingError` para los mensajes al
 
 Integración con los web services de ARCA (ex AFIP) para autorizar comprobantes de venta (CAE) desde la app. Corre sobre `afip.ts` (WSAA + WSFE + padrón).
 
-**Código:** `src/shared/lib/arca/` (cliente, cifrado, mapeo a WSFE, QR, padrón), `modules/commercial/features/arca/features/settings/` (pantalla), `sales/features/invoices/shared/` (`arca-authorization.server.ts`, `draft-numbering.ts`, `arca-status.ts`), `clients/shared/padron.server.ts` y `modules/commercial/shared/exchange-difference-document.ts`.
+**Código:** `src/shared/lib/arca/` (cliente, cifrado, mapeo a WSFE, QR, padrón), `modules/commercial/features/arca/features/settings/` (pantalla), `sales/features/invoices/shared/` (`arca-authorization.server.ts`, `draft-numbering.ts`, `arca-status.ts`), `clients/shared/padron.server.ts`, `leads/shared/padron.server.ts`, `shared/padron/` y `modules/commercial/shared/exchange-difference-document.ts`.
 
 #### Credenciales y configuración
 
@@ -716,6 +716,8 @@ Un borrador con un intento recuperable (aprobado o sin respuesta) **no se puede 
 #### Consulta de padrón
 
 En el alta de clientes, el botón **Consultar en ARCA** completa razón social, condición de IVA y domicilio desde `ws_sr_constancia_inscripcion` (`lookupClientCuit`). Exige permiso `commercial.clients` → `create` y se oculta si la empresa no tiene credencial activa con certificado (`canLookupClientCuit`). Nunca tira: devuelve `errorMessage`.
+
+El alta de leads tiene el mismo botón (`lookupLeadCuit` / `canLookupLeadCuit`, permiso `commercial.leads` → `create`): completa solo razón social y domicilio, y solo si están vacíos. Ambas acciones chequean su permiso y delegan en `shared/padron/lookup.server.ts` (`lookupPadronByCuit(companyId, cuit)`, `server-only`, sin permisos). El botón (`shared/padron/_CuitPadronLookup`) recibe por props las funciones de consulta, y `buildPadronPatch` vive en `shared/padron/padron-fill.ts`.
 
 #### Migraciones
 

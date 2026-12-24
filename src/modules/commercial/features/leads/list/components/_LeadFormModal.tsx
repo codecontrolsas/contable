@@ -37,6 +37,9 @@ import {
 import { Separator } from '@/shared/components/ui/separator';
 import { Textarea } from '@/shared/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/shared/components/ui/toggle-group';
+import { _CuitPadronLookup } from '../../../../shared/padron/_CuitPadronLookup';
+import { buildPadronPatch, type PadronPatch } from '../../../../shared/padron/padron-fill';
+import { canLookupLeadCuit, lookupLeadCuit } from '../../shared/padron.server';
 import {
   createLead,
   getAvailableContactsForLead,
@@ -132,6 +135,12 @@ export function _LeadFormModal({ open, onOpenChange, lead, onSuccess }: Props) {
     }
   }, [open, lead, form]);
 
+  // Completa solo los campos vacíos: no pisa lo que el usuario ya escribió
+  const applyPadronPatch = (patch: PadronPatch) => {
+    if (patch.name) form.setValue('name', patch.name, { shouldDirty: true, shouldValidate: true });
+    if (patch.address) form.setValue('address', patch.address, { shouldDirty: true, shouldValidate: true });
+  };
+
   const handleOpenChange = (isOpen: boolean) => {
     onOpenChange(isOpen);
   };
@@ -223,9 +232,27 @@ export function _LeadFormModal({ open, onOpenChange, lead, onSuccess }: Props) {
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel>CUIT</FormLabel>
-                      <FormControl>
-                        <Input placeholder="XX-XXXXXXXX-X" {...field} />
-                      </FormControl>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <FormControl>
+                          <Input placeholder="XX-XXXXXXXX-X" className="min-w-0 flex-1" {...field} />
+                        </FormControl>
+                        <_CuitPadronLookup
+                          enabled={open}
+                          cuit={field.value ?? ''}
+                          availabilityKey={['leads', 'padron-available']}
+                          canLookup={canLookupLeadCuit}
+                          lookup={lookupLeadCuit}
+                          buildPatch={(data) =>
+                            // El lead no guarda condición de IVA: se pasa el valor por defecto para que no se complete
+                            buildPadronPatch(form.getValues(), {
+                              legalName: data.name,
+                              taxCondition: 'CONSUMIDOR_FINAL',
+                              address: data.address ?? undefined,
+                            })
+                          }
+                          onFill={applyPadronPatch}
+                        />
+                      </div>
                       <FormMessage />
                     </FormItem>
                   )}

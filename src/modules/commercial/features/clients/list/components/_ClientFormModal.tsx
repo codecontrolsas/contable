@@ -37,8 +37,9 @@ import {
 import { Separator } from '@/shared/components/ui/separator';
 import { ToggleGroup, ToggleGroupItem } from '@/shared/components/ui/toggle-group';
 import { customerTaxConditionLabels } from '@/shared/utils/mappers';
-import { _CuitPadronLookup } from '../../shared/components/_CuitPadronLookup';
-import type { PadronPatch } from '../../shared/padron-fill';
+import { _CuitPadronLookup } from '../../../../shared/padron/_CuitPadronLookup';
+import { buildPadronPatch, type PadronPatch } from '../../../../shared/padron/padron-fill';
+import { canLookupClientCuit, lookupClientCuit } from '../../shared/padron.server';
 import {
   createClient,
   getAvailableContacts,
@@ -234,7 +235,10 @@ export function _ClientFormModal({ open, onOpenChange, client, onSuccess }: Prop
                         <_CuitPadronLookup
                           enabled={open}
                           cuit={field.value ?? ''}
-                          getCurrent={() => form.getValues()}
+                          availabilityKey={['clients', 'padron-available']}
+                          canLookup={canLookupClientCuit}
+                          lookup={lookupClientCuit}
+                          buildPatch={(data) => buildPadronPatch(form.getValues(), data)}
                           onFill={applyPadronPatch}
                         />
                       </div>

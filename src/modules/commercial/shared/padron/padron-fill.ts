@@ -15,6 +15,13 @@ export interface PadronData {
   zipCode?: string;
 }
 
+/** Resultado de la consulta al padrón (sin permisos: los validan las server actions). */
+export interface PadronLookupResult {
+  found: boolean;
+  data?: PadronData;
+  errorMessage?: string;
+}
+
 export interface PadronPatch {
   name?: string;
   address?: string;

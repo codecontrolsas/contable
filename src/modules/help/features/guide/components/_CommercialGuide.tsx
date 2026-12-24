@@ -1080,7 +1080,11 @@ export function _CommercialGuide() {
               Completa:
               <ul className="list-disc pl-6 mt-1 space-y-1">
                 <li>Nombre de la empresa/persona (obligatorio)</li>
-                <li>CUIT</li>
+                <li>
+                  CUIT: si tu empresa tiene una credencial de ARCA activa, aparece el botón{' '}
+                  <strong>Consultar en ARCA</strong>, que completa la razón social y la dirección a partir del
+                  CUIT (solo los campos que estén vacíos)
+                </li>
                 <li>Email y teléfono</li>
                 <li>Dirección</li>
                 <li>Notas / observaciones</li>
