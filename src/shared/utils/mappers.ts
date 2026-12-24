@@ -7,6 +7,9 @@ import type {
   CrmActivityType,
   CrmCommitmentParty,
   CrmEmailStatus,
+  CrmLossReason,
+  CrmOpportunityStage,
+  CrmSystemEvent,
   CostType,
   Currency,
   CustomerTaxCondition,
@@ -348,4 +351,36 @@ export const crmEmailStatusLabels: Record<CrmEmailStatus, string> = {
   SENT: 'Enviado',
   REPLIED: 'Respondido',
   DISCARDED: 'Descartado',
+};
+
+export const opportunityStageLabels: Record<CrmOpportunityStage, string> = {
+  CONTACT: 'Contacto',
+  QUOTE_SENT: 'Presupuesto enviado',
+  NEGOTIATION: 'Negociación',
+  WON: 'Ganado',
+  LOST: 'Perdido',
+};
+
+export const lossReasonLabels: Record<CrmLossReason, string> = {
+  PRICE: 'Precio',
+  COMPETITOR: 'Competencia',
+  NO_BUDGET: 'Sin presupuesto del cliente',
+  NO_RESPONSE: 'No respondió',
+  OTHER: 'Otro',
+};
+
+export const crmSystemEventLabels: Record<CrmSystemEvent, string> = {
+  LEAD_STATUS_CHANGED: 'Cambio de estado del lead',
+  LEAD_CONVERTED: 'Lead convertido en cliente',
+  QUOTE_SENT: 'Presupuesto enviado',
+  QUOTE_ACCEPTED: 'Presupuesto aceptado',
+  QUOTE_REJECTED: 'Presupuesto rechazado',
+  QUOTE_EXPIRED: 'Presupuesto vencido',
+  EMAIL_SENT: 'Correo enviado',
+  EMAIL_REPLIED: 'Correo respondido',
+  COMMITMENT_DONE: 'Compromiso cumplido',
+  OPPORTUNITY_CREATED: 'Oportunidad creada',
+  OPPORTUNITY_STAGE_CHANGED: 'Cambio de etapa de la oportunidad',
+  OPPORTUNITY_WON: 'Oportunidad ganada',
+  OPPORTUNITY_LOST: 'Oportunidad perdida',
 };
