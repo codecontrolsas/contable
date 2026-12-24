@@ -19,7 +19,7 @@ import { usePermissions } from '@/shared/hooks/usePermissions';
 import { useFollowupAction } from '@/modules/commercial/features/followup/components/useFollowupAction';
 import { cancelSubscription, createSubscription, deleteSubscription, reactivateSubscription, updateSubscription } from '../actions.server';
 import type { ClientSubscription } from '../types';
-import type { SubscriptionInput } from '../validators';
+import { subscriptionToInput } from '../subscription-input';
 import { _ReactivateDialog } from './_ReactivateDialog';
 import { _SubscriptionFormDialog } from './_SubscriptionFormDialog';
 import { _SubscriptionRow, type SubscriptionAction } from './_SubscriptionRow';
@@ -42,10 +42,6 @@ export function _SubscriptionsSection({ contractorId, subscriptions }: Props) {
   const canDelete = hasPermission('commercial.subscriptions', 'delete');
   const canViewOpportunities = hasPermission('commercial.opportunities', 'view');
   const subscription = active && active.kind !== 'create' ? active.subscription : null;
-
-  const asInput = (s: ClientSubscription): { id: string } & SubscriptionInput => ({
-    id: s.id, name: s.name, amount: s.amount, currency: s.currency, startDate: s.startDate, endDate: s.endDate,
-  });
 
   return (
     <Card>
@@ -85,7 +81,7 @@ export function _SubscriptionsSection({ contractorId, subscriptions }: Props) {
       )}
       {subscription && active?.kind === 'edit' && (
         <_SubscriptionFormDialog
-          subscription={asInput(subscription)}
+          subscription={subscriptionToInput(subscription)}
           onSubmit={(values) => run(() => updateSubscription(subscription.id, values), 'Abono actualizado')}
           onClose={close}
         />

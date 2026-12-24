@@ -6,8 +6,8 @@ import {
   FileText,
   FolderOpen,
   MessagesSquare,
-  Repeat,
   Package,
+  Repeat,
   Truck,
   Users,
 } from 'lucide-react';
@@ -53,7 +53,12 @@ export function _ClientDetailTabs({
   showSubscriptions,
   children,
 }: Props) {
-  const tabCount = 5 + (showVehicles ? 1 : 0) + (showEmployees ? 1 : 0) + (showFollowup ? 1 : 0) + (showSubscriptions ? 1 : 0);
+  const tabCount =
+    5 +
+    (showVehicles ? 1 : 0) +
+    (showEmployees ? 1 : 0) +
+    (showFollowup ? 1 : 0) +
+    (showSubscriptions ? 1 : 0);
 
   return (
     <UrlTabs

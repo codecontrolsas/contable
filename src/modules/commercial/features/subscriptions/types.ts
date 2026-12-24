@@ -10,6 +10,7 @@ export type ClientSubscription = {
   /** 'YYYY-MM-DD' */
   endDate: string;
   status: CrmSubscriptionStatus;
+  notes: string | null;
   openRenewalId: string | null;
   overdue: boolean;
 };

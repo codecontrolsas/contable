@@ -22,6 +22,7 @@ export async function getClientSubscriptions(contractorId: string): Promise<Clie
         startDate: true,
         endDate: true,
         status: true,
+        notes: true,
         opportunities: {
           where: { stage: { notIn: ['WON', 'LOST'] } },
           orderBy: { createdAt: 'desc' },
@@ -42,6 +43,7 @@ export async function getClientSubscriptions(contractorId: string): Promise<Clie
         startDate: dateKey(row.startDate),
         endDate,
         status: row.status,
+        notes: row.notes,
         openRenewalId,
         overdue: openRenewalId !== null && endDate < today,
       };
