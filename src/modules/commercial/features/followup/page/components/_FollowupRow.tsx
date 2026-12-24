@@ -50,6 +50,11 @@ export function _CommitmentRow({ row }: { row: CommitmentRow }) {
       />
       <div className="min-w-0 flex-1">
         <p className="text-sm">{row.description}</p>
+        {row.sequenceTag && (
+          <Badge variant="outline" className="mt-0.5 px-1.5 py-0 text-[10px]" data-testid="sequence-tag">
+            {row.sequenceTag}
+          </Badge>
+        )}
         <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
           <TargetLink target={row.target} />
           <span className={cn(bucket === 'overdue' && 'font-medium text-red-600', bucket === 'today' && 'font-medium text-amber-600')}>

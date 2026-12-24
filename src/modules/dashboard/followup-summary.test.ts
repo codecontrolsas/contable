@@ -7,6 +7,7 @@ const row = (id: string): CommitmentRow => ({
   description: id,
   party: 'US',
   dueDate: '2026-12-23',
+  sequenceTag: null,
   target: { kind: 'lead', id: 'l-' + id, name: 'Lead ' + id },
 });
 

@@ -15,6 +15,7 @@ import {
   type StalledReason,
 } from './opportunity-rules';
 import type { FollowupTargetRef } from './queries.server';
+import { commitmentSequenceSelect, commitmentSequenceTag, type CommitmentSequenceRow } from './sequence-tag';
 import { visibleFollowupWhere } from './visibility';
 
 export type OpenOpportunityStage = 'CONTACT' | 'QUOTE_SENT' | 'NEGOTIATION';
@@ -25,6 +26,8 @@ export type OpportunityCard = {
   stage: CrmOpportunityStage;
   target: FollowupTargetRef;
   nextStep: { id: string; description: string; dueDate: string } | null;
+  /** '<secuencia> <n>/<total>' si el próximo paso viene de una secuencia */
+  nextStepTag: string | null;
   isOverdue: boolean;
   isToday: boolean;
   stalled: StalledReason | null;
@@ -58,7 +61,7 @@ export const opportunityCardSelect = {
     where: { status: 'PENDING', party: 'US' },
     orderBy: { dueDate: 'asc' },
     take: 1,
-    select: { id: true, description: true, dueDate: true },
+    select: { id: true, description: true, dueDate: true, ...commitmentSequenceSelect },
   },
   activities: {
     where: { type: { not: 'SYSTEM' } },
@@ -82,7 +85,7 @@ type CardRow = {
   closedAt: Date | null;
   lead: { id: string; name: string } | null;
   contractor: { id: string; name: string } | null;
-  commitments: { id: string; description: string; dueDate: Date }[];
+  commitments: ({ id: string; description: string; dueDate: Date } & CommitmentSequenceRow)[];
   activities: { occurredAt: Date }[];
   quotes: {
     number: string;
@@ -113,6 +116,7 @@ export function toOpportunityCard(row: CardRow, today: string): OpportunityCard 
       ? { kind: 'client', id: row.contractor.id, name: row.contractor.name }
       : { kind: 'lead', id: row.lead?.id ?? '', name: row.lead?.name ?? '' },
     nextStep: next && nextKey ? { id: next.id, description: next.description, dueDate: nextKey } : null,
+    nextStepTag: next ? commitmentSequenceTag(next) : null,
     isOverdue: open && nextKey !== null && nextKey < today,
     isToday: open && nextKey === today,
     stalled,

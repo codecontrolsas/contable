@@ -105,6 +105,29 @@ describe('getFollowupOverview', () => {
   });
 });
 
+describe('getFollowupOverview: etiqueta de secuencia', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    db.crmCommitment.findMany.mockResolvedValue([]);
+    db.crmEmail.findMany.mockResolvedValue([]);
+    db.lead.findMany.mockResolvedValue([]);
+    db.quote.findMany.mockResolvedValue([]);
+    getOpportunityBoard.mockResolvedValue({ open: { CONTACT: [], QUOTE_SENT: [], NEGOTIATION: [] }, won: [], lost: [] });
+  });
+
+  it('CommitmentRow.sequenceTag sale como "<secuencia> <n>/<total>"; null si no es de una secuencia', async () => {
+    db.crmCommitment.findMany.mockResolvedValue([
+      { ...commitment('paso', 'US', TODAY), sequenceStep: 1, sequenceRun: { sequence: { name: 'Lead nuevo', _count: { steps: 3 } } } },
+      commitment('comun', 'US', TODAY),
+    ]);
+    const r = await getFollowupOverview('c1', TODAY);
+    expect(r.today.map((c) => [c.id, c.sequenceTag])).toEqual([
+      ['paso', 'Lead nuevo 1/3'],
+      ['comun', null],
+    ]);
+  });
+});
+
 describe('getFollowupOverview: oportunidades y presupuestos', () => {
   beforeEach(() => {
     vi.resetAllMocks();

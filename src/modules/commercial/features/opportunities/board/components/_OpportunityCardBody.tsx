@@ -30,6 +30,11 @@ export function _OpportunityCardBody({ card, onMarkWon }: Props) {
           <CalendarClock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
           <span className="min-w-0 flex-1 break-words">
             {nextStep.description} · {moment(nextStep.dueDate, 'YYYY-MM-DD').format('DD/MM')}
+            {card.nextStepTag && (
+              <span className="block text-[10px] text-muted-foreground" data-testid="sequence-tag">
+                {card.nextStepTag}
+              </span>
+            )}
           </span>
           {card.isOverdue && <Badge variant="destructive">Vencido</Badge>}
           {!card.isOverdue && card.isToday && <Badge>Hoy</Badge>}

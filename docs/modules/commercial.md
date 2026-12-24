@@ -1170,6 +1170,16 @@ El motor vive en `src/shared/lib/followup/sequences.server.ts`; cada llamada cor
 | `completeCommitment` | avanza el run; devuelve `{ nextStep: { dueDate, action } \| null }` y la UI muestra «Compromiso cumplido · próximo paso: <acción> el <fecha>» |
 | `cancelCommitment` del paso actual de un run ACTIVE | `stopSequenceRuns({ runId }, 'MANUAL')` |
 
+### Secuencias (Fase 3): pantallas
+
+Código en `modules/commercial/features/sequences/` (`validators.ts`, `actions.server.ts`, `queries.server.ts`, `query-keys.ts`, `config/`, `runs/`).
+
+- **Configuración**: `/dashboard/company/crm-sequences` (Configuración → Comercial → "Secuencias de seguimiento", módulo `commercial.followup`; la página exige `update` con redirect). `getSequences` crea las secuencias de entrada si la empresa no tiene ninguna (`ensureDefaultSequences` dentro de una transacción). Tabla con nombre, disparador, automática, activa (interruptor), editar y eliminar (AlertDialog que avisa cuántas están en curso). El formulario usa `useFieldArray` para los pasos (1 a 10, subir/bajar); en RENEWAL los días son "antes del vencimiento".
+- **Regla de diseño**: a lo sumo **una secuencia activa con arranque automático por disparador** (el disparador MANUAL nunca es automático). `createSequence`/`updateSequence` lo verifican con un lock advisory por empresa y disparador y fallan con «Ya hay una secuencia automática para ese disparador». `updateSequence` reemplaza los pasos; los runs en curso siguen por `order` y, si ya no existe su paso, se completan al cumplir el compromiso actual.
+- **Acciones** (`ActionResult`): `createSequence`, `updateSequence`, `deleteSequence` (detiene los runs con `SEQUENCE_DELETED`) con `commercial.followup` update; `startSequence` (create) solo para disparadores MANUAL y LEAD_CREATED («Esta secuencia arranca sola» para el resto; «Esta secuencia ya está en curso» si el motor detecta un duplicado) y `stopSequence` (update, motivo MANUAL).
+- **Fichas**: `_StartSequenceButton` ("Iniciar secuencia") y `_ActiveRunsBanner` («Secuencia <nombre> · paso <n> de <total>» + Detener) aparecen en `_FollowupWorkspace` (lead/cliente) y en `_OpportunityFollowup` (con `opportunityId`, y el aviso muestra solo las de esa oportunidad). Leen `getStartableSequences` / `getActiveRuns` con React Query (prefijo `SEQUENCES_QUERY_KEY`, invalidado por `useFollowupAction`).
+- **Etiqueta**: `CommitmentRow.sequenceTag`, `CommitmentItem.sequenceTag` y `OpportunityCard.nextStepTag` salen de `commitmentSequenceTag` (`shared/lib/followup/sequence-tag.ts`): «<secuencia> <n>/<total>». Se muestra en Seguimiento, fichas, panel y tarjeta del tablero.
+
 ### Oportunidades (Fase 2): tablero
 
 Ruta `/dashboard/company/commercial/opportunities` (ítem "Oportunidades" bajo "Seguimiento"; permiso `commercial.opportunities` view con redirect). Código en `modules/commercial/features/opportunities/board/`:

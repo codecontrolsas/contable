@@ -15,6 +15,7 @@ const card = (id: string, stage: OpportunityCard['stage']): OpportunityCard => (
   stage,
   target: { kind: 'lead', id: `lead-${id}`, name: `Empresa ${id}` },
   nextStep: null,
+  nextStepTag: null,
   isOverdue: false,
   isToday: false,
   stalled: null,

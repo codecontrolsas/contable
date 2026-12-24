@@ -14,6 +14,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/shared/components/ui/alert-dialog';
+import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
 import {
   DropdownMenu,
@@ -68,6 +69,11 @@ export function _CommitmentsPanel({ commitments, onCreate, onEdit }: Props) {
         )}
         <div className="min-w-0 flex-1">
           <p className={cn('text-sm', c.status === 'DONE' && 'text-muted-foreground line-through')}>{c.description}</p>
+          {c.sequenceTag && (
+            <Badge variant="outline" className="mt-0.5 px-1.5 py-0 text-[10px]" data-testid="sequence-tag">
+              {c.sequenceTag}
+            </Badge>
+          )}
           <p className="text-xs text-muted-foreground">
             <span className={cn(bucket in dueClass && dueClass[bucket as keyof typeof dueClass])}>
               {moment(c.dueDate, 'YYYY-MM-DD').format('DD/MM/YYYY')}

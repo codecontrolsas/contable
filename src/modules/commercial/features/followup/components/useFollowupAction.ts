@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 
 import { OPPORTUNITY_BOARD_QUERY_KEY, OPPORTUNITY_DETAIL_QUERY_KEY } from '@/modules/commercial/features/opportunities/board/query-keys';
+import { SEQUENCES_QUERY_KEY } from '@/modules/commercial/features/sequences/query-keys';
 import type { ActionResult } from '@/shared/utils/action-result';
 
 /**
@@ -31,6 +32,7 @@ export function useFollowupAction() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: OPPORTUNITY_BOARD_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: OPPORTUNITY_DETAIL_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: SEQUENCES_QUERY_KEY }),
       ]);
       router.refresh();
       return true;

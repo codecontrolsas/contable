@@ -13,6 +13,8 @@ import { _CommitmentFormDialog } from '@/modules/commercial/features/followup/co
 import { _CommitmentsPanel } from '@/modules/commercial/features/followup/components/_CommitmentsPanel';
 import { _EmailFormDialog } from '@/modules/commercial/features/followup/components/_EmailFormDialog';
 import { _Timeline } from '@/modules/commercial/features/followup/components/_Timeline';
+import { _ActiveRunsBanner } from '@/modules/commercial/features/sequences/runs/_ActiveRunsBanner';
+import { _StartSequenceButton } from '@/modules/commercial/features/sequences/runs/_StartSequenceButton';
 import { getOpportunityQuoteOptions } from '../queries.server';
 import type { ActivityItem, CommitmentItem, EmailItem, EntityFollowup } from '@/modules/commercial/features/followup/types';
 import type { FollowupTarget } from '@/modules/commercial/shared/followup/types';
@@ -66,8 +68,10 @@ export function _OpportunityFollowup({ opportunity, target, followup }: Props) {
             <Plus className="mr-1 h-4 w-4" />
             Correo
           </Button>
+          <_StartSequenceButton target={target} opportunityId={opportunity.id} />
         </div>
       )}
+      <_ActiveRunsBanner target={target} opportunityId={opportunity.id} />
       <_CommitmentsPanel
         commitments={followup.commitments}
         onCreate={(party) => setDialog({ kind: 'commitment', item: null, party })}

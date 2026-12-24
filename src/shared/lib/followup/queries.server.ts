@@ -6,6 +6,7 @@ import { prisma } from '@/shared/lib/prisma';
 import { ACTIVE_LEAD_STATUSES, NO_REPLY_AFTER_DAYS, QUOTE_EXPIRING_DAYS, QUOTE_NO_REPLY_DAYS } from './constants';
 import { addDaysKey, classifyDue, dateFromKey, dateKey, todayKey } from './dates';
 import { getOpportunityBoard, type OpportunityCard } from './opportunities.server';
+import { commitmentSequenceSelect, commitmentSequenceTag } from './sequence-tag';
 import { visibleFollowupWhere } from './visibility';
 
 export type FollowupTargetRef = { kind: 'lead' | 'client'; id: string; name: string };
@@ -16,6 +17,8 @@ export type CommitmentRow = {
   party: CrmCommitmentParty;
   /** 'YYYY-MM-DD' */
   dueDate: string;
+  /** '<secuencia> <n>/<total>' si el compromiso es el paso de una secuencia */
+  sequenceTag: string | null;
   target: FollowupTargetRef;
 };
 
@@ -86,7 +89,7 @@ export async function getFollowupOverview(companyId: string, today: string = tod
   const [commitments, emails, leads, board, quotes] = await Promise.all([
     prisma.crmCommitment.findMany({
       where: { companyId, status: 'PENDING', AND: [visible] },
-      select: { id: true, description: true, party: true, dueDate: true, ...ownerSelect },
+      select: { id: true, description: true, party: true, dueDate: true, ...commitmentSequenceSelect, ...ownerSelect },
       orderBy: { dueDate: 'asc' },
     }),
     prisma.crmEmail.findMany({
@@ -146,7 +149,8 @@ export async function getFollowupOverview(companyId: string, today: string = tod
 
   for (const c of commitments) {
     const row: CommitmentRow = {
-      id: c.id, description: c.description, party: c.party, dueDate: dateKey(c.dueDate), target: toTarget(c),
+      id: c.id, description: c.description, party: c.party, dueDate: dateKey(c.dueDate),
+      sequenceTag: commitmentSequenceTag(c), target: toTarget(c),
     };
     if (c.party === 'THEM') {
       overview.waitingOnThem.push(row);

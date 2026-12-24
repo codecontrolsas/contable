@@ -74,6 +74,7 @@ const EXPECTED_MODULES: Record<string, string | null> = {
   '/dashboard/company/contractors': 'company.contractors',
   '/dashboard/commercial/categories': 'commercial.categories',
   '/dashboard/company/discount-presets': 'company.discount-presets',
+  '/dashboard/company/crm-sequences': 'commercial.followup',
   '/dashboard/company/accounting/accounts': 'accounting.accounts',
   '/dashboard/company/accounting/settings': 'accounting.settings',
   '/dashboard/companies': null,

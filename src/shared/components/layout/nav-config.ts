@@ -424,6 +424,11 @@ export const getNavConfig = (isSingleMode: boolean, activeCompanyId?: string): N
             href: '/dashboard/commercial/arca',
             module: 'commercial.arca',
           },
+          {
+            title: 'Secuencias de seguimiento',
+            href: '/dashboard/company/crm-sequences',
+            module: 'commercial.followup',
+          },
         ],
       },
       {
