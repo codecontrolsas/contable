@@ -165,6 +165,11 @@ Resolucion: Owner/Developer → acceso total. Otros → rol base + overrides ind
 | `QuoteVersion` | Versión anterior de una cotización | quoteId, version (la reemplazada), lines (JSON snapshot), totales, reason, createdBy |
 | `QuoteAttachment` | PDF adjunto de un presupuesto | quoteId, fileName, fileKey, uploadedBy |
 | `ContractorAttachment` | Documento de un cliente | contractorId, companyId, fileName, fileKey, uploadedBy |
+| `CrmActivity` (`crm_activities`) | Entrada de la línea de tiempo de un lead o cliente | type (`CrmActivityType`), systemEvent (`CrmSystemEvent`, solo si type = SYSTEM), occurredAt, summary, agreements, leadId / contractorId / contactId / quoteId / emailId (opcionales) |
+| `CrmCommitment` (`crm_commitments`) | Compromiso con fecha | description, party (`US` nosotros / `THEM` ellos), dueDate (`@db.Date`), status (`PENDING`/`DONE`/`CANCELLED`), completedAt, activityId, emailId |
+| `CrmEmail` (`crm_emails`) | Correo redactado para enviar desde el cliente de correo | toEmail, subject, body, status (`PENDING`/`SENT`/`REPLIED`/`DISCARDED`), sendOn (`@db.Date`), sentAt, repliedAt, replySummary |
+
+Los tres modelos `Crm*` pertenecen a `Company` (`onDelete: Cascade`) y se vinculan de forma opcional a `Lead`, `Contractor`, `Contact` y `Quote` con `onDelete: SetNull` (inversas: `crmActivities`, `crmCommitments`, `crmEmails`). Entre ellos: `CrmActivity.emailId`, `CrmCommitment.activityId` y `CrmCommitment.emailId`, también `SetNull`. Índices: `[companyId, leadId, occurredAt]` y `[companyId, contractorId, occurredAt]` (actividades), `[companyId, status, dueDate]` (compromisos), `[companyId, status]` (correos). Migración: `20261224020219_crm_followup` (tablas, enums y copia del permiso `commercial.leads` → `commercial.followup`).
 
 `SalesInvoiceLine.quoteLineId` (opcional, `onDelete: SetNull`) vincula la línea de factura con la línea de cotización que factura.
 

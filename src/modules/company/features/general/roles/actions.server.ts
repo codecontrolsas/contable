@@ -186,6 +186,7 @@ export async function getPermissionsConfig() {
         { key: MODULES['commercial.clients'], label: 'Clientes' },
         { key: MODULES['commercial.leads'], label: 'Leads' },
         { key: MODULES['commercial.contacts'], label: 'Contactos' },
+        { key: MODULES['commercial.followup'], label: 'Seguimiento' },
         { key: MODULES['commercial.quotes'], label: 'Presupuestos' },
         { key: MODULES['commercial.suppliers'], label: 'Proveedores' },
         { key: MODULES['commercial.categories'], label: 'Categorías' },

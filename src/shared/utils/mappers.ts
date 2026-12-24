@@ -4,6 +4,9 @@
  */
 
 import type {
+  CrmActivityType,
+  CrmCommitmentParty,
+  CrmEmailStatus,
   CostType,
   Currency,
   CustomerTaxCondition,
@@ -310,3 +313,29 @@ export function getBadgeConfig<T extends string>(
   if (!value) return fallback;
   return badges[value] ?? fallback;
 }
+
+// ============================================
+// CRM - Seguimiento
+// ============================================
+
+export const crmActivityTypeLabels: Record<CrmActivityType, string> = {
+  CALL: 'Llamada',
+  MEETING: 'Reunión',
+  VISIT: 'Visita',
+  EMAIL: 'Correo',
+  WHATSAPP: 'WhatsApp',
+  NOTE: 'Nota',
+  SYSTEM: 'Sistema',
+};
+
+export const crmCommitmentPartyLabels: Record<CrmCommitmentParty, string> = {
+  US: 'Nosotros',
+  THEM: 'Ellos',
+};
+
+export const crmEmailStatusLabels: Record<CrmEmailStatus, string> = {
+  PENDING: 'Por enviar',
+  SENT: 'Enviado',
+  REPLIED: 'Respondido',
+  DISCARDED: 'Descartado',
+};
