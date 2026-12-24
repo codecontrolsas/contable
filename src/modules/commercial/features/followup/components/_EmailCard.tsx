@@ -24,6 +24,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/shared/components/ui/dropdown-menu';
+import { cn } from '@/shared/lib/utils';
 import { usePermissions } from '@/shared/hooks/usePermissions';
 import { crmEmailStatusLabels } from '@/shared/utils/mappers';
 import { discardEmail } from '../email-actions.server';
@@ -44,15 +45,19 @@ const copy = async (text: string) => {
 
 interface Props {
   email: EmailItem;
-  onEdit: (email: EmailItem) => void;
+  /** Sin onEdit no se ofrece "Editar" (p. ej. en la pantalla Seguimiento, donde se edita desde la ficha). */
+  onEdit?: (email: EmailItem) => void;
+  /** Fila de lista: más chica y con el cuerpo plegado detrás de "Ver correo". */
+  compact?: boolean;
 }
 
-export function _EmailCard({ email, onEdit }: Props) {
+export function _EmailCard({ email, onEdit, compact = false }: Props) {
   const run = useFollowupAction();
   const { hasPermission } = usePermissions();
   const canUpdate = hasPermission('commercial.followup', 'update');
   const [dialog, setDialog] = useState<'sent' | 'reply' | 'discard' | null>(null);
 
+  const btn = compact ? 'h-7 px-2 text-xs' : undefined;
   const when = email.status === 'REPLIED' && email.repliedAt
     ? `Respondió el ${moment(email.repliedAt).format('DD/MM')}`
     : email.status === 'SENT' && email.sentAt
@@ -62,7 +67,7 @@ export function _EmailCard({ email, onEdit }: Props) {
         : null;
 
   return (
-    <li className="space-y-2 rounded-md border p-3">
+    <li className={cn('rounded-md border', compact ? 'space-y-1.5 p-2' : 'space-y-2 p-3')}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="truncate text-sm font-medium">{email.subject}</p>
@@ -80,7 +85,7 @@ export function _EmailCard({ email, onEdit }: Props) {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => onEdit(email)}>Editar</DropdownMenuItem>
+                {onEdit && <DropdownMenuItem onClick={() => onEdit(email)}>Editar</DropdownMenuItem>}
                 <DropdownMenuItem onClick={() => setDialog('discard')}>Descartar</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -91,7 +96,7 @@ export function _EmailCard({ email, onEdit }: Props) {
       <Collapsible>
         <CollapsibleTrigger asChild>
           <Button variant="link" size="sm" className="h-auto p-0 text-xs">
-            Ver cuerpo
+            {compact ? 'Ver correo' : 'Ver cuerpo'}
           </Button>
         </CollapsibleTrigger>
         <CollapsibleContent>
@@ -102,25 +107,25 @@ export function _EmailCard({ email, onEdit }: Props) {
       {email.replySummary && <p className="text-xs text-muted-foreground">Respuesta: {email.replySummary}</p>}
 
       <div className="flex flex-wrap gap-1.5">
-        <Button size="sm" variant="outline" disabled={!email.toEmail} onClick={() => copy(email.toEmail ?? '')}>
+        <Button size="sm" variant="outline" className={btn} disabled={!email.toEmail} onClick={() => copy(email.toEmail ?? '')}>
           <Copy className="mr-1 h-3 w-3" />
           Copiar destinatario
         </Button>
-        <Button size="sm" variant="outline" onClick={() => copy(email.subject)}>
+        <Button size="sm" variant="outline" className={btn} onClick={() => copy(email.subject)}>
           <Copy className="mr-1 h-3 w-3" />
           Copiar asunto
         </Button>
-        <Button size="sm" variant="outline" onClick={() => copy(email.body)}>
+        <Button size="sm" variant="outline" className={btn} onClick={() => copy(email.body)}>
           <Copy className="mr-1 h-3 w-3" />
           Copiar cuerpo
         </Button>
         {canUpdate && email.status === 'PENDING' && (
-          <Button size="sm" onClick={() => setDialog('sent')}>
+          <Button size="sm" className={btn} onClick={() => setDialog('sent')}>
             Marcar como enviado
           </Button>
         )}
         {canUpdate && email.status === 'SENT' && (
-          <Button size="sm" onClick={() => setDialog('reply')}>
+          <Button size="sm" className={btn} onClick={() => setDialog('reply')}>
             Registrar respuesta
           </Button>
         )}

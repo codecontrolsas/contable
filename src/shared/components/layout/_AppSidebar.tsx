@@ -144,6 +144,11 @@ const navMain: NavItemWithSub[] = [
             module: 'commercial.leads',
           },
           {
+            title: 'Seguimiento',
+            href: '/dashboard/company/commercial/followup',
+            module: 'commercial.followup',
+          },
+          {
             title: 'Contactos',
             href: '/dashboard/company/commercial/contacts',
             module: 'commercial.contacts',

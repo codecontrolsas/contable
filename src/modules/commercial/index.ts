@@ -7,6 +7,9 @@ export * from './features/clients';
 // Leads
 export * from './features/leads';
 
+// Followup (pantalla Seguimiento)
+export { FollowupPage } from './features/followup';
+
 // Contacts
 export * from './features/contacts';
 
