@@ -33,6 +33,7 @@ export function _OpportunitySheet({ opportunityId, onClose }: Props) {
     queryKey: opportunityDetailQueryKey(opportunityId ?? ''),
     queryFn: () => getOpportunityDetail(opportunityId as string),
     enabled: !!opportunityId,
+    retry: false,
   });
 
   const stage = detail ? (stageChange.overrides[detail.id] ?? detail.stage) : 'CONTACT';

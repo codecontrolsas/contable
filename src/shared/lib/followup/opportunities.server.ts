@@ -116,7 +116,8 @@ export function toOpportunityCard(row: CardRow, today: string): OpportunityCard 
     isOverdue: open && nextKey !== null && nextKey < today,
     isToday: open && nextKey === today,
     stalled,
-    acceptedQuote: acceptedQuote(quotes),
+    // Ya cerrada, sugerir "marcar como ganada" no tiene sentido
+    acceptedQuote: open ? acceptedQuote(quotes) : null,
     amount: pickDisplayAmount(quotes, {
       amount: row.amount === null ? null : Number(row.amount),
       currency: row.currency,
@@ -161,10 +162,4 @@ export async function getOpportunityBoard(companyId: string, today: string = tod
   board.won.sort(byClosedAtDesc);
   board.lost.sort(byClosedAtDesc);
   return board;
-}
-
-/** Cantidad de oportunidades abiertas trabadas (para Seguimiento y el widget). */
-export async function countStalledOpportunities(companyId: string, today: string = todayKey()): Promise<number> {
-  const board = await getOpportunityBoard(companyId, today);
-  return Object.values(board.open).reduce((sum, column) => sum + column.filter((c) => c.stalled).length, 0);
 }

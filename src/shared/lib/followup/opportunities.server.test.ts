@@ -5,7 +5,7 @@ const db = { crmOpportunity: { findMany: vi.fn() } };
 
 vi.mock('server-only', () => ({}));
 vi.mock('@/shared/lib/prisma', () => ({ prisma: db }));
-const { getOpportunityBoard, countStalledOpportunities } = await import('./opportunities.server');
+const { getOpportunityBoard } = await import('./opportunities.server');
 
 const TODAY = '2026-12-23';
 const lead = { id: 'l1', name: 'ACME' };
@@ -102,20 +102,22 @@ describe('getOpportunityBoard', () => {
     expect(board.open.CONTACT[0].amount).toEqual({ amount: 500, currency: 'ARS' });
   });
 
+  it('una oportunidad ganada o perdida no sugiere "marcar como ganada" aunque tenga un presupuesto aceptado', async () => {
+    const accepted = [{ number: 'P-9', status: 'ACCEPTED', issueDate: new Date('2026-12-10'), total: { toString: () => '10' }, currency: 'ARS' }];
+    db.crmOpportunity.findMany.mockResolvedValue([
+      opp('ganada', { stage: 'WON', closedAt: new Date('2026-12-20T12:00:00Z'), quotes: accepted }),
+      opp('perdida', { stage: 'LOST', closedAt: new Date('2026-12-20T12:00:00Z'), quotes: accepted }),
+      opp('abierta', { stage: 'NEGOTIATION', quotes: accepted }),
+    ]);
+    const board = await getOpportunityBoard('c1', TODAY);
+    expect(board.won[0].acceptedQuote).toBeNull();
+    expect(board.lost[0].acceptedQuote).toBeNull();
+    expect(board.open.NEGOTIATION[0].acceptedQuote).toEqual({ number: 'P-9' });
+  });
+
   it('el target es client si tiene contractor', async () => {
     db.crmOpportunity.findMany.mockResolvedValue([opp('x', { contractor: { id: 'k1', name: 'YPF' } })]);
     const board = await getOpportunityBoard('c1', TODAY);
     expect(board.open.CONTACT[0].target).toEqual({ kind: 'client', id: 'k1', name: 'YPF' });
-  });
-});
-
-describe('countStalledOpportunities', () => {
-  it('cuenta solo las abiertas trabadas', async () => {
-    db.crmOpportunity.findMany.mockResolvedValue([
-      opp('sin-paso'),
-      opp('ok', { commitments: due('2026-12-30'), stageChangedAt: new Date('2026-12-22T12:00:00Z') }),
-      opp('ganada', { stage: 'WON', closedAt: new Date('2026-12-20T12:00:00Z') }),
-    ]);
-    expect(await countStalledOpportunities('c1', TODAY)).toBe(1);
   });
 });

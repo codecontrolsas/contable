@@ -43,7 +43,7 @@ export function _OpportunityCardBody({ card, onMarkWon }: Props) {
         </p>
       )}
 
-      {card.acceptedQuote && (
+      {card.acceptedQuote && card.stage !== 'WON' && card.stage !== 'LOST' && (
         <div className="space-y-1 rounded-md bg-green-50 p-2 text-xs text-green-800 dark:bg-green-950 dark:text-green-300">
           <p>Presupuesto {card.acceptedQuote.number} aceptado — ¿marcar como ganada?</p>
           {onMarkWon && (

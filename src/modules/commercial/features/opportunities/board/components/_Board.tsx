@@ -1,6 +1,19 @@
 'use client';
 
-import { DndContext, DragOverlay, PointerSensor, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  pointerWithin,
+  rectIntersection,
+  useSensor,
+  useSensors,
+  type Announcements,
+  type CollisionDetection,
+  type DragEndEvent,
+  type DragStartEvent,
+  type ScreenReaderInstructions,
+} from '@dnd-kit/core';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 
@@ -24,6 +37,33 @@ import { useStageChange } from './useStageChange';
 
 const OPEN_STAGES = ['CONTACT', 'QUOTE_SENT', 'NEGOTIATION'] as const;
 const ALL_STAGES: CrmOpportunityStage[] = [...OPEN_STAGES, 'WON', 'LOST'];
+
+/**
+ * Gana la columna bajo el puntero; solo si no hay ninguna (arrastre con teclado) se usa el mayor solapamiento.
+ * Sin esto, Perdido (angosta, al lado de Ganado) perdía contra la columna más ancha.
+ */
+const collisionDetection: CollisionDetection = (args) => {
+  const hits = pointerWithin(args);
+  return hits.length > 0 ? hits : rectIntersection(args);
+};
+
+const screenReaderInstructions: ScreenReaderInstructions = {
+  draggable:
+    'Para mover la oportunidad, presioná la barra espaciadora. Con las flechas elegí la etapa y volvé a presionar espacio para soltarla; con Escape se cancela.',
+};
+
+const stageName = (id: string | number | undefined) => opportunityStageLabels[id as CrmOpportunityStage] ?? 'otra zona';
+const cardName = (active: { data: { current?: Record<string, unknown> } }) =>
+  (active.data.current?.card as OpportunityCard | undefined)?.name ?? 'la oportunidad';
+
+const announcements: Announcements = {
+  onDragStart: ({ active }) => `Tomaste "${cardName(active)}".`,
+  onDragOver: ({ active, over }) =>
+    over ? `"${cardName(active)}" está sobre la etapa ${stageName(over.id)}.` : `"${cardName(active)}" ya no está sobre ninguna etapa.`,
+  onDragEnd: ({ active, over }) =>
+    over ? `Soltaste "${cardName(active)}" en la etapa ${stageName(over.id)}.` : `Soltaste "${cardName(active)}" fuera de las etapas.`,
+  onDragCancel: ({ active }) => `Se canceló el movimiento de "${cardName(active)}".`,
+};
 
 interface Props {
   initialBoard: OpportunityBoard;
@@ -89,7 +129,15 @@ export function _Board({ initialBoard, onOpen }: Props) {
         onCreate={canCreate ? () => setCreating(true) : undefined}
       />
 
-      <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragged(null)}>
+      <DndContext
+        id="opportunity-board"
+        sensors={sensors}
+        collisionDetection={collisionDetection}
+        accessibility={{ screenReaderInstructions, announcements }}
+        onDragStart={onDragStart}
+        onDragEnd={onDragEnd}
+        onDragCancel={() => setDragged(null)}
+      >
         {isMobile ? (
           <Tabs defaultValue="CONTACT">
             <TabsList className="h-auto w-full flex-wrap justify-start">
