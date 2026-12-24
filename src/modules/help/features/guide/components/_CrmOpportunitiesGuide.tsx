@@ -40,7 +40,7 @@ function _BoardSection() {
     <section className="space-y-2">
       <h3 className="font-semibold">El tablero</h3>
       <p>
-        En <strong>Comercial → Ventas → Oportunidades</strong> ves una columna por etapa. Ganado y Perdido son columnas
+        En <strong>Comercial → Oportunidades</strong> ves una columna por etapa. Ganado y Perdido son columnas
         angostas al costado que puedes expandir y muestran lo cerrado en los últimos 30 días.
       </p>
       <ul className="list-disc pl-6 space-y-1 text-muted-foreground">
@@ -130,6 +130,13 @@ function _AutomationSection() {
         <li>
           Cuando un presupuesto se <strong>acepta</strong>, la tarjeta avisa &quot;Presupuesto N aceptado — ¿marcar como
           ganada?&quot; con el botón <strong>Marcar ganada</strong>. No se cierra sola: decides tú.
+        </li>
+        <li>
+          Las oportunidades de <strong>renovación</strong> de un abono las crea el sistema 30 días antes del vencimiento (insignia{' '}
+          <strong>Renovación</strong>); al ganarlas el abono se extiende un año y al perderlas queda <em>No renovado</em>.
+        </li>
+        <li>
+          Al <strong>ganar</strong> o <strong>perder</strong> una oportunidad se detienen sus secuencias de seguimiento.
         </li>
         <li>
           Al <strong>ganar</strong> una oportunidad de un lead, el sistema ofrece <strong>convertirlo en cliente</strong>.

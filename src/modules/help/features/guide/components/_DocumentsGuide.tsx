@@ -202,7 +202,7 @@ export function _DocumentsGuide() {
               detalle de cada equipo
             </li>
             <li>
-              <strong>Empresa → Catálogos</strong>: las condiciones de aplicación
+              <strong>Configuración</strong>: las condiciones de aplicación
               usan los catálogos (puestos, tipos de contrato, tipos de equipo)
             </li>
           </ul>

@@ -46,7 +46,7 @@ export function _CompanyGuide() {
           </p>
           <ol className="list-decimal pl-6 space-y-1 text-muted-foreground">
             <li>
-              Ve a <strong>Empresa → Usuarios</strong>
+              Ve a <strong>Configuración → Administración → Usuarios</strong>
             </li>
             <li>
               Haz clic en <strong>Invitar Usuario</strong>
@@ -78,7 +78,7 @@ export function _CompanyGuide() {
           </p>
           <ol className="list-decimal pl-6 space-y-2 text-muted-foreground">
             <li>
-              Ve a <strong>Empresa → Roles</strong>
+              Ve a <strong>Configuración → Administración → Roles</strong>
             </li>
             <li>
               Haz clic en <strong>Nuevo Rol</strong>
@@ -153,7 +153,7 @@ export function _CompanyGuide() {
               Cierre de ejercicio, Asientos recurrentes
             </li>
             <li>
-              <strong>Empresa</strong>: Configuración, Usuarios, Roles, Catálogos
+              <strong>Configuración</strong>: Administración (usuarios, roles, auditoría), General, RRHH, Equipos, Almacenes, Comercial y Contabilidad
             </li>
           </ul>
         </CardContent>
@@ -196,7 +196,7 @@ export function _CompanyGuide() {
             <li>Valores anterior y nuevo (cuando aplica)</li>
           </ul>
           <p className="text-sm text-muted-foreground">
-            La auditoría se encuentra en <strong>Empresa → Auditoría</strong> y permite filtrar por
+            La auditoría se encuentra en <strong>Configuración → Administración → Auditoría</strong> y permite filtrar por
             tipo de acción.
           </p>
         </CardContent>
@@ -217,7 +217,7 @@ export function _CompanyGuide() {
           <p>
             La carga de facturas de compra y de venta desde un PDF o una foto usa un servicio de IA
             externo. Cada empresa lo configura en{' '}
-            <strong>Empresa → Administración → Lectura con IA</strong> (hace falta el permiso de
+            <strong>Configuración → Administración → Lectura con IA</strong> (hace falta el permiso de
             administración de usuarios).
           </p>
           <ol className="list-decimal pl-6 space-y-1 text-muted-foreground">
@@ -265,7 +265,7 @@ export function _CompanyGuide() {
         <CardContent className="space-y-3">
           <p>
             Los catálogos son listas de opciones que se reutilizan en distintos módulos. Se
-            gestionan desde <strong>Empresa → Catálogos</strong>:
+            gestionan desde <strong>Configuración</strong>:
           </p>
 
           <ul className="list-disc pl-6 space-y-1 text-sm text-muted-foreground">
@@ -363,7 +363,7 @@ export function _CompanyGuide() {
         </CardHeader>
         <CardContent className="space-y-3">
           <p>
-            Desde <strong>Empresa → Documentos</strong> guardás la documentación de la empresa
+            Desde <strong>Configuración → General → Documentos</strong> guardás la documentación de la empresa
             (constancias, habilitaciones, seguros, estatutos) y controlás cuáles están vencidos o
             faltan.
           </p>
@@ -419,7 +419,7 @@ export function _CompanyGuide() {
           </p>
           <ol className="list-decimal pl-6 space-y-2 text-muted-foreground">
             <li>
-              Ve a <strong>Empresa → Plantillas de PDF</strong>
+              Ve a <strong>Configuración → General → Plantillas de PDF</strong>
             </li>
             <li>Elegí el tipo de documento que querés personalizar</li>
             <li>
