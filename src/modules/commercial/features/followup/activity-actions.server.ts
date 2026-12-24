@@ -78,7 +78,8 @@ export async function updateActivity(id: string, input: ActivityInput): Promise<
     });
     if (!existing) throw new UserFacingError('Actividad no encontrada');
     if (existing.type === 'SYSTEM') throw new UserFacingError(SYSTEM_LOCKED);
-    const opportunityId = data.opportunityId || null;
+    // undefined = conservar la oportunidad actual; ''/null = desvincular; uuid = validar y vincular
+    const opportunityId = data.opportunityId === undefined ? undefined : data.opportunityId || null;
     await assertCompanyRefs(prisma, companyId, { contactId: data.contactId, opportunityId, owner: existing });
 
     await prisma.crmActivity.update({
@@ -89,7 +90,7 @@ export async function updateActivity(id: string, input: ActivityInput): Promise<
         summary: data.summary,
         agreements: data.agreements || null,
         contactId: data.contactId ?? null,
-        opportunityId,
+        ...(opportunityId !== undefined && { opportunityId }),
       },
     });
     revalidateFollowup(existing);

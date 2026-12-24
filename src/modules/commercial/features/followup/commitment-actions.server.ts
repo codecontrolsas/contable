@@ -62,7 +62,8 @@ export async function updateCommitment(id: string, input: CommitmentInput): Prom
     const data = commitmentInputSchema.parse(input);
     const companyId = await requireCompanyId();
     const existing = await findOwned(id, companyId);
-    const opportunityId = data.opportunityId || null;
+    // undefined = conservar la oportunidad actual; ''/null = desvincular; uuid = validar y vincular
+    const opportunityId = data.opportunityId === undefined ? undefined : data.opportunityId || null;
     await assertCompanyRefs(prisma, companyId, { contactId: data.contactId, opportunityId, owner: existing });
 
     await prisma.crmCommitment.update({
@@ -72,7 +73,7 @@ export async function updateCommitment(id: string, input: CommitmentInput): Prom
         party: data.party,
         dueDate: dateFromKey(data.dueDate),
         contactId: data.contactId ?? null,
-        opportunityId,
+        ...(opportunityId !== undefined && { opportunityId }),
       },
     });
     revalidateFollowup(existing);

@@ -30,8 +30,11 @@ const emailData = (data: ReturnType<typeof emailInputSchema.parse>) => ({
   body: data.body,
   sendOn: data.sendOn ? dateFromKey(data.sendOn) : null,
   quoteId: data.quoteId ?? null,
-  opportunityId: data.opportunityId || null,
 });
+
+/** undefined = conservar la oportunidad actual (solo update); ''/null = desvincular; uuid = vincular. */
+const opportunityChange = (data: ReturnType<typeof emailInputSchema.parse>) =>
+  data.opportunityId === undefined ? undefined : data.opportunityId || null;
 
 export async function createEmail(target: FollowupTarget, input: EmailInput): Promise<ActionResult<{ id: string }>> {
   await checkPermission('commercial.followup', 'create', { redirect: true });
@@ -48,7 +51,7 @@ export async function createEmail(target: FollowupTarget, input: EmailInput): Pr
     });
 
     const created = await prisma.crmEmail.create({
-      data: { companyId, ...ids, ...emailData(data), createdBy },
+      data: { companyId, ...ids, ...emailData(data), opportunityId: data.opportunityId || null, createdBy },
       select: { id: true },
     });
     revalidateFollowup(ids);
@@ -67,13 +70,13 @@ export async function updateEmail(id: string, input: EmailInput): Promise<Action
     await assertCompanyRefs(prisma, companyId, {
       contactId: data.contactId,
       quoteId: data.quoteId,
-      opportunityId: data.opportunityId,
+      opportunityId: opportunityChange(data),
       owner: existing,
     });
 
     const { count } = await prisma.crmEmail.updateMany({
       where: { id, companyId, status: 'PENDING' },
-      data: emailData(data),
+      data: { ...emailData(data), ...(opportunityChange(data) !== undefined && { opportunityId: opportunityChange(data) }) },
     });
     if (count === 0) throw new UserFacingError('Solo se puede editar un correo pendiente');
     revalidateFollowup(existing);

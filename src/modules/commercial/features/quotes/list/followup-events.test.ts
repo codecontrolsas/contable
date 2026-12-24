@@ -179,6 +179,30 @@ describe('presupuestos: eventos del historial', () => {
     expect(tx.quote.create).not.toHaveBeenCalled();
   });
 
+  it('updateQuote sin opportunityId no escribe la columna y no revalida si el presupuesto no tenía oportunidad', async () => {
+    quoteFindFirst.mockResolvedValue({ id: 'q1', status: 'DRAFT', opportunityId: null });
+    await updateQuote('q1', formData());
+    const { data } = (tx.quote.update.mock.calls[0] as unknown as [{ data: Record<string, unknown> }])[0];
+    expect(data).not.toHaveProperty('opportunityId');
+    expect(tx.crmOpportunity.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('updateQuote sin opportunityId conserva la columna si el destinatario sigue siendo el de la oportunidad', async () => {
+    const leadId = '8d0f6c1e-1c1e-4c1e-8c1e-1c1e1c1e1c1e';
+    quoteFindFirst.mockResolvedValue({ id: 'q1', status: 'DRAFT', opportunityId: OPP });
+    tx.crmOpportunity.findFirst.mockResolvedValue({ leadId, contractorId: null });
+    await updateQuote('q1', formData({ leadId }));
+    const { data } = (tx.quote.update.mock.calls[0] as unknown as [{ data: Record<string, unknown> }])[0];
+    expect(data).not.toHaveProperty('opportunityId');
+  });
+
+  it('updateQuote sin opportunityId rechaza si el destinatario cambió y la oportunidad existente ya no coincide', async () => {
+    quoteFindFirst.mockResolvedValue({ id: 'q1', status: 'DRAFT', opportunityId: OPP });
+    tx.crmOpportunity.findFirst.mockResolvedValue({ leadId: 'otro', contractorId: null });
+    await expect(updateQuote('q1', formData())).rejects.toThrow('La oportunidad no es de esta empresa');
+    expect(tx.quote.update).not.toHaveBeenCalled();
+  });
+
   it('updateQuote rechaza si al cambiar de destinatario la oportunidad ya no coincide', async () => {
     quoteFindFirst.mockResolvedValue({ id: 'q1', status: 'DRAFT' });
     tx.crmOpportunity.findFirst.mockResolvedValue({ leadId: 'otro', contractorId: null });

@@ -517,7 +517,7 @@ export async function updateQuote(id: string, data: unknown) {
     // Verificar que existe y está en DRAFT
     const existing = await prisma.quote.findFirst({
       where: { id, companyId },
-      select: { id: true, status: true },
+      select: { id: true, status: true, opportunityId: true },
     });
 
     if (!existing) throw new Error('Presupuesto no encontrado');
@@ -596,9 +596,12 @@ export async function updateQuote(id: string, data: unknown) {
     const discountTotal = amounts.discountTotal;
 
     // Actualizar en transacción: borrar líneas existentes y recrear
-    const opportunityId = validatedData.opportunityId || null;
+    // undefined = conservar la oportunidad (revalidándola contra el nuevo destinatario); ''/null = desvincular
+    const sent = validatedData.opportunityId;
+    const opportunityId = sent === undefined ? undefined : sent || null;
+    const toCheck = opportunityId === undefined ? existing.opportunityId : opportunityId;
     await prisma.$transaction(async (tx) => {
-      if (opportunityId) await assertOpportunityOwner(tx, { companyId, opportunityId, leadId, contractorId });
+      if (toCheck) await assertOpportunityOwner(tx, { companyId, opportunityId: toCheck, leadId, contractorId });
       await tx.quoteLine.deleteMany({ where: { quoteId: id } });
 
       await tx.quote.update({
@@ -606,7 +609,7 @@ export async function updateQuote(id: string, data: unknown) {
         data: {
           contractorId,
           leadId,
-          opportunityId,
+          ...(opportunityId !== undefined && { opportunityId }),
           issueDate: validatedData.issueDate,
           expirationDate: validatedData.expirationDate || null,
           currency: validatedData.currency,
