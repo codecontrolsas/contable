@@ -6,6 +6,7 @@ export {
   linkQuoteToOpportunity,
   unlinkQuoteFromOpportunity,
 } from './actions.server';
+export { OpportunitiesBoard } from './board';
 export { getBoard, getOpportunityDetail, getEntityOpportunities, getOpportunityOwnerOptions } from './queries.server';
 export type {
   EntityOpportunities,

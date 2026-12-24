@@ -1146,6 +1146,19 @@ Las mutaciones devuelven `ActionResult<T>` (`src/shared/utils/action-result.ts`)
 
 `modules/commercial/features/opportunities/actions.server.ts` (permiso `commercial.opportunities`: create → `createOpportunity`; update → `updateOpportunity`, `changeOpportunityStage`, `linkQuoteToOpportunity`, `unlinkQuoteFromOpportunity`; delete → `deleteOpportunity`). `changeOpportunityStage` usa un `updateMany` condicionado a `fromStage` (si cambió: "La oportunidad cambió de etapa; actualizá la página"), exige motivo al perder (y nota si es "Otro"), limpia `closedAt`/`lossReason`/`lossNote` al reabrir y devuelve `offerConversion` cuando se gana una oportunidad de un lead sin convertir. Los helpers compartidos `assertOpportunityOwner` y `advanceOnQuoteSent` (Contacto → Presupuesto enviado, nunca retrocede) están en `modules/commercial/shared/followup/opportunity-link.server.ts` y reciben el db/tx como primer argumento.
 
+### Oportunidades (Fase 2): tablero
+
+Ruta `/dashboard/company/commercial/opportunities` (ítem "Oportunidades" bajo "Seguimiento"; permiso `commercial.opportunities` view con redirect). Código en `modules/commercial/features/opportunities/board/`:
+
+- `OpportunitiesBoard.tsx` (Server Component) trae `getBoard()` y se lo pasa a `_Board`, que lo mantiene con `useQuery` (clave `OPPORTUNITY_BOARD_QUERY_KEY`, `initialData` del servidor). Toda mutación del tablero invalida esa clave.
+- Columnas abiertas Contacto / Presupuesto enviado / Negociación y Ganado / Perdido (últimos 30 días) angostas y expandibles. Tarjeta: empresa con marca Lead/Cliente, nombre, próximo paso con Hoy/Vencido, motivo de trabada, aviso de presupuesto aceptado (con "Marcar ganada"), monto y fecha de cierre en chico. Sin totales de plata.
+- Filtros "Todas" / "Para hoy" / "Trabadas" y búsqueda por empresa u oportunidad (`board-filters.ts`, estado local; los filtros solo dejan pasar oportunidades abiertas).
+- Escritorio: arrastrar con `@dnd-kit`. Mobile (< md): pestañas por etapa y selector de etapa en la tarjeta; ambos van por el mismo flujo (`useStageChange`).
+- `stage-change-reducer.ts` (puro, con tests) concentra el estado optimista: mover aplica el cambio al instante (`applyOverrides`); error del servidor restaura la tarjeta y muestra el mensaje; soltar en Perdido no llama al servidor hasta confirmar el motivo (`_LossReasonDialog`; cancelar deja todo igual); soltar en la misma columna no hace nada; `offerConversion` abre `_WonConversionDialog`, que reutiliza `_ConvertLeadModal` de leads (solo si el usuario puede ver y aprobar leads).
+- Arrastrar y cambiar de etapa requieren `commercial.opportunities` update; "Nueva oportunidad" (`_OpportunityFormDialog` + `_OwnerPicker`, que usa `getOpportunityOwnerOptions`) requiere create. El diálogo también sirve para editar y para una empresa ya elegida (`target`).
+- Gancho para el panel lateral: `_Board` recibe `onOpen(id)`; sin él las tarjetas no son clicables.
+
+
 ## Archivos Clave
 
 ### Server Actions
