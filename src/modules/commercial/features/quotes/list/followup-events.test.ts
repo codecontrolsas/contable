@@ -37,7 +37,7 @@ vi.mock('@/modules/commercial/shared/followup/events.server', () => ({ recordCrm
 vi.mock('@/shared/lib/followup/sequences.server', () => ({ autoStartSequence, stopSequenceRuns }));
 vi.mock('@/modules/commercial/shared/followup/transfer.server', () => ({ transferLeadFollowupToClient }));
 
-const { updateQuoteStatus, getQuotesPaginated, createCustomerFromLead, createQuote, updateQuote, duplicateQuote } = await import(
+const { updateQuoteStatus, getQuoteById, getQuotesPaginated, createCustomerFromLead, createQuote, updateQuote, duplicateQuote } = await import(
   './actions.server'
 );
 
@@ -124,6 +124,25 @@ describe('presupuestos: eventos del historial', () => {
     await getQuotesPaginated({});
     expect(stopSequenceRuns).toHaveBeenCalledWith(tx, expect.objectContaining({ where: { quoteId: 'q1' }, reason: 'QUOTE_CLOSED' }));
     expect(stopSequenceRuns).toHaveBeenCalledWith(tx, expect.objectContaining({ where: { quoteId: 'q2' }, reason: 'QUOTE_CLOSED' }));
+  });
+
+  it('getQuoteById vence el presupuesto SENT atrasado y detiene sus secuencias en la misma transacción', async () => {
+    const zero = { toString: () => '0', valueOf: () => 0 };
+    const overdue = () => ({
+      id: 'q1', status: 'SENT', number: 'P-0001', leadId: 'l1', contractorId: null, opportunityId: null,
+      expirationDate: new Date('2020-01-01'), subtotal: zero, vatAmount: zero, total: zero, totalBeforeDiscount: zero,
+      discountTotal: zero, globalDiscountPercent: null, globalDiscountAmount: null, lines: [],
+    });
+    quoteFindFirst.mockResolvedValueOnce(overdue());
+    tx.quote.updateMany.mockResolvedValueOnce({ count: 1 });
+    await getQuoteById('q1');
+    expect(stopSequenceRuns).toHaveBeenCalledWith(tx, { companyId: 'c1', where: { quoteId: 'q1' }, reason: 'QUOTE_CLOSED', createdBy: 'u1' });
+
+    stopSequenceRuns.mockClear();
+    quoteFindFirst.mockResolvedValueOnce(overdue());
+    tx.quote.updateMany.mockResolvedValueOnce({ count: 0 });
+    await getQuoteById('q1');
+    expect(stopSequenceRuns).not.toHaveBeenCalled();
   });
 
   it('checkExpiredQuotes registra QUOTE_EXPIRED una vez por presupuesto vencido, y nada la segunda vez', async () => {

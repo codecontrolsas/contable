@@ -291,6 +291,7 @@ export async function getQuoteById(id: string) {
             summary: `Presupuesto ${quote.number} vencido`,
             createdBy,
           });
+          await stopSequenceRuns(tx, { companyId, where: { quoteId: id }, reason: 'QUOTE_CLOSED', createdBy });
         }
       });
       quote.status = 'EXPIRED';
