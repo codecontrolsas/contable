@@ -20,9 +20,10 @@ export type OpportunityDetail = OpportunityCard & {
   /** Monto cargado a mano (puede diferir del que muestra la tarjeta, que prefiere el presupuesto vigente) */
   amountManual: number | null;
   currency: Currency;
-  quotes: OpportunityQuote[];
+  /** null si el usuario no tiene permiso para ver presupuestos */
+  quotes: OpportunityQuote[] | null;
   /** Presupuestos del mismo lead o cliente que todavía no tienen oportunidad */
-  linkableQuotes: OpportunityQuote[];
+  linkableQuotes: OpportunityQuote[] | null;
   /** null si el usuario no tiene permiso para ver Seguimiento */
   followup: EntityFollowup | null;
 };

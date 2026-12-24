@@ -57,6 +57,25 @@ describe('getOpportunityDetail', () => {
     expect(checkPermission).toHaveBeenCalledWith('commercial.followup', 'view');
   });
 
+  it('sin permiso de presupuestos: quotes y linkableQuotes son null y no consulta presupuestos', async () => {
+    db.crmOpportunity.findFirst.mockResolvedValue(row());
+    vi.mocked(checkPermission).mockImplementation(async (module) => ({ allowed: module !== 'commercial.quotes' }));
+    const detail = await getOpportunityDetail('o1');
+    expect(checkPermission).toHaveBeenCalledWith('commercial.quotes', 'view');
+    expect(db.quote.findMany).not.toHaveBeenCalled();
+    expect(detail?.quotes).toBeNull();
+    expect(detail?.linkableQuotes).toBeNull();
+    expect(detail?.amount).not.toBeUndefined();
+  });
+
+  it('con permiso de presupuestos: quotes y linkableQuotes vienen como listas', async () => {
+    db.crmOpportunity.findFirst.mockResolvedValue(row());
+    const detail = await getOpportunityDetail('o1');
+    expect(db.quote.findMany).toHaveBeenCalledTimes(2);
+    expect(detail?.quotes).toEqual([]);
+    expect(detail?.linkableQuotes).toEqual([]);
+  });
+
   it('los presupuestos vinculables son los del mismo lead/cliente sin oportunidad, máximo 20', async () => {
     db.crmOpportunity.findFirst.mockResolvedValue(row({ contractorId: 'k1' }));
     db.quote.findMany.mockResolvedValue([
@@ -69,7 +88,7 @@ describe('getOpportunityDetail', () => {
       take: 20,
       orderBy: { createdAt: 'desc' },
     });
-    expect(detail?.linkableQuotes[0]).toMatchObject({ total: 10.5, issueDate: '2026-12-01' });
+    expect(detail?.linkableQuotes?.[0]).toMatchObject({ total: 10.5, issueDate: '2026-12-01' });
   });
 });
 

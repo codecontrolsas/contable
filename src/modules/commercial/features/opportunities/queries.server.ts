@@ -59,20 +59,25 @@ export async function getOpportunityDetail(id: string): Promise<OpportunityDetai
       ...(row.contractorId ? [{ contractorId: row.contractorId }] : []),
     ];
 
-    const [linked, linkable, canSeeFollowup] = await Promise.all([
-      prisma.quote.findMany({
-        where: { companyId, opportunityId: id },
-        select: quoteSelect,
-        orderBy: { issueDate: 'desc' },
-      }),
-      prisma.quote.findMany({
-        where: { companyId, opportunityId: null, OR: owners },
-        select: quoteSelect,
-        orderBy: { createdAt: 'desc' },
-        take: LINKABLE_QUOTES_LIMIT,
-      }),
+    const [canSeeQuotes, canSeeFollowup] = await Promise.all([
+      checkPermission('commercial.quotes', 'view'),
       checkPermission('commercial.followup', 'view'),
     ]);
+    const [linked, linkable] = canSeeQuotes.allowed
+      ? await Promise.all([
+          prisma.quote.findMany({
+            where: { companyId, opportunityId: id },
+            select: quoteSelect,
+            orderBy: { issueDate: 'desc' },
+          }),
+          prisma.quote.findMany({
+            where: { companyId, opportunityId: null, OR: owners },
+            select: quoteSelect,
+            orderBy: { createdAt: 'desc' },
+            take: LINKABLE_QUOTES_LIMIT,
+          }),
+        ])
+      : [null, null];
     const followup = canSeeFollowup.allowed ? await getEntityFollowup(target, { opportunityId: id }) : null;
 
     return {
@@ -81,8 +86,8 @@ export async function getOpportunityDetail(id: string): Promise<OpportunityDetai
       lossNote: row.lossNote,
       amountManual: row.amount === null ? null : Number(row.amount),
       currency: row.currency,
-      quotes: linked.map(toQuote),
-      linkableQuotes: linkable.map(toQuote),
+      quotes: linked ? linked.map(toQuote) : null,
+      linkableQuotes: linkable ? linkable.map(toQuote) : null,
       followup,
     };
   } catch (error) {
