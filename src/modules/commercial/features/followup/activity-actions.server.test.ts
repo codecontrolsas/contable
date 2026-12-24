@@ -1,0 +1,68 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const db = {
+  contact: { findFirst: vi.fn(async () => ({ id: 'ct1' })) },
+  quote: { findFirst: vi.fn(async () => ({ id: 'q1' })) },
+  lead: { findFirst: vi.fn() },
+  contractor: { findFirst: vi.fn() },
+  crmActivity: { create: vi.fn(async () => ({ id: 'a1' })), findFirst: vi.fn(), update: vi.fn(), delete: vi.fn() },
+  crmCommitment: { create: vi.fn(async () => ({ id: 'cm1' })), findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+  crmEmail: { create: vi.fn(async () => ({ id: 'e1' })), findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+  $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn(db)),
+};
+
+vi.mock('server-only', () => ({}));
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+vi.mock('@/shared/lib/prisma', () => ({ prisma: db }));
+vi.mock('@/shared/lib/logger', () => ({ logger: { info: vi.fn(), error: vi.fn() } }));
+vi.mock('@/shared/lib/company', () => ({ getActiveCompanyId: vi.fn(async () => 'c1') }));
+vi.mock('@/shared/lib/current-user', () => ({ getCurrentUserId: vi.fn(async () => 'u1') }));
+vi.mock('@/shared/lib/permissions', () => ({ checkPermission: vi.fn(async () => undefined) }));
+const { createActivity, deleteActivity } = await import('./activity-actions.server');
+
+const base = { type: 'CALL' as const, occurredAt: '2026-12-23T15:00:00.000Z', summary: 'Llamada inicial' };
+
+describe('createActivity', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('sobre un lead convertido escribe también el contractorId', async () => {
+    db.lead.findFirst.mockResolvedValue({ id: 'l1', convertedToClientId: 'k1' });
+    await createActivity({ kind: 'lead', id: 'l1' }, base);
+    expect(db.crmActivity.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ leadId: 'l1', contractorId: 'k1', companyId: 'c1', createdBy: 'u1' }),
+      select: { id: true },
+    });
+  });
+
+  it('con commitment crea la actividad y el compromiso vinculados', async () => {
+    db.lead.findFirst.mockResolvedValue({ id: 'l1', convertedToClientId: null });
+    await createActivity(
+      { kind: 'lead', id: 'l1' },
+      { ...base, commitment: { description: 'Enviar presupuesto', party: 'US', dueDate: '2026-12-30' } }
+    );
+    expect(db.$transaction).toHaveBeenCalledTimes(1);
+    expect(db.crmCommitment.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        activityId: 'a1',
+        leadId: 'l1',
+        party: 'US',
+        dueDate: new Date('2026-12-30T00:00:00.000Z'),
+      }),
+    });
+  });
+
+  it('rechaza el tipo SYSTEM', async () => {
+    await expect(createActivity({ kind: 'lead', id: 'l1' }, { ...base, type: 'SYSTEM' as never })).rejects.toThrow();
+    expect(db.crmActivity.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('deleteActivity', () => {
+  it('sobre una SYSTEM lanza el error exacto y no borra', async () => {
+    db.crmActivity.findFirst.mockResolvedValue({ id: 'a1', type: 'SYSTEM', leadId: 'l1', contractorId: null });
+    await expect(deleteActivity('a1')).rejects.toThrow('Los eventos automáticos no se pueden modificar');
+    expect(db.crmActivity.delete).not.toHaveBeenCalled();
+  });
+});
