@@ -1,6 +1,8 @@
 -- Los leads activos en NEGOTIATING pasan a tener una oportunidad en etapa NEGOCIACION
 -- con todo su historial; luego el estado desaparece del enum.
 
+BEGIN;
+
 -- 1. Una oportunidad por cada lead activo en negociación
 INSERT INTO "crm_opportunities" ("id", "name", "stage", "lead_id", "contractor_id", "company_id", "created_by", "stage_changed_at", "created_at", "updated_at")
 SELECT
@@ -39,7 +41,6 @@ WHERE x."lead_id" = l."id" AND l."status" = 'NEGOTIATING' AND l."is_active" AND 
 UPDATE "leads" SET "status" = 'CONTACTED' WHERE "status" = 'NEGOTIATING';
 
 -- 4. AlterEnum: quitar NEGOTIATING
-BEGIN;
 CREATE TYPE "lead_status_new" AS ENUM ('NEW', 'CONTACTED', 'CONVERTED', 'REJECTED', 'INACTIVE');
 ALTER TABLE "public"."leads" ALTER COLUMN "status" DROP DEFAULT;
 ALTER TABLE "leads" ALTER COLUMN "status" TYPE "lead_status_new" USING ("status"::text::"lead_status_new");
