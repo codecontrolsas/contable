@@ -49,6 +49,15 @@ export async function getItems() {
 
 ---
 
+## Perfil del usuario (Mi perfil)
+
+Ruta `/dashboard/profile`, enlazada desde el menú de usuario (`_NavUser`). Código en `src/modules/auth/features/profile/`. No usa permisos RBAC: cada usuario edita solo lo suyo y las acciones toman el id de la sesión (`getCurrentUserId`).
+
+- **Nombre y apellido** — `updateProfileName` (server action, Prisma): guarda `firstName`, `lastName` y `name` = "Nombre Apellido".
+- **Avatar** — `uploadProfileAvatar` / `removeProfileAvatar`: JPG, PNG o WebP de hasta 5 MB, achicado en el navegador a 512 px (`downscaleImage`). El servidor no le cree al tipo que manda el navegador: lo detecta por los primeros bytes (`avatar-file.ts`) y arma la extensión con él, porque `/api/storage` sirve el archivo según la extensión. Se guarda en `users/{userId}/avatar/`; en el usuario quedan `imageKey`, `image` (la lee `_NavUser` desde la sesión) e `imageUrl` (la leen Usuarios y Auditoría), las dos con la URL `/api/storage/...`. La foto anterior se borra (si falla, solo se registra con `logger.warn`).
+- **Contraseña** — en el cliente con `authClient.changePassword` (no server action): con `revokeOtherSessions` Better Auth borra todas las sesiones y crea una nueva, y su cookie tiene que llegar al navegador (el proyecto no usa el plugin `nextCookies`). Los códigos de error se traducen en `password-errors.ts`. Las reglas de contraseña nueva (8+ caracteres, mayúscula, número) están en `src/modules/auth/shared/password.ts` y las comparten el alta, el restablecimiento y el perfil.
+- Las tres acciones devuelven `ActionResult`; después de guardar, el cliente llama a `refetch()` de `authClient.useSession()` para que el menú muestre el nombre y la foto nuevos (no hay `cookieCache`: la sesión se lee de la base).
+
 ## Sistema RBAC (Permisos)
 
 Directorio: `src/shared/lib/permissions/`

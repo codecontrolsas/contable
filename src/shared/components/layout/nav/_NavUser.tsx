@@ -1,6 +1,6 @@
 'use client';
 
-import { Bell, LogOut, MoreVertical, Sun, Moon, Monitor } from 'lucide-react';
+import { Bell, LogOut, MoreVertical, Sun, Moon, Monitor, UserRound } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { useRouter } from 'next/navigation';
 
@@ -126,6 +126,10 @@ export function _NavUser() {
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
+              <DropdownMenuItem className="cursor-pointer" onClick={() => router.push('/dashboard/profile')}>
+                <UserRound className="mr-2 size-4" />
+                Mi perfil
+              </DropdownMenuItem>
               <DropdownMenuItem disabled>
                 <Bell className="mr-2 size-4" />
                 Notificaciones
