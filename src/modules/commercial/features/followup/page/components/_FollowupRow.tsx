@@ -14,6 +14,7 @@ import { formatCurrency } from '@/shared/utils/formatters';
 import { leadStatusLabels, opportunityStageLabels } from '@/shared/utils/mappers';
 import { completeCommitment, postponeCommitment } from '../../commitment-actions.server';
 import { _EmailCard } from '../../components/_EmailCard';
+import { completedMessage } from '../../components/completed-message';
 import { _PostponeMenu } from '../../components/_PostponeMenu';
 import { useFollowupAction } from '../../components/useFollowupAction';
 import type { EmailItem } from '../../types';
@@ -45,7 +46,7 @@ export function _CommitmentRow({ row }: { row: CommitmentRow }) {
         className="mt-0.5 h-5 w-5 shrink-0"
         aria-label="Completar compromiso"
         disabled={!canUpdate}
-        onClick={() => run(() => completeCommitment(row.id), 'Compromiso cumplido')}
+        onClick={() => run(() => completeCommitment(row.id), completedMessage)}
       />
       <div className="min-w-0 flex-1">
         <p className="text-sm">{row.description}</p>

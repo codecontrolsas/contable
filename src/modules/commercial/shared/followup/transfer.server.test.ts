@@ -1,7 +1,10 @@
 import type { Prisma } from '@/generated/prisma/client';
 import { describe, expect, it, vi } from 'vitest';
 
+const stopSequenceRuns = vi.fn(async () => 0);
+
 vi.mock('server-only', () => ({}));
+vi.mock('@/shared/lib/followup/sequences.server', () => ({ stopSequenceRuns }));
 vi.mock('@/shared/lib/prisma', () => ({ prisma: {} }));
 
 const { transferLeadFollowupToClient } = await import('./transfer.server');
@@ -15,6 +18,7 @@ function makeTx() {
     quote: upd(),
     crmOpportunity: upd(),
     contact: upd(),
+    crmSequenceRun: upd(),
   };
   return tx;
 }
@@ -37,6 +41,21 @@ describe('transferLeadFollowupToClient', () => {
     await transferLeadFollowupToClient(tx as unknown as Prisma.TransactionClient, input);
     expect(tx.crmOpportunity.updateMany).toHaveBeenCalledWith({
       where: { companyId: 'c1', leadId: 'l1' },
+      data: { contractorId: 'k1' },
+    });
+  });
+
+  it('detiene solo las secuencias LEAD_CREATED y pasa el resto de los runs al cliente', async () => {
+    const tx = makeTx();
+    await transferLeadFollowupToClient(tx as unknown as Prisma.TransactionClient, input);
+    expect(stopSequenceRuns).toHaveBeenCalledWith(tx, {
+      companyId: 'c1',
+      where: { leadId: 'l1', trigger: 'LEAD_CREATED' },
+      reason: 'LEAD_CONVERTED',
+      createdBy: 'u1',
+    });
+    expect(tx.crmSequenceRun.updateMany).toHaveBeenCalledWith({
+      where: { companyId: 'c1', leadId: 'l1', status: 'ACTIVE' },
       data: { contractorId: 'k1' },
     });
   });

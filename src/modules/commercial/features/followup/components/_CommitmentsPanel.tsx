@@ -28,6 +28,7 @@ import { crmCommitmentPartyLabels } from '@/shared/utils/mappers';
 import type { CrmCommitmentParty } from '@/generated/prisma/enums';
 import { cancelCommitment, completeCommitment, postponeCommitment } from '../commitment-actions.server';
 import type { CommitmentItem } from '../types';
+import { completedMessage } from './completed-message';
 import { _PostponeMenu } from './_PostponeMenu';
 import { useFollowupAction } from './useFollowupAction';
 
@@ -60,7 +61,7 @@ export function _CommitmentsPanel({ commitments, onCreate, onEdit }: Props) {
             className="mt-0.5 h-5 w-5 shrink-0"
             aria-label="Completar compromiso"
             disabled={!canUpdate}
-            onClick={() => run(() => completeCommitment(c.id), 'Compromiso cumplido')}
+            onClick={() => run(() => completeCommitment(c.id), completedMessage)}
           />
         ) : (
           <Check className="mt-0.5 h-5 w-5 shrink-0 text-green-600" aria-label="Cumplido" />

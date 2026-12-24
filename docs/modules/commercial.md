@@ -1155,6 +1155,21 @@ Las mutaciones devuelven `ActionResult<T>` (`src/shared/utils/action-result.ts`)
 
 `modules/commercial/features/opportunities/actions.server.ts` (permiso `commercial.opportunities`: create → `createOpportunity`; update → `updateOpportunity`, `changeOpportunityStage`, `linkQuoteToOpportunity`, `unlinkQuoteFromOpportunity`; delete → `deleteOpportunity`). `changeOpportunityStage` usa un `updateMany` condicionado a `fromStage` (si cambió: "La oportunidad cambió de etapa; actualizá la página"), exige motivo al perder (y nota si es "Otro"), limpia `closedAt`/`lossReason`/`lossNote` al reabrir y devuelve `offerConversion` cuando se gana una oportunidad de un lead sin convertir. Los helpers compartidos `assertOpportunityOwner` y `advanceOnQuoteSent` (Contacto → Presupuesto enviado, nunca retrocede) están en `modules/commercial/shared/followup/opportunity-link.server.ts` y reciben el db/tx como primer argumento.
 
+### Secuencias (Fase 3): disparadores y detenciones
+
+El motor vive en `src/shared/lib/followup/sequences.server.ts`; cada llamada corre dentro de la `prisma.$transaction` del hecho que la dispara (el arranque y el avance toman un lock advisory).
+
+| Acción | Efecto en las secuencias |
+|---|---|
+| `updateQuoteStatus` → SENT | `autoStartSequence('QUOTE_SENT', { quoteId, leadId, contractorId, opportunityId })` |
+| `updateQuoteStatus` → ACCEPTED / REJECTED, presupuesto vencido (`checkExpiredQuotes`) | `stopSequenceRuns({ quoteId }, 'QUOTE_CLOSED')` |
+| `changeOpportunityStage` → WON / LOST | `stopSequenceRuns({ opportunityId }, 'OPPORTUNITY_CLOSED')` |
+| `createLead` | `autoStartSequence('LEAD_CREATED', { leadId })` |
+| `updateLeadStatus` → REJECTED | `stopSequenceRuns({ leadId }, 'LEAD_REJECTED')` |
+| `transferLeadFollowupToClient` | detiene los runs `LEAD_CREATED` (`LEAD_CONVERTED`) y pasa el resto de los runs ACTIVE al cliente |
+| `completeCommitment` | avanza el run; devuelve `{ nextStep: { dueDate, action } \| null }` y la UI muestra «Compromiso cumplido · próximo paso: <acción> el <fecha>» |
+| `cancelCommitment` del paso actual de un run ACTIVE | `stopSequenceRuns({ runId }, 'MANUAL')` |
+
 ### Oportunidades (Fase 2): tablero
 
 Ruta `/dashboard/company/commercial/opportunities` (ítem "Oportunidades" bajo "Seguimiento"; permiso `commercial.opportunities` view con redirect). Código en `modules/commercial/features/opportunities/board/`:

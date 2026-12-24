@@ -1,6 +1,7 @@
 import 'server-only';
 
 import type { Prisma } from '@/generated/prisma/client';
+import { stopSequenceRuns } from '@/shared/lib/followup/sequences.server';
 import { recordCrmEvent } from './events.server';
 
 /**
@@ -22,6 +23,10 @@ export async function transferLeadFollowupToClient(
   await tx.quote.updateMany({ where, data });
   await tx.crmOpportunity.updateMany({ where, data });
   await tx.contact.updateMany({ where: { leadId }, data: { leadId: null, contractorId } });
+
+  // La secuencia de lead nuevo termina con la conversión; el resto de los runs pasa al cliente
+  await stopSequenceRuns(tx, { companyId, where: { leadId, trigger: 'LEAD_CREATED' }, reason: 'LEAD_CONVERTED', createdBy });
+  await tx.crmSequenceRun.updateMany({ where: { companyId, leadId, status: 'ACTIVE' }, data });
 
   await recordCrmEvent(tx, {
     companyId,

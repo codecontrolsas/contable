@@ -11,6 +11,7 @@ import { lossReasonLabels, opportunityStageLabels } from '@/shared/utils/mappers
 import type { FollowupTarget } from '@/modules/commercial/shared/followup/types';
 import { resolveTargetIds } from '@/modules/commercial/shared/followup/target.server';
 import { recordCrmEvent } from '@/modules/commercial/shared/followup/events.server';
+import { stopSequenceRuns } from '@/shared/lib/followup/sequences.server';
 import { advanceOnQuoteSent } from '@/modules/commercial/shared/followup/opportunity-link.server';
 import { followupResult, requireCompanyId } from '@/modules/commercial/features/followup/helpers.server';
 import { revalidateFollowup } from '@/modules/commercial/features/followup/revalidate.server';
@@ -145,6 +146,9 @@ export async function changeOpportunityStage(
         summary,
         createdBy,
       });
+      if (data.stage === 'WON' || data.stage === 'LOST') {
+        await stopSequenceRuns(tx, { companyId, where: { opportunityId: id }, reason: 'OPPORTUNITY_CLOSED', createdBy });
+      }
     });
     revalidateFollowup(existing);
 

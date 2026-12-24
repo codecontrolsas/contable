@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const stopSequenceRuns = vi.fn(async () => 0);
+
 const db = {
   lead: { findFirst: vi.fn() },
   contractor: { findFirst: vi.fn() },
@@ -22,6 +24,7 @@ vi.mock('@/shared/lib/logger', () => ({ logger: { info: vi.fn(), error: vi.fn() 
 vi.mock('@/shared/lib/company', () => ({ getActiveCompanyId: vi.fn(async () => 'c1') }));
 vi.mock('@/shared/lib/current-user', () => ({ getCurrentUserId: vi.fn(async () => 'u1') }));
 vi.mock('@/shared/lib/permissions', () => ({ checkPermission: vi.fn(async () => undefined) }));
+vi.mock('@/shared/lib/followup/sequences.server', () => ({ stopSequenceRuns }));
 const { createOpportunity, changeOpportunityStage, linkQuoteToOpportunity } = await import('./actions.server');
 
 const baseInput = { name: 'Flota', currency: 'ARS' as const };
@@ -101,6 +104,22 @@ describe('changeOpportunityStage', () => {
     expect(db.crmActivity.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ systemEvent: 'OPPORTUNITY_WON', summary: 'Oportunidad ganada: Flota', opportunityId: 'o1' }),
     });
+  });
+
+  it('ganar o perder la oportunidad detiene sus secuencias en la misma transacción; mover de etapa no', async () => {
+    await changeOpportunityStage('o1', { stage: 'WON', fromStage: 'NEGOTIATION' });
+    expect(stopSequenceRuns).toHaveBeenCalledWith(db, {
+      companyId: 'c1',
+      where: { opportunityId: 'o1' },
+      reason: 'OPPORTUNITY_CLOSED',
+      createdBy: 'u1',
+    });
+    stopSequenceRuns.mockClear();
+    await changeOpportunityStage('o1', { stage: 'LOST', fromStage: 'NEGOTIATION', lossReason: 'PRICE' });
+    expect(stopSequenceRuns).toHaveBeenCalledTimes(1);
+    stopSequenceRuns.mockClear();
+    await changeOpportunityStage('o1', { stage: 'CONTACT', fromStage: 'NEGOTIATION' });
+    expect(stopSequenceRuns).not.toHaveBeenCalled();
   });
 
   it('WON sobre un cliente no ofrece la conversión', async () => {

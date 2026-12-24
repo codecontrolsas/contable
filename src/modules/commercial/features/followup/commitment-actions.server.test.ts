@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const autoStartSequence = vi.fn(async () => null);
+const stopSequenceRuns = vi.fn(async () => 0);
+const advanceSequenceOnCommitmentDone = vi.fn(async (): Promise<{ nextDueKey: string; action: string } | null> => null);
+
 const db = {
   contact: { findFirst: vi.fn(async () => ({ id: 'ct1' })) },
   quote: { findFirst: vi.fn(async () => ({ id: 'q1' })) },
@@ -19,6 +23,7 @@ vi.mock('@/shared/lib/logger', () => ({ logger: { info: vi.fn(), error: vi.fn() 
 vi.mock('@/shared/lib/company', () => ({ getActiveCompanyId: vi.fn(async () => 'c1') }));
 vi.mock('@/shared/lib/current-user', () => ({ getCurrentUserId: vi.fn(async () => 'u1') }));
 vi.mock('@/shared/lib/permissions', () => ({ checkPermission: vi.fn(async () => undefined) }));
+vi.mock('@/shared/lib/followup/sequences.server', () => ({ autoStartSequence, stopSequenceRuns, advanceSequenceOnCommitmentDone }));
 const { completeCommitment, postponeCommitment, cancelCommitment, updateCommitment } = await import('./commitment-actions.server');
 
 describe('completeCommitment', () => {
@@ -46,6 +51,59 @@ describe('completeCommitment', () => {
     db.crmCommitment.updateMany.mockResolvedValue({ count: 0 });
     await completeCommitment('cm1');
     expect(db.crmActivity.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('completeCommitment: secuencias', () => {
+  const step = { id: 'cm1', description: 'Llamar: x', status: 'PENDING', leadId: 'l1', contractorId: null, sequenceRunId: 'r1', sequenceStep: 1 };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    db.crmCommitment.findFirst.mockResolvedValue(step);
+    db.crmCommitment.updateMany.mockResolvedValue({ count: 1 });
+  });
+
+  it('devuelve el próximo paso cuando la secuencia avanza, en la misma transacción', async () => {
+    advanceSequenceOnCommitmentDone.mockResolvedValueOnce({ nextDueKey: '2026-12-28', action: 'WHATSAPP' });
+    await expect(completeCommitment('cm1')).resolves.toEqual({
+      ok: true,
+      data: { nextStep: { dueDate: '2026-12-28', action: 'WHATSAPP' } },
+    });
+    expect(advanceSequenceOnCommitmentDone).toHaveBeenCalledWith(
+      db,
+      expect.objectContaining({ companyId: 'c1', commitmentId: 'cm1', createdBy: 'u1', completedKey: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) })
+    );
+  });
+
+  it('sin secuencia (o al terminarla) nextStep es null', async () => {
+    await expect(completeCommitment('cm1')).resolves.toEqual({ ok: true, data: { nextStep: null } });
+  });
+
+  it('si otra llamada lo completó (count 0) no avanza la secuencia', async () => {
+    db.crmCommitment.updateMany.mockResolvedValue({ count: 0 });
+    await completeCommitment('cm1');
+    expect(advanceSequenceOnCommitmentDone).not.toHaveBeenCalled();
+  });
+});
+
+describe('cancelCommitment: secuencias', () => {
+  const step = { id: 'cm1', description: 'x', status: 'PENDING', leadId: 'l1', contractorId: null, sequenceRunId: 'r1', sequenceStep: 2 };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    db.crmCommitment.updateMany.mockResolvedValue({ count: 1 });
+  });
+
+  it('cancelar el paso actual de un run ACTIVE detiene el run con MANUAL en la misma transacción', async () => {
+    db.crmCommitment.findFirst.mockResolvedValue({ ...step, sequenceRun: { status: 'ACTIVE', currentStep: 2 } });
+    await cancelCommitment('cm1');
+    expect(stopSequenceRuns).toHaveBeenCalledWith(db, { companyId: 'c1', where: { runId: 'r1' }, reason: 'MANUAL', createdBy: 'u1' });
+  });
+
+  it('un compromiso sin secuencia o de un run ya cerrado no detiene nada', async () => {
+    db.crmCommitment.findFirst.mockResolvedValue({ ...step, sequenceRunId: null, sequenceStep: null, sequenceRun: null });
+    await cancelCommitment('cm1');
+    db.crmCommitment.findFirst.mockResolvedValue({ ...step, sequenceRun: { status: 'STOPPED', currentStep: 2 } });
+    await cancelCommitment('cm1');
+    expect(stopSequenceRuns).not.toHaveBeenCalled();
   });
 });
 
