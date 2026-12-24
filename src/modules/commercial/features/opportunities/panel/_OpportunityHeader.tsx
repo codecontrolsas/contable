@@ -82,6 +82,11 @@ export function _OpportunityHeader({ detail, stage, canUpdate, canDelete, onStag
             {target.kind === 'lead' ? 'Lead' : 'Cliente'}
           </Badge>
         )}
+        {detail.isRenewal && (
+          <Badge variant="secondary" className="shrink-0" data-testid="renewal-badge">
+            Renovación
+          </Badge>
+        )}
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">

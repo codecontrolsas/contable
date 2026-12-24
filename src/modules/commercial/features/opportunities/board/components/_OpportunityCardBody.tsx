@@ -24,6 +24,11 @@ export function _OpportunityCardBody({ card, onMarkWon }: Props) {
         </Badge>
       </div>
       <p className="text-sm font-medium leading-snug">{card.name}</p>
+      {card.isRenewal && (
+        <Badge variant="secondary" className="px-1.5 py-0 text-[10px]" data-testid="renewal-badge">
+          Renovación
+        </Badge>
+      )}
 
       {nextStep && (
         <div className="flex items-start gap-1.5 text-xs">

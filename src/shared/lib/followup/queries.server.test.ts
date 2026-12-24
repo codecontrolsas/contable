@@ -6,6 +6,7 @@ const db = {
   crmEmail: { findMany: vi.fn() },
   lead: { findMany: vi.fn() },
   quote: { findMany: vi.fn() },
+  crmSubscription: { findMany: vi.fn() },
 };
 const getOpportunityBoard = vi.fn();
 
@@ -31,6 +32,7 @@ describe('getFollowupOverview', () => {
     db.crmEmail.findMany.mockResolvedValue([]);
     db.lead.findMany.mockResolvedValue([]);
     db.quote.findMany.mockResolvedValue([]);
+    db.crmSubscription.findMany.mockResolvedValue([]);
     getOpportunityBoard.mockResolvedValue({ open: { CONTACT: [], QUOTE_SENT: [], NEGOTIATION: [] }, won: [], lost: [] });
   });
 
@@ -112,6 +114,7 @@ describe('getFollowupOverview: etiqueta de secuencia', () => {
     db.crmEmail.findMany.mockResolvedValue([]);
     db.lead.findMany.mockResolvedValue([]);
     db.quote.findMany.mockResolvedValue([]);
+    db.crmSubscription.findMany.mockResolvedValue([]);
     getOpportunityBoard.mockResolvedValue({ open: { CONTACT: [], QUOTE_SENT: [], NEGOTIATION: [] }, won: [], lost: [] });
   });
 
@@ -135,6 +138,7 @@ describe('getFollowupOverview: oportunidades y presupuestos', () => {
     db.crmEmail.findMany.mockResolvedValue([]);
     db.lead.findMany.mockResolvedValue([]);
     db.quote.findMany.mockResolvedValue([]);
+    db.crmSubscription.findMany.mockResolvedValue([]);
     getOpportunityBoard.mockResolvedValue({ open: { CONTACT: [], QUOTE_SENT: [], NEGOTIATION: [] }, won: [], lost: [] });
   });
   const ago = (days: number) => moment.utc(TODAY + 'T15:00:00Z').subtract(days, 'days').toDate();
@@ -234,5 +238,42 @@ describe('getFollowupOverview: oportunidades y presupuestos', () => {
         }),
       })
     );
+  });
+});
+
+describe('getFollowupOverview: abonos por vencer', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    db.crmCommitment.findMany.mockResolvedValue([]);
+    db.crmEmail.findMany.mockResolvedValue([]);
+    db.lead.findMany.mockResolvedValue([]);
+    db.quote.findMany.mockResolvedValue([]);
+    db.crmSubscription.findMany.mockResolvedValue([]);
+    getOpportunityBoard.mockResolvedValue({ open: { CONTACT: [], QUOTE_SENT: [], NEGOTIATION: [] }, won: [], lost: [] });
+  });
+  const contractor = { id: 'k1', name: 'Cliente SA' };
+  const sub = (id: string, end: string, opportunities: { id: string }[] = []) => ({
+    id, name: 'Abono ' + id, endDate: new Date(end + 'T00:00:00.000Z'), contractor, opportunities,
+  });
+
+  it('arma el abono a 10 días y el vencido con renovación abierta, por vencimiento; excluye el vencido sin renovación', async () => {
+    db.crmSubscription.findMany.mockResolvedValue([
+      sub('vencido', '2026-12-20', [{ id: 'op1' }]),
+      sub('noRenovado', '2026-12-10'),
+      sub('en10', '2027-01-02', [{ id: 'op2' }]),
+      sub('hoy', TODAY),
+    ]);
+    const r = await getFollowupOverview('c1', TODAY);
+    expect(r.subscriptionsDue).toEqual([
+      { id: 'vencido', name: 'Abono vencido', client: { kind: 'client', id: 'k1', name: 'Cliente SA' }, endDate: '2026-12-20', renewalOpportunityId: 'op1', overdue: true },
+      { id: 'hoy', name: 'Abono hoy', client: { kind: 'client', id: 'k1', name: 'Cliente SA' }, endDate: TODAY, renewalOpportunityId: null, overdue: false },
+      { id: 'en10', name: 'Abono en10', client: { kind: 'client', id: 'k1', name: 'Cliente SA' }, endDate: '2027-01-02', renewalOpportunityId: 'op2', overdue: false },
+    ]);
+  });
+
+  it('solo pide abonos vigentes de la empresa que vencen dentro del aviso', async () => {
+    await getFollowupOverview('c1', TODAY);
+    const { where } = db.crmSubscription.findMany.mock.calls[0][0];
+    expect(where).toEqual({ companyId: 'c1', status: 'ACTIVE', endDate: { lte: new Date('2027-01-22T00:00:00.000Z') } });
   });
 });

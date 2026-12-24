@@ -10,6 +10,7 @@ const base: OpportunityCard = {
   target: { kind: 'client', id: 'c1', name: 'Transportes Ñandú SA' },
   nextStep: null,
   nextStepTag: null,
+  isRenewal: false,
   isOverdue: false,
   isToday: false,
   stalled: null,

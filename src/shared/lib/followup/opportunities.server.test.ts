@@ -18,6 +18,7 @@ const opp = (id: string, extra: Record<string, unknown> = {}) => ({
   expectedCloseDate: null,
   stageChangedAt: new Date('2026-12-20T12:00:00Z'),
   closedAt: null,
+  subscriptionId: null,
   lead,
   contractor: null,
   commitments: [],
@@ -47,6 +48,18 @@ describe('nextStepTag', () => {
     db.crmOpportunity.findMany.mockResolvedValue([opp('a', { commitments: due('2026-12-30') }), opp('b')]);
     const board = await getOpportunityBoard('c1', TODAY);
     expect(board.open.CONTACT.map((c) => c.nextStepTag)).toEqual([null, null]);
+  });
+});
+
+describe('isRenewal', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it('es true con subscriptionId y false sin él', async () => {
+    db.crmOpportunity.findMany.mockResolvedValue([opp('a', { subscriptionId: 's1' }), opp('b')]);
+    const board = await getOpportunityBoard('c1', TODAY);
+    expect(Object.fromEntries(board.open.CONTACT.map((c) => [c.id, c.isRenewal]))).toEqual({ a: true, b: false });
   });
 });
 

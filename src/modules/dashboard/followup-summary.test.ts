@@ -22,6 +22,7 @@ const overview = (o: Partial<FollowupOverview>): FollowupOverview => ({
   stalledOpportunities: [],
   quotesNoReply: [],
   quotesExpiring: [],
+  subscriptionsDue: [],
   ...o,
 });
 

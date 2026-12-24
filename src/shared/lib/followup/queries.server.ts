@@ -3,7 +3,13 @@ import 'server-only';
 import type { Prisma } from '@/generated/prisma/client';
 import type { CrmEmailStatus, Currency, LeadStatus, CrmCommitmentParty, QuoteStatus } from '@/generated/prisma/enums';
 import { prisma } from '@/shared/lib/prisma';
-import { ACTIVE_LEAD_STATUSES, NO_REPLY_AFTER_DAYS, QUOTE_EXPIRING_DAYS, QUOTE_NO_REPLY_DAYS } from './constants';
+import {
+  ACTIVE_LEAD_STATUSES,
+  NO_REPLY_AFTER_DAYS,
+  QUOTE_EXPIRING_DAYS,
+  QUOTE_NO_REPLY_DAYS,
+  RENEWAL_NOTICE_DAYS,
+} from './constants';
 import { addDaysKey, classifyDue, dateFromKey, dateKey, todayKey } from './dates';
 import { getOpportunityBoard, type OpportunityCard } from './opportunities.server';
 import { commitmentSequenceSelect, commitmentSequenceTag } from './sequence-tag';
@@ -60,6 +66,18 @@ export type FollowupOverview = {
   stalledOpportunities: OpportunityCard[];
   quotesNoReply: QuoteRow[];
   quotesExpiring: QuoteRow[];
+  subscriptionsDue: SubscriptionDueRow[];
+};
+
+export type SubscriptionDueRow = {
+  id: string;
+  name: string;
+  client: FollowupTargetRef;
+  /** 'YYYY-MM-DD' */
+  endDate: string;
+  renewalOpportunityId: string | null;
+  /** Ya venció y su renovación sigue abierta */
+  overdue: boolean;
 };
 
 type Owner = { lead: { id: string; name: string } | null; contractor: { id: string; name: string } | null };
@@ -86,7 +104,7 @@ export async function getFollowupOverview(companyId: string, today: string = tod
   // Cotas laxas en la consulta (el día de envío es >= issueDate); el filtro fino es por clave de día
   const quoteSentBefore = dateFromKey(addDaysKey(today, -QUOTE_NO_REPLY_DAYS + 1));
 
-  const [commitments, emails, leads, board, quotes] = await Promise.all([
+  const [commitments, emails, leads, board, quotes, subscriptions] = await Promise.all([
     prisma.crmCommitment.findMany({
       where: { companyId, status: 'PENDING', AND: [visible] },
       select: { id: true, description: true, party: true, dueDate: true, ...commitmentSequenceSelect, ...ownerSelect },
@@ -140,11 +158,28 @@ export async function getFollowupOverview(companyId: string, today: string = tod
         ...ownerSelect,
       },
     }),
+    // Abonos vigentes que vencen dentro del aviso o ya vencieron (los vencidos solo cuentan con renovación abierta)
+    prisma.crmSubscription.findMany({
+      where: { companyId, status: 'ACTIVE', endDate: { lte: dateFromKey(addDaysKey(today, RENEWAL_NOTICE_DAYS)) } },
+      orderBy: { endDate: 'asc' },
+      select: {
+        id: true,
+        name: true,
+        endDate: true,
+        contractor: { select: { id: true, name: true } },
+        opportunities: {
+          where: { stage: { notIn: ['WON', 'LOST'] } },
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+          select: { id: true },
+        },
+      },
+    }),
   ]);
 
   const overview: FollowupOverview = {
     overdue: [], today: [], upcoming: [], waitingOnThem: [], emailsToSend: [], emailsNoReply: [], leadsWithoutNextStep: [],
-    stalledOpportunities: [], quotesNoReply: [], quotesExpiring: [],
+    stalledOpportunities: [], quotesNoReply: [], quotesExpiring: [], subscriptionsDue: [],
   };
 
   for (const c of commitments) {
@@ -198,5 +233,21 @@ export async function getFollowupOverview(companyId: string, today: string = tod
   }
   overview.quotesNoReply.sort((a, b) => a.sentOn.localeCompare(b.sentOn));
   overview.quotesExpiring.sort((a, b) => (a.expirationDate ?? '').localeCompare(b.expirationDate ?? ''));
+
+  for (const s of subscriptions) {
+    const endDate = dateKey(s.endDate);
+    const renewalOpportunityId = s.opportunities[0]?.id ?? null;
+    const overdue = endDate < today;
+    if (overdue && !renewalOpportunityId) continue;
+    overview.subscriptionsDue.push({
+      id: s.id,
+      name: s.name,
+      client: { kind: 'client', id: s.contractor.id, name: s.contractor.name },
+      endDate,
+      renewalOpportunityId,
+      overdue,
+    });
+  }
+  overview.subscriptionsDue.sort((a, b) => a.endDate.localeCompare(b.endDate));
   return overview;
 }

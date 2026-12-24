@@ -37,6 +37,8 @@ export type OpportunityCard = {
   expectedCloseDate: string | null;
   /** ISO 8601 */
   closedAt: string | null;
+  /** Es la renovación de un abono */
+  isRenewal: boolean;
 };
 
 export type OpportunityBoard = {
@@ -55,6 +57,7 @@ export const opportunityCardSelect = {
   expectedCloseDate: true,
   stageChangedAt: true,
   closedAt: true,
+  subscriptionId: true,
   lead: { select: { id: true, name: true } },
   contractor: { select: { id: true, name: true } },
   commitments: {
@@ -83,6 +86,7 @@ type CardRow = {
   expectedCloseDate: Date | null;
   stageChangedAt: Date;
   closedAt: Date | null;
+  subscriptionId: string | null;
   lead: { id: string; name: string } | null;
   contractor: { id: string; name: string } | null;
   commitments: ({ id: string; description: string; dueDate: Date } & CommitmentSequenceRow)[];
@@ -128,6 +132,7 @@ export function toOpportunityCard(row: CardRow, today: string): OpportunityCard 
     }),
     expectedCloseDate: row.expectedCloseDate ? dateKey(row.expectedCloseDate) : null,
     closedAt: row.closedAt ? row.closedAt.toISOString() : null,
+    isRenewal: row.subscriptionId != null,
   };
 }
 
