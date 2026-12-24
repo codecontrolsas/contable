@@ -82,6 +82,15 @@ describe('contactos de una empresa', () => {
     expect(db.contact.update).not.toHaveBeenCalled();
   });
 
+  it('updateEntityContact con campos vacíos los guarda como null', async () => {
+    db.contact.findFirst.mockResolvedValue(owned);
+    await updateEntityContact('ct1', { firstName: 'Ana', lastName: 'Paz', email: '', phone: '', position: '' });
+    expect(db.contact.update).toHaveBeenCalledWith({
+      where: { id: 'ct1' },
+      data: { firstName: 'Ana', lastName: 'Paz', email: null, phone: null, position: null },
+    });
+  });
+
   it('setPrimaryContact desmarca los demás de la misma empresa y marca el elegido', async () => {
     db.contact.findFirst.mockResolvedValue(owned);
     await setPrimaryContact('ct1');

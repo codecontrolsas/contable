@@ -88,10 +88,19 @@ export async function addEntityContact(target: FollowupTarget, input: EntityCont
 export async function updateEntityContact(id: string, input: EntityContactInput): Promise<void> {
   await checkPermission('commercial.contacts', 'update', { redirect: true });
   try {
-    const { isPrimary: _ignored, ...data } = entityContactSchema.parse(input);
+    const data = entityContactSchema.omit({ isPrimary: true }).parse(input);
     const companyId = await requireCompanyId();
     const contact = await findOwned(id, companyId);
-    await prisma.contact.update({ where: { id: contact.id }, data });
+    await prisma.contact.update({
+      where: { id: contact.id },
+      data: {
+        firstName: data.firstName,
+        lastName: data.lastName,
+        email: data.email ?? null,
+        phone: data.phone ?? null,
+        position: data.position ?? null,
+      },
+    });
     revalidateContacts(contact);
   } catch (error) {
     rethrowFollowupError(error, 'Error al actualizar el contacto', { id });
