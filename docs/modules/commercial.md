@@ -1163,6 +1163,13 @@ Ruta `/dashboard/company/commercial/opportunities` (ítem "Oportunidades" bajo "
 - `_OpportunityFollowup` (solo con `commercial.followup` view; los botones Actividad / Compromiso / Correo, con create) reutiliza `_CommitmentsPanel` (Completar / Posponer) y `_Timeline` de la Fase 1 con el historial filtrado por la oportunidad.
 - `_OpportunityQuotes` (solo con `commercial.quotes` view) lista los presupuestos vinculados y permite "Vincular presupuesto" (`_LinkQuoteDialog`, presupuestos de la empresa sin oportunidad) o desvincular.
 - Los diálogos de Actividad, Compromiso y Correo de la Fase 1 aceptan `opportunities: { id, name }[]` y `defaultOpportunityId` y muestran el campo opcional "Oportunidad" (`_OpportunitySelect`) solo si hay opciones. La preselección es `pickDefaultOpportunity` (`modules/commercial/shared/followup/default-opportunity.ts`): la indicada; si no, la única opción; si no, vacío. Al editar un registro se conserva su oportunidad actual.
+
+### Oportunidades (Fase 2): fichas y presupuesto
+
+- **Ficha del lead y del cliente.** `FollowupSection` trae `getEntityOpportunities(target)` solo con `commercial.opportunities` view (sin permiso la sección no aparece) y se lo pasa a `_FollowupWorkspace`, que muestra el panel "Oportunidades" (`opportunities/entity/_EntityOpportunitiesPanel`): abiertas con etapa y próximo paso, cerradas colapsadas, "Nueva oportunidad" (`_OpportunityFormDialog` con `target` fijo; requiere create). Tocar una abre `_OpportunitySheet`; al guardar o cerrar el panel se hace `router.refresh()` para actualizar la ficha.
+- **Historial.** El selector "Todas / <oportunidad>" (`followup/components/_OpportunityFilter`) filtra en el cliente las actividades ya cargadas por `opportunityId` (el filtro de servidor `getEntityFollowup(target, { opportunityId })` lo usa el panel de la oportunidad). Los diálogos de Actividad, Compromiso y Correo reciben las oportunidades **abiertas** y, si hay una oportunidad elegida en el selector, se abren con ella.
+- **Presupuesto.** `_QuoteForm` suma el campo opcional "Oportunidad" (`quotes/create/components/_QuoteOpportunityField`) cuando hay lead o cliente elegido. Sus opciones vienen de `getOpportunitiesForQuote(target, currentOpportunityId?)` (`quotes/create/helpers.server.ts`: `commercial.quotes` view y, sin redirigir, `commercial.opportunities` view; devuelve `null` si no puede verlas y el campo se oculta). Lista las abiertas del destinatario más la ya vinculada al editar; se limpia al cambiar de destinatario. `createQuote`/`updateQuote` validan la pertenencia con `assertOpportunityOwner`.
+
 - Gancho para el panel lateral: `_Board` recibe `onOpen(id)`; sin él las tarjetas no son clicables.
 
 

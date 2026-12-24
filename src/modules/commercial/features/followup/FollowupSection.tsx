@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 import { checkPermission } from '@/shared/lib/permissions';
 import { getEntityContacts } from '@/modules/commercial/features/contacts/entity';
+import { getEntityOpportunities } from '@/modules/commercial/features/opportunities/queries.server';
 import type { FollowupTarget } from '@/modules/commercial/shared/followup/types';
 import { _FollowupWorkspace } from './components/_FollowupWorkspace';
 import { getEntityFollowup, getFollowupQuoteOptions } from './queries.server';
@@ -21,10 +22,13 @@ export async function FollowupSection({ target, contactsSlot, asideSlot }: Props
   const canSeeContacts = (await checkPermission('commercial.contacts', 'view')).allowed;
   const canSeeQuotes = (await checkPermission('commercial.quotes', 'view')).allowed;
 
-  const [data, contacts, quotes] = await Promise.all([
+  const canSeeOpportunities = (await checkPermission('commercial.opportunities', 'view')).allowed;
+
+  const [data, contacts, quotes, opportunities] = await Promise.all([
     getEntityFollowup(target),
     canSeeContacts ? getEntityContacts(target) : Promise.resolve([]),
     canSeeQuotes ? getFollowupQuoteOptions(target) : Promise.resolve([]),
+    canSeeOpportunities ? getEntityOpportunities(target) : Promise.resolve(null),
   ]);
 
   return (
@@ -33,6 +37,7 @@ export async function FollowupSection({ target, contactsSlot, asideSlot }: Props
       data={data}
       contacts={contacts}
       quotes={quotes}
+      opportunities={opportunities}
       contactsSlot={contactsSlot}
       asideSlot={asideSlot}
     />
