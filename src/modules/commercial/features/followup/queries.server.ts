@@ -22,11 +22,18 @@ const toContactRef = (contact: ContactRow) =>
 const iso = (date: Date | null) => (date ? date.toISOString() : null);
 
 /** Historial, compromisos y correos de un lead o cliente, listos para el cliente (sin Date de @db.Date). */
-export async function getEntityFollowup(target: FollowupTarget): Promise<EntityFollowup> {
+export async function getEntityFollowup(
+  target: FollowupTarget,
+  opts: { opportunityId?: string } = {}
+): Promise<EntityFollowup> {
   await checkPermission('commercial.followup', 'view', { redirect: true });
   try {
     const companyId = await requireCompanyId();
-    const owner = { companyId, ...targetWhere(target) };
+    const owner = {
+      companyId,
+      ...targetWhere(target),
+      ...(opts.opportunityId ? { opportunityId: opts.opportunityId } : {}),
+    };
     const doneSince = moment().subtract(DONE_WINDOW_DAYS, 'days').toDate();
 
     const [activities, commitments, emails] = await Promise.all([
@@ -34,7 +41,7 @@ export async function getEntityFollowup(target: FollowupTarget): Promise<EntityF
         where: owner,
         select: {
           id: true, type: true, systemEvent: true, occurredAt: true, summary: true, agreements: true,
-          contactId: true, contact: contactSelect,
+          contactId: true, contact: contactSelect, opportunityId: true,
         },
         orderBy: { occurredAt: 'desc' },
         take: ACTIVITY_LIMIT,
@@ -43,7 +50,7 @@ export async function getEntityFollowup(target: FollowupTarget): Promise<EntityF
         where: { ...owner, OR: [{ status: 'PENDING' }, { status: 'DONE', completedAt: { gte: doneSince } }] },
         select: {
           id: true, description: true, party: true, dueDate: true, status: true, completedAt: true,
-          contactId: true, contact: contactSelect, emailId: true,
+          contactId: true, contact: contactSelect, emailId: true, opportunityId: true,
         },
         orderBy: { dueDate: 'asc' },
       }),
@@ -51,7 +58,7 @@ export async function getEntityFollowup(target: FollowupTarget): Promise<EntityF
         where: { ...owner, status: { not: 'DISCARDED' } },
         select: {
           id: true, toEmail: true, subject: true, body: true, status: true, sendOn: true, sentAt: true,
-          repliedAt: true, replySummary: true, contactId: true, contact: contactSelect, quoteId: true, createdAt: true,
+          repliedAt: true, replySummary: true, contactId: true, contact: contactSelect, quoteId: true, opportunityId: true, createdAt: true,
         },
         orderBy: { createdAt: 'desc' },
       }),

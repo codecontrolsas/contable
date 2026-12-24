@@ -6,5 +6,14 @@ export {
   linkQuoteToOpportunity,
   unlinkQuoteFromOpportunity,
 } from './actions.server';
+export { getBoard, getOpportunityDetail, getEntityOpportunities, getOpportunityOwnerOptions } from './queries.server';
+export type {
+  EntityOpportunities,
+  OpportunityBoard,
+  OpportunityCard,
+  OpportunityDetail,
+  OpportunityQuote,
+  OwnerOption,
+} from './types';
 export { opportunityInputSchema, stageChangeSchema } from './validators';
 export type { OpportunityInput, StageChangeInput } from './validators';
