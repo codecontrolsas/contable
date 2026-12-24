@@ -222,6 +222,12 @@ export const DEFAULT_INDICATOR_IDS: IndicatorId[] = INDICATOR_IDS.filter((id) =>
 
 const CURRENCY_ORDER: Currency[] = ['ARS', 'USD'];
 
+/** Las monedas desconocidas van después de las conocidas. */
+const currencyRank = (currency: Currency): number => {
+  const idx = CURRENCY_ORDER.indexOf(currency);
+  return idx === -1 ? 99 : idx;
+};
+
 /** Suma por moneda, sin mezclar. Ignora montos nulos; una entrada por moneda presente, ARS primero. */
 export function sumByCurrency(rows: { amount: number | null; currency: Currency }[]): { currency: Currency; amount: number }[] {
   const totals = new Map<Currency, number>();
@@ -231,7 +237,7 @@ export function sumByCurrency(rows: { amount: number | null; currency: Currency 
   }
   return [...totals.entries()]
     .map(([currency, amount]) => ({ currency, amount: Math.round(amount * 100) / 100 }))
-    .sort((a, b) => CURRENCY_ORDER.indexOf(a.currency) - CURRENCY_ORDER.indexOf(b.currency));
+    .sort((a, b) => currencyRank(a.currency) - currencyRank(b.currency));
 }
 
 /** Promedio con 1 decimal; null si no hay valores. */

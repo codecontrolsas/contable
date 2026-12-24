@@ -151,6 +151,53 @@ describe('getCrmReport', () => {
     expect(value.percent).toBe(25);
   });
 
+  describe('indicadores de eficiencia y motivos', () => {
+    const closedOpp = (id: string, stage: string, over: object = {}) => ({
+      id, name: id, stage, amount: null, currency: 'ARS', lossReason: null, subscriptionId: null, quotes: [],
+      createdAt: d('2026-12-01T15:00:00Z'), closedAt: d('2026-12-10T15:00:00Z'), ...owner, ...over,
+    });
+
+    it('acciones por conversión: promedio de acciones de venta del lead hasta que se convirtió', async () => {
+      db.lead.findMany.mockResolvedValue([
+        { id: 'l1', name: 'Lead Uno', convertedAt: d('2026-12-10T15:00:00Z'), convertedToClientId: 'k1' },
+      ]);
+      const act = (id: string, occurredAt: string) => ({
+        id, type: 'CALL', occurredAt: d(occurredAt), quoteId: null, opportunityId: null, leadId: 'l1',
+      });
+      db.crmActivity.findMany.mockResolvedValue([act('1', '2026-12-03T15:00:00Z'), act('2', '2026-12-05T15:00:00Z')]);
+      db.crmEmail.findMany.mockResolvedValue([{ sentAt: d('2026-12-06T15:00:00Z'), opportunityId: null, leadId: 'l1' }]);
+      const [value] = (await report(['actions_per_conversion'])).values;
+      expect(value.average).toBe(3);
+    });
+
+    it('días para ganar: promedio de días entre la creación y el cierre de las ganadas', async () => {
+      db.crmOpportunity.findMany.mockResolvedValue([
+        closedOpp('o1', 'WON'),
+        closedOpp('o2', 'WON', { createdAt: d('2026-12-05T15:00:00Z'), closedAt: d('2026-12-07T15:00:00Z') }),
+        closedOpp('o3', 'LOST', { lossReason: 'PRICE' }),
+      ]);
+      const [value] = (await report(['days_to_win'])).values;
+      // o1: 9 días, o2: 2 días (la perdida no cuenta)
+      expect(value.average).toBe(5.5);
+    });
+
+    it('motivos de pérdida: cuenta por motivo, mayor primero, y "Sin motivo" cuando falta', async () => {
+      db.crmOpportunity.findMany.mockResolvedValue([
+        closedOpp('o1', 'LOST', { lossReason: 'PRICE' }),
+        closedOpp('o2', 'LOST', { lossReason: 'PRICE' }),
+        closedOpp('o3', 'LOST', { lossReason: 'COMPETITOR' }),
+        closedOpp('o4', 'LOST'),
+        closedOpp('o5', 'WON'),
+      ]);
+      const [value] = (await report(['loss_reasons'])).values;
+      expect(value.breakdown).toEqual([
+        { label: 'Precio', count: 2 },
+        { label: 'Competencia', count: 1 },
+        { label: 'Sin motivo', count: 1 },
+      ]);
+    });
+  });
+
   it('acciones por negocio ganado: promedio sobre lo vinculado a cada oportunidad', async () => {
     const won = (id: string) => ({
       id, name: id, stage: 'WON', amount: null, currency: 'ARS', lossReason: null, subscriptionId: null, quotes: [],
@@ -212,7 +259,7 @@ describe('getCrmReport', () => {
 
     it.each([
       ['preset desconocido', { preset: 'next_decade', indicators: ['calls'] }],
-            ['rango sin fechas', { preset: 'range', indicators: ['calls'] }],
+      ['rango sin fechas', { preset: 'range', indicators: ['calls'] }],
       ['fecha mal formada', { preset: 'range', range: { from: '2026-1-01', to: '2026-12-31' }, indicators: ['calls'] }],
       ['fecha inexistente', { preset: 'range', range: { from: '2026-02-30', to: '2026-12-31' }, indicators: ['calls'] }],
       ['rango de más de 3 años', { preset: 'range', range: { from: '2020-01-01', to: '2026-12-31' }, indicators: ['calls'] }],
@@ -265,6 +312,31 @@ describe('getIndicatorDetail', () => {
   it('un indicador de foto de hoy no tiene tendencia', async () => {
     const detail = await getIndicatorDetail('leads_unattended', { preset: 'this_month' });
     expect(detail.trend).toBeNull();
+  });
+
+  describe('presupuestos sin respuesta', () => {
+    const sentQuote = {
+      id: 'q1', number: 'P-0001', status: 'SENT', total: '100', currency: 'ARS', issueDate: d('2026-12-01T15:00:00Z'),
+      expirationDate: null, crmActivities: [{ occurredAt: d('2026-12-01T15:00:00Z') }], ...owner,
+    };
+
+    it('con permiso de ver presupuestos lista los presupuestos', async () => {
+      vi.mocked(checkPermission).mockResolvedValue({ allowed: true });
+      db.quote.findMany.mockResolvedValue([sentQuote]);
+      const detail = await getIndicatorDetail('quotes_no_reply', { preset: 'this_month' });
+      expect(detail.rows).toHaveLength(1);
+      expect(detail.rows[0].label).toBe('Presupuesto P-0001');
+    });
+
+    it('sin permiso de ver presupuestos no lista filas, pero el conteo del indicador se mantiene', async () => {
+      vi.mocked(checkPermission).mockImplementation(async (module: string) => ({ allowed: module !== 'commercial.quotes' }));
+      db.quote.findMany.mockResolvedValue([sentQuote]);
+      const detail = await getIndicatorDetail('quotes_no_reply', { preset: 'this_month' });
+      expect(detail.rows).toEqual([]);
+      expect(checkPermission).toHaveBeenCalledWith('commercial.quotes', 'view');
+      const [value] = (await report(['quotes_no_reply'])).values;
+      expect(value.count).toBe(1);
+    });
   });
 
   it('rechaza un período inválido', async () => {

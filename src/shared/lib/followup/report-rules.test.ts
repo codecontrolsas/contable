@@ -122,6 +122,14 @@ describe('sumByCurrency', () => {
       { currency: 'USD', amount: 1500 },
     ]);
   });
+  it('una moneda desconocida va después de ARS y USD', () => {
+    const rows = [
+      { amount: 7, currency: 'EUR' },
+      { amount: 5, currency: 'USD' },
+      { amount: 3, currency: 'ARS' },
+    ] as unknown as Parameters<typeof sumByCurrency>[0];
+    expect(sumByCurrency(rows).map((r) => r.currency)).toEqual(['ARS', 'USD', 'EUR']);
+  });
   it('sin filas devuelve vacío; solo una moneda, solo esa', () => {
     expect(sumByCurrency([])).toEqual([]);
     expect(sumByCurrency([{ amount: 5, currency: 'USD' }])).toEqual([{ currency: 'USD', amount: 5 }]);

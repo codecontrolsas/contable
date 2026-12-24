@@ -113,7 +113,12 @@ export async function getIndicatorDetail(
 
     if (isSnapshot(id)) {
       const data = await loadSnapshotData(companyId, new Set([id]));
-      return { rows: computeSnapshotIndicator(id, data).rows, trend: null };
+      const computed = computeSnapshotIndicator(id, data);
+      // Los presupuestos sin respuesta cuentan para todos, pero listarlos exige poder ver presupuestos
+      if (id === 'quotes_no_reply' && !(await checkPermission('commercial.quotes', 'view')).allowed) {
+        return { rows: [], trend: null };
+      }
+      return { rows: computed.rows, trend: null };
     }
 
     const months = trendMonths(period);
