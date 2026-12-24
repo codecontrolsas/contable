@@ -5,6 +5,7 @@ import { checkPermission } from '@/shared/lib/permissions';
 import { prisma } from '@/shared/lib/prisma';
 import { UserFacingError, type ActionResult } from '@/shared/utils/action-result';
 import type { FollowupTarget } from '@/modules/commercial/shared/followup/types';
+import { promoteOldestContact } from '@/modules/commercial/shared/followup/contact-link.server';
 import { resolveTargetIds, targetWhere } from '@/modules/commercial/shared/followup/target.server';
 import { followupResult, requireCompanyId, rethrowFollowupError } from '@/modules/commercial/features/followup/helpers.server';
 import { entityContactSchema, type EntityContact, type EntityContactInput } from './validators';
@@ -131,13 +132,7 @@ export async function unlinkEntityContact(id: string): Promise<ActionResult<void
         where: { id: contact.id },
         data: { leadId: null, contractorId: null, isPrimary: false },
       });
-      if (!contact.isPrimary) return;
-      const next = await tx.contact.findFirst({
-        where: { companyId, isActive: true, ...ownerWhere(contact), id: { not: contact.id } },
-        select: { id: true },
-        orderBy: { createdAt: 'asc' },
-      });
-      if (next) await tx.contact.update({ where: { id: next.id }, data: { isPrimary: true } });
+      if (contact.isPrimary) await promoteOldestContact(tx, { companyId, owner: contact, excludeId: contact.id });
     });
     revalidateContacts(contact);
   }, 'Error al desvincular el contacto', { id });
