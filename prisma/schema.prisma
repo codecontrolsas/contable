@@ -1205,7 +1205,7 @@ model Contractor {
   vehicleAllocations  ContractorVehicle[]
   employeeAllocations ContractorEmployee[]
   convertedFromLeads  Lead[]
-  contact             Contact?
+  contacts            Contact[]
   quotes              Quote[]
   salesInvoices       SalesInvoice[]
   receipts            Receipt[]
@@ -1306,7 +1306,7 @@ model Lead {
   convertedToClient   Contractor? @relation(fields: [convertedToClientId], references: [id])
 
   // Contacto principal del lead
-  contact Contact?
+  contacts Contact[]
   quotes  Quote[]
 
   @@unique([companyId, taxId])
@@ -1322,6 +1322,7 @@ model Contact {
   phone     String?
   position  String? // Cargo en la empresa
   isActive  Boolean  @default(true) @map("is_active")
+  isPrimary Boolean  @default(false) @map("is_primary")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -1330,11 +1331,13 @@ model Contact {
   company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   // Un contacto pertenece a un cliente O a un lead (no ambos)
-  contractorId String?     @unique @map("contractor_id") @db.Uuid
+  contractorId String?     @map("contractor_id") @db.Uuid
   contractor   Contractor? @relation(fields: [contractorId], references: [id])
-  leadId       String?     @unique @map("lead_id") @db.Uuid
+  leadId       String?     @map("lead_id") @db.Uuid
   lead         Lead?       @relation(fields: [leadId], references: [id])
 
+  @@index([leadId])
+  @@index([contractorId])
   @@map("contacts")
 }
 

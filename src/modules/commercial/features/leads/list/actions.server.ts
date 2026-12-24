@@ -62,7 +62,10 @@ export async function getLeads(params: GetLeadsParams = {}) {
           notes: true,
           convertedAt: true,
           createdAt: true,
-          contact: {
+          contacts: {
+            where: { isActive: true },
+            orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+            take: 1,
             select: {
               id: true,
               firstName: true,
@@ -87,7 +90,7 @@ export async function getLeads(params: GetLeadsParams = {}) {
     ]);
 
     return {
-      data: leads,
+      data: leads.map(({ contacts, ...lead }) => ({ ...lead, contact: contacts[0] ?? null })),
       pagination: {
         page,
         pageSize,
@@ -113,7 +116,11 @@ export async function getLeadById(id: string) {
     const lead = await prisma.lead.findFirst({
       where: { id, companyId },
       include: {
-        contact: true,
+        contacts: {
+          where: { isActive: true },
+          orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+          take: 1,
+        },
         convertedToClient: {
           select: {
             id: true,
@@ -124,7 +131,8 @@ export async function getLeadById(id: string) {
     });
 
     if (!lead) throw new Error('Lead no encontrado');
-    return lead;
+    const { contacts, ...rest } = lead;
+    return { ...rest, contact: contacts[0] ?? null };
   } catch (error) {
     logger.error('Error getting lead by id', { data: { error, id } });
     throw error instanceof Error ? error : new Error('Error al obtener el lead');
@@ -194,10 +202,9 @@ export async function createLead(input: CreateLeadInput) {
   if (!companyId) throw new Error('No hay empresa activa');
 
   try {
-    // Si se proporciona contactId, vincular el contacto existente
-    // Si se proporciona contact, crear uno nuevo
+    // Contacto nuevo: se crea como principal. Contacto existente: se vincula al terminar.
     const contactData = input.contactId
-      ? { connect: { id: input.contactId } }
+      ? undefined
       : input.contact
         ? {
             create: {
@@ -207,6 +214,7 @@ export async function createLead(input: CreateLeadInput) {
               email: input.contact.email || null,
               phone: input.contact.phone || null,
               position: input.contact.position || null,
+              isPrimary: true,
             },
           }
         : undefined;
@@ -220,10 +228,17 @@ export async function createLead(input: CreateLeadInput) {
         phone: input.phone || null,
         address: input.address || null,
         notes: input.notes || null,
-        contact: contactData,
+        contacts: contactData,
       },
       select: { id: true },
     });
+
+    if (input.contactId) {
+      await prisma.contact.update({
+        where: { id: input.contactId },
+        data: { leadId: lead.id, isPrimary: true },
+      });
+    }
 
     revalidatePath('/dashboard/company/commercial/leads');
     revalidatePath('/dashboard/company/commercial/contacts');
@@ -250,48 +265,67 @@ export async function updateLead(id: string, input: UpdateLeadInput) {
   try {
     const existing = await prisma.lead.findFirst({
       where: { id, companyId },
-      select: { id: true, contact: { select: { id: true } } },
+      select: {
+        id: true,
+        contacts: {
+          where: { isActive: true },
+          orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+          take: 1,
+          select: { id: true },
+        },
+      },
     });
 
     if (!existing) throw new Error('Lead no encontrado');
 
-    // Determinar la operación de contacto
-    let contactData;
-    if (input.unlinkContact && existing.contact) {
-      // Desvincular el contacto actual (solo desvincula, no elimina)
-      contactData = { disconnect: true };
+    const primaryContact = existing.contacts[0] ?? null;
+
+    // El contacto principal es el que ven las pantallas; los demás quedan intactos
+    if (input.unlinkContact && primaryContact) {
+      // Desvincular el principal (solo desvincula, no elimina)
+      await prisma.contact.update({
+        where: { id: primaryContact.id },
+        data: { leadId: null, isPrimary: false },
+      });
     } else if (input.contactId) {
-      // Vincular un contacto existente diferente
-      if (existing.contact) {
-        // Primero desvincular el actual, luego conectar el nuevo
-        await prisma.lead.update({
-          where: { id },
-          data: { contact: { disconnect: true } },
+      // Vincular un contacto existente diferente como principal
+      if (primaryContact && primaryContact.id !== input.contactId) {
+        await prisma.contact.update({
+          where: { id: primaryContact.id },
+          data: { leadId: null, isPrimary: false },
         });
       }
-      contactData = { connect: { id: input.contactId } };
+      await prisma.contact.update({
+        where: { id: input.contactId },
+        data: { leadId: id, isPrimary: true },
+      });
     } else if (input.contact) {
-      // Crear o actualizar contacto inline
-      contactData = existing.contact
-        ? {
-            update: {
-              firstName: input.contact.firstName,
-              lastName: input.contact.lastName,
-              email: input.contact.email || null,
-              phone: input.contact.phone || null,
-              position: input.contact.position || null,
-            },
-          }
-        : {
-            create: {
-              companyId,
-              firstName: input.contact.firstName,
-              lastName: input.contact.lastName,
-              email: input.contact.email || null,
-              phone: input.contact.phone || null,
-              position: input.contact.position || null,
-            },
-          };
+      // Crear o actualizar el contacto principal inline
+      if (primaryContact) {
+        await prisma.contact.update({
+          where: { id: primaryContact.id },
+          data: {
+            firstName: input.contact.firstName,
+            lastName: input.contact.lastName,
+            email: input.contact.email || null,
+            phone: input.contact.phone || null,
+            position: input.contact.position || null,
+          },
+        });
+      } else {
+        await prisma.contact.create({
+          data: {
+            companyId,
+            firstName: input.contact.firstName,
+            lastName: input.contact.lastName,
+            email: input.contact.email || null,
+            phone: input.contact.phone || null,
+            position: input.contact.position || null,
+            leadId: id,
+            isPrimary: true,
+          },
+        });
+      }
     }
 
     const lead = await prisma.lead.update({
@@ -304,7 +338,6 @@ export async function updateLead(id: string, input: UpdateLeadInput) {
         address: input.address || null,
         notes: input.notes || null,
         status: input.status,
-        contact: contactData,
       },
       select: { id: true },
     });
@@ -364,7 +397,6 @@ export async function convertLeadToClient(id: string, additionalData?: ConvertLe
   try {
     const lead = await prisma.lead.findFirst({
       where: { id, companyId },
-      include: { contact: true },
     });
 
     if (!lead) throw new Error('Lead no encontrado');
@@ -385,16 +417,14 @@ export async function convertLeadToClient(id: string, additionalData?: ConvertLe
         select: { id: true },
       });
 
-      // 2. Mover el contacto al cliente (si existe)
-      if (lead.contact) {
-        await tx.contact.update({
-          where: { id: lead.contact.id },
-          data: {
-            leadId: null,
-            contractorId: client.id,
-          },
-        });
-      }
+      // 2. Mover todos los contactos del lead al cliente
+      await tx.contact.updateMany({
+        where: { leadId: lead.id },
+        data: {
+          leadId: null,
+          contractorId: client.id,
+        },
+      });
 
       // 3. Actualizar el lead como convertido
       await tx.lead.update({

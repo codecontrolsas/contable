@@ -76,7 +76,10 @@ export async function getClients(params: GetClientsParams = {}) {
               employeeAllocations: true,
             },
           },
-          contact: {
+          contacts: {
+            where: { isActive: true },
+            orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+            take: 1,
             select: {
               id: true,
               firstName: true,
@@ -108,8 +111,9 @@ export async function getClients(params: GetClientsParams = {}) {
     ]);
 
     return {
-      data: clients.map((client) => ({
+      data: clients.map(({ contacts, ...client }) => ({
         ...client,
+        contact: contacts[0] ?? null,
         creditLimit: client.creditLimit != null ? Number(client.creditLimit) : null,
       })),
       pagination: {
@@ -137,7 +141,11 @@ export async function getClientById(id: string) {
     const client = await prisma.contractor.findFirst({
       where: { id, companyId },
       include: {
-        contact: true,
+        contacts: {
+          where: { isActive: true },
+          orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+          take: 1,
+        },
         vehicleAllocations: {
           include: {
             vehicle: {
@@ -165,7 +173,8 @@ export async function getClientById(id: string) {
     });
 
     if (!client) throw new Error('Cliente no encontrado');
-    return client;
+    const { contacts, ...rest } = client;
+    return { ...rest, contact: contacts[0] ?? null };
   } catch (error) {
     logger.error('Error getting client by id', { data: { error, id } });
     throw error instanceof Error ? error : new Error('Error al obtener el cliente');
@@ -203,10 +212,9 @@ export async function createClient(input: CreateClientInput) {
   if (!companyId) throw new Error('No hay empresa activa');
 
   try {
-    // Si se proporciona contactId, vincular el contacto existente
-    // Si se proporciona contact, crear uno nuevo
+    // Contacto nuevo: se crea como principal. Contacto existente: se vincula al terminar.
     const contactData = input.contactId
-      ? { connect: { id: input.contactId } }
+      ? undefined
       : input.contact
         ? {
             create: {
@@ -216,6 +224,7 @@ export async function createClient(input: CreateClientInput) {
               email: input.contact.email || null,
               phone: input.contact.phone || null,
               position: input.contact.position || null,
+              isPrimary: true,
             },
           }
         : undefined;
@@ -234,10 +243,17 @@ export async function createClient(input: CreateClientInput) {
         creditLimit: input.creditLimit,
         priceListId: input.priceListId,
         defaultAccountId: input.defaultAccountId,
-        contact: contactData,
+        contacts: contactData,
       },
       select: { id: true },
     });
+
+    if (input.contactId) {
+      await prisma.contact.update({
+        where: { id: input.contactId },
+        data: { contractorId: client.id, isPrimary: true },
+      });
+    }
 
     revalidatePath('/dashboard/company/commercial/clients');
     revalidatePath('/dashboard/company/commercial/contacts');
@@ -265,48 +281,67 @@ export async function updateClient(id: string, input: UpdateClientInput) {
     // Verificar que el cliente pertenece a la empresa
     const existing = await prisma.contractor.findFirst({
       where: { id, companyId },
-      select: { id: true, contact: { select: { id: true } } },
+      select: {
+        id: true,
+        contacts: {
+          where: { isActive: true },
+          orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+          take: 1,
+          select: { id: true },
+        },
+      },
     });
 
     if (!existing) throw new Error('Cliente no encontrado');
 
-    // Determinar la operación de contacto
-    let contactData;
-    if (input.unlinkContact && existing.contact) {
-      // Desvincular el contacto actual (solo desvincula, no elimina)
-      contactData = { disconnect: true };
+    const primaryContact = existing.contacts[0] ?? null;
+
+    // El contacto principal es el que ven las pantallas; los demás quedan intactos
+    if (input.unlinkContact && primaryContact) {
+      // Desvincular el principal (solo desvincula, no elimina)
+      await prisma.contact.update({
+        where: { id: primaryContact.id },
+        data: { contractorId: null, isPrimary: false },
+      });
     } else if (input.contactId) {
-      // Vincular un contacto existente diferente
-      if (existing.contact) {
-        // Primero desvincular el actual, luego conectar el nuevo
-        await prisma.contractor.update({
-          where: { id },
-          data: { contact: { disconnect: true } },
+      // Vincular un contacto existente diferente como principal
+      if (primaryContact && primaryContact.id !== input.contactId) {
+        await prisma.contact.update({
+          where: { id: primaryContact.id },
+          data: { contractorId: null, isPrimary: false },
         });
       }
-      contactData = { connect: { id: input.contactId } };
+      await prisma.contact.update({
+        where: { id: input.contactId },
+        data: { contractorId: id, isPrimary: true },
+      });
     } else if (input.contact) {
-      // Crear o actualizar contacto inline
-      contactData = existing.contact
-        ? {
-            update: {
-              firstName: input.contact.firstName,
-              lastName: input.contact.lastName,
-              email: input.contact.email || null,
-              phone: input.contact.phone || null,
-              position: input.contact.position || null,
-            },
-          }
-        : {
-            create: {
-              companyId,
-              firstName: input.contact.firstName,
-              lastName: input.contact.lastName,
-              email: input.contact.email || null,
-              phone: input.contact.phone || null,
-              position: input.contact.position || null,
-            },
-          };
+      // Crear o actualizar el contacto principal inline
+      if (primaryContact) {
+        await prisma.contact.update({
+          where: { id: primaryContact.id },
+          data: {
+            firstName: input.contact.firstName,
+            lastName: input.contact.lastName,
+            email: input.contact.email || null,
+            phone: input.contact.phone || null,
+            position: input.contact.position || null,
+          },
+        });
+      } else {
+        await prisma.contact.create({
+          data: {
+            companyId,
+            firstName: input.contact.firstName,
+            lastName: input.contact.lastName,
+            email: input.contact.email || null,
+            phone: input.contact.phone || null,
+            position: input.contact.position || null,
+            contractorId: id,
+            isPrimary: true,
+          },
+        });
+      }
     }
 
     const client = await prisma.contractor.update({
@@ -323,7 +358,6 @@ export async function updateClient(id: string, input: UpdateClientInput) {
         ...(input.creditLimit !== undefined && { creditLimit: input.creditLimit }),
         ...(input.priceListId !== undefined && { priceListId: input.priceListId }),
         ...(input.defaultAccountId !== undefined && { defaultAccountId: input.defaultAccountId }),
-        contact: contactData,
       },
       select: { id: true },
     });
