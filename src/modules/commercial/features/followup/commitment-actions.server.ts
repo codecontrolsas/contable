@@ -1,5 +1,6 @@
 'use server';
 
+import type { Prisma } from '@/generated/prisma/client';
 import { getCurrentUserId } from '@/shared/lib/current-user';
 import { checkPermission } from '@/shared/lib/permissions';
 import { prisma } from '@/shared/lib/prisma';
@@ -19,6 +20,12 @@ const findOwned = async (id: string, companyId: string) => {
   });
   if (!commitment) throw new UserFacingError('Compromiso no encontrado');
   return commitment;
+};
+
+/** Cambia un compromiso solo si sigue PENDING (puede haberse cumplido o cancelado desde otra pantalla). */
+const updatePending = async (id: string, companyId: string, data: Prisma.CrmCommitmentUpdateManyMutationInput) => {
+  const { count } = await prisma.crmCommitment.updateMany({ where: { id, companyId, status: 'PENDING' }, data });
+  if (count === 0) throw new UserFacingError('El compromiso ya no está pendiente');
 };
 
 export async function createCommitment(target: FollowupTarget, input: CommitmentInput): Promise<ActionResult<{ id: string }>> {
@@ -74,7 +81,7 @@ export async function postponeCommitment(id: string, dueDate: string): Promise<A
     const data = commitmentInputSchema.shape.dueDate.parse(dueDate);
     const companyId = await requireCompanyId();
     const existing = await findOwned(id, companyId);
-    await prisma.crmCommitment.update({ where: { id }, data: { dueDate: dateFromKey(data) } });
+    await updatePending(id, companyId, { dueDate: dateFromKey(data) });
     revalidateFollowup(existing);
   }, 'Error al posponer el compromiso', { id, dueDate });
 }
@@ -84,7 +91,7 @@ export async function cancelCommitment(id: string): Promise<ActionResult<void>> 
   return followupResult(async () => {
     const companyId = await requireCompanyId();
     const existing = await findOwned(id, companyId);
-    await prisma.crmCommitment.update({ where: { id }, data: { status: 'CANCELLED' } });
+    await updatePending(id, companyId, { status: 'CANCELLED' });
     revalidateFollowup(existing);
   }, 'Error al cancelar el compromiso', { id });
 }

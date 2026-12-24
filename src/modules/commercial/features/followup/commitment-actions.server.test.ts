@@ -18,7 +18,7 @@ vi.mock('@/shared/lib/logger', () => ({ logger: { info: vi.fn(), error: vi.fn() 
 vi.mock('@/shared/lib/company', () => ({ getActiveCompanyId: vi.fn(async () => 'c1') }));
 vi.mock('@/shared/lib/current-user', () => ({ getCurrentUserId: vi.fn(async () => 'u1') }));
 vi.mock('@/shared/lib/permissions', () => ({ checkPermission: vi.fn(async () => undefined) }));
-const { completeCommitment } = await import('./commitment-actions.server');
+const { completeCommitment, postponeCommitment, cancelCommitment } = await import('./commitment-actions.server');
 
 describe('completeCommitment', () => {
   beforeEach(() => {
@@ -45,5 +45,47 @@ describe('completeCommitment', () => {
     db.crmCommitment.updateMany.mockResolvedValue({ count: 0 });
     await completeCommitment('cm1');
     expect(db.crmActivity.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('postponeCommitment y cancelCommitment solo actúan sobre pendientes', () => {
+  const owned = { id: 'cm1', description: 'x', status: 'PENDING', leadId: 'l1', contractorId: null };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    db.crmCommitment.findFirst.mockResolvedValue(owned);
+  });
+
+  it('postponeCommitment cambia la fecha con un update condicionado a PENDING', async () => {
+    db.crmCommitment.updateMany.mockResolvedValue({ count: 1 });
+    await expect(postponeCommitment('cm1', '2026-12-30')).resolves.toEqual({ ok: true, data: undefined });
+    expect(db.crmCommitment.updateMany).toHaveBeenCalledWith({
+      where: { id: 'cm1', companyId: 'c1', status: 'PENDING' },
+      data: { dueDate: expect.any(Date) },
+    });
+  });
+
+  it('postponeCommitment sobre uno que ya no está pendiente devuelve error', async () => {
+    db.crmCommitment.updateMany.mockResolvedValue({ count: 0 });
+    await expect(postponeCommitment('cm1', '2026-12-30')).resolves.toEqual({
+      ok: false,
+      error: 'El compromiso ya no está pendiente',
+    });
+  });
+
+  it('cancelCommitment cancela con un update condicionado a PENDING', async () => {
+    db.crmCommitment.updateMany.mockResolvedValue({ count: 1 });
+    await expect(cancelCommitment('cm1')).resolves.toEqual({ ok: true, data: undefined });
+    expect(db.crmCommitment.updateMany).toHaveBeenCalledWith({
+      where: { id: 'cm1', companyId: 'c1', status: 'PENDING' },
+      data: { status: 'CANCELLED' },
+    });
+  });
+
+  it('cancelCommitment sobre uno cumplido devuelve error y no lo pisa', async () => {
+    db.crmCommitment.findFirst.mockResolvedValue({ ...owned, status: 'DONE' });
+    db.crmCommitment.updateMany.mockResolvedValue({ count: 0 });
+    await expect(cancelCommitment('cm1')).resolves.toEqual({ ok: false, error: 'El compromiso ya no está pendiente' });
+    expect(db.crmCommitment.update).not.toHaveBeenCalled();
   });
 });
