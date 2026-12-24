@@ -44,9 +44,13 @@ export function _FollowupWorkspace({ target, data, contacts, quotes, opportuniti
   const [filterId, setFilterId] = useState(ALL_OPPORTUNITIES);
   const open = opportunities?.open ?? [];
   const all = opportunities ? [...opportunities.open, ...opportunities.closed] : [];
+  // Si la oportunidad elegida ya no está en la lista (por ejemplo, se eliminó), vuelve a "Todas"
+  const effectiveFilterId = all.some((o) => o.id === filterId) ? filterId : ALL_OPPORTUNITIES;
   const activities =
-    filterId === ALL_OPPORTUNITIES ? data.activities : data.activities.filter((a) => a.opportunityId === filterId);
-  const defaultOpportunityId = filterId === ALL_OPPORTUNITIES ? undefined : filterId;
+    effectiveFilterId === ALL_OPPORTUNITIES
+      ? data.activities
+      : data.activities.filter((a) => a.opportunityId === effectiveFilterId);
+  const defaultOpportunityId = effectiveFilterId === ALL_OPPORTUNITIES ? undefined : effectiveFilterId;
 
   return (
     <div className="space-y-4">
@@ -70,7 +74,7 @@ export function _FollowupWorkspace({ target, data, contacts, quotes, opportuniti
       <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
         {/* En móvil la columna derecha va primero */}
         <div className="order-2 min-w-0 lg:order-1">
-          {all.length > 0 && <_OpportunityFilter opportunities={all} value={filterId} onChange={setFilterId} />}
+          {all.length > 0 && <_OpportunityFilter opportunities={all} value={effectiveFilterId} onChange={setFilterId} />}
           <_Timeline activities={activities} onEdit={(item) => setDialog({ kind: 'activity', item })} />
         </div>
         <aside className="order-1 min-w-0 space-y-6 lg:order-2">

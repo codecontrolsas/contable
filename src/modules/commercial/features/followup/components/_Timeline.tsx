@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 
 import {
   AlertDialog,
@@ -27,6 +27,7 @@ interface Props {
 
 export function _Timeline({ activities, onEdit }: Props) {
   const run = useFollowupAction();
+  const onlyMineId = useId();
   const { hasPermission } = usePermissions();
   const [onlyMine, setOnlyMine] = useState(false);
   const [deleting, setDeleting] = useState<ActivityItem | null>(null);
@@ -37,8 +38,8 @@ export function _Timeline({ activities, onEdit }: Props) {
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-medium">Historial</h3>
         <div className="flex items-center gap-2">
-          <Switch id="only-mine" checked={onlyMine} onCheckedChange={setOnlyMine} />
-          <Label htmlFor="only-mine" className="text-xs font-normal">
+          <Switch id={onlyMineId} checked={onlyMine} onCheckedChange={setOnlyMine} />
+          <Label htmlFor={onlyMineId} className="text-xs font-normal">
             Solo lo que cargué yo
           </Label>
         </div>

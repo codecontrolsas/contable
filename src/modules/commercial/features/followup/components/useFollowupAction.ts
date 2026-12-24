@@ -22,9 +22,13 @@ export function useFollowupAction() {
         return false;
       }
       toast.success(success);
+      // Primero se refrescan las consultas (el panel de oportunidades) y recién después la pantalla,
+      // para que el router.refresh() no compita con los refetch
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: OPPORTUNITY_BOARD_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: OPPORTUNITY_DETAIL_QUERY_KEY }),
+      ]);
       router.refresh();
-      void queryClient.invalidateQueries({ queryKey: OPPORTUNITY_BOARD_QUERY_KEY });
-      void queryClient.invalidateQueries({ queryKey: OPPORTUNITY_DETAIL_QUERY_KEY });
       return true;
     } catch {
       toast.error('No se pudo completar la acción');
