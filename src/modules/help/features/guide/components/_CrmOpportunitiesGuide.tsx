@@ -133,7 +133,8 @@ function _AutomationSection() {
         </li>
         <li>
           Las oportunidades de <strong>renovación</strong> de un abono las crea el sistema 30 días antes del vencimiento (insignia{' '}
-          <strong>Renovación</strong>); al ganarlas el abono se extiende un año y al perderlas queda <em>No renovado</em>.
+          <strong>Renovación</strong>); al ganarlas el abono se extiende un año y al perderlas queda <em>No renovado</em>. Estas oportunidades no se pueden
+          eliminar: márcalas como perdidas o da de baja el abono.
         </li>
         <li>
           Al <strong>ganar</strong> o <strong>perder</strong> una oportunidad se detienen sus secuencias de seguimiento.

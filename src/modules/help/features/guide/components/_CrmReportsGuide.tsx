@@ -31,9 +31,9 @@ function _PeriodSection() {
           <em>Desde</em> y <em>Hasta</em>; ambos días se incluyen).
         </li>
         <li>
-          Cada indicador de período muestra, junto al número, la diferencia contra el período anterior de igual largo:{' '}
-          <strong>+3</strong>, <strong>−2</strong> o <strong>=</strong>. Con un rango, se compara contra los mismos días
-          inmediatamente anteriores.
+          En los indicadores de conteo, promedio y porcentaje, el período muestra, junto al número, la diferencia contra el
+          período anterior de igual largo: <strong>+3</strong>, <strong>−2</strong> o <strong>=</strong>. Con un rango, se
+          compara contra los mismos días inmediatamente anteriores. Los montos y los motivos de pérdida no muestran variación.
         </li>
         <li>
           Una suba no siempre es buena: en <em>Oportunidades perdidas</em>, <em>Renovaciones perdidas</em>,{' '}
@@ -59,8 +59,8 @@ function _BlocksSection() {
           cumplidos y Oportunidades creadas.
         </li>
         <li>
-          <strong>Sin seguimiento</strong>: Leads sin seguimiento (activos, sin nada hecho en los últimos 14 días y sin un
-          compromiso nuestro pendiente), Oportunidades trabadas (las mismas del tablero), Compromisos vencidos, Presupuestos
+          <strong>Sin seguimiento</strong>: Leads sin seguimiento (activos, sin ninguna acción, mail enviado ni compromiso
+          cumplido en los últimos 14 días y sin un compromiso nuestro pendiente con fecha de hoy o posterior), Oportunidades trabadas (las mismas del tablero), Compromisos vencidos, Presupuestos
           sin respuesta y Mails sin respuesta (los mismos de la pantalla Seguimiento).
         </li>
         <li>

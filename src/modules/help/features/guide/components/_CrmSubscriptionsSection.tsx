@@ -19,7 +19,7 @@ export function _CrmSubscriptionsSection() {
           vigentes se cargan una sola vez.
         </li>
         <li>
-          <strong>30 días antes del vencimiento</strong> el sistema crea solo una oportunidad{' '}
+          <strong>30 días antes del vencimiento</strong> (en cuanto abres el tablero, Seguimiento o la ficha del cliente dentro de ese plazo) el sistema crea una oportunidad{' '}
           <em>Renovación — nombre del abono año</em> en la etapa Contacto, con el monto y la moneda del abono, y arranca la
           secuencia de renovación. Se ve en el tablero con la insignia <strong>Renovación</strong>. Si cargas un abono que ya
           está dentro de esos 30 días, se crea en ese momento. Nunca se crean dos renovaciones para el mismo vencimiento.
@@ -48,11 +48,12 @@ export function _CrmSubscriptionsSection() {
         </li>
         <li>
           Para volver a activar un abono <em>No renovado</em> o <em>Dado de baja</em> usa el botón <strong>Reactivar</strong>: te
-          pide el <strong>nuevo vencimiento</strong>, que tiene que ser posterior al que tenía.
+          pide el <strong>nuevo vencimiento</strong>, que tiene que ser posterior al que tenía. Si el abono vuelve a estar dentro de los 30 días, se crea su renovación con su secuencia.
         </li>
         <li>
-          <strong>Dar de baja</strong> conserva la historia y detiene las secuencias del abono. <strong>Eliminar</strong> solo se
-          puede si el abono nunca tuvo una renovación.
+          <strong>Dar de baja</strong> conserva la historia, detiene las secuencias del abono y cierra su renovación abierta
+          como perdida (motivo <em>Otro</em>). <strong>Eliminar</strong> solo se puede si el abono nunca tuvo una renovación.
+          La oportunidad de renovación de un abono no se puede eliminar: márcala como perdida o da de baja el abono.
         </li>
         <li>Volver a abrir una renovación cerrada no deshace lo que pasó con el abono: si hace falta, edítalo a mano.</li>
       </ul>

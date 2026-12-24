@@ -30,7 +30,12 @@ export function _CrmSequencesSection() {
         </li>
         <li>
           La misma secuencia no puede estar dos veces en curso para el mismo lead, cliente, oportunidad, presupuesto o abono
-          (por ejemplo, reenviar un presupuesto no arranca otra).
+          (por ejemplo, reenviar un presupuesto no arranca otra). Si en un mismo negocio envías dos presupuestos, corren dos
+          secuencias <em>Presupuesto enviado</em>, una por presupuesto.
+        </li>
+        <li>
+          En la renovación de un abono, ningún paso cae antes de hoy: si el vencimiento está cerca, los pasos que ya quedaron
+          atrás se piden para hoy.
         </li>
       </ul>
 
@@ -72,7 +77,7 @@ export function _CrmSequencesSection() {
         <AlertDescription>
           Puede haber <strong>una sola secuencia automática por disparador</strong>. Si intentas activar una segunda, el
           sistema avisa: <em>Ya hay una secuencia automática para ese disparador</em>. Al eliminar una secuencia, las que
-          estaban en curso se detienen.
+          estaban en curso se detienen; su historial se conserva y las secuencias que vienen armadas no vuelven a crearse.
         </AlertDescription>
       </Alert>
     </section>
