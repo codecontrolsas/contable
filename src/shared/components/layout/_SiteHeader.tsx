@@ -14,6 +14,7 @@ const routeTitles: Record<string, string> = {
   '/dashboard/company': 'Empresa',
   '/dashboard/settings': 'Configuración',
   '/dashboard/help': 'Ayuda',
+  '/dashboard/profile': 'Mi perfil',
 };
 
 function getPageTitle(pathname: string): string {

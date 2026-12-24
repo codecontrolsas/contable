@@ -13,15 +13,15 @@ export function fitWithin(width: number, height: number, maxSide: number) {
 }
 
 /**
- * Copia liviana de una foto (JPEG, ya derecha según su EXIF) para enviarla a leer. Devuelve el
+ * Copia liviana de una foto (JPEG, ya derecha según su EXIF, lado mayor hasta `maxSide`). Devuelve el
  * mismo archivo si no es una imagen o si el navegador no la puede abrir.
  */
-export async function downscaleImage(file: File): Promise<File> {
+export async function downscaleImage(file: File, maxSide: number = MAX_SIDE): Promise<File> {
   const image = withDocumentType(file);
   if (!image.type.startsWith('image/')) return file;
   try {
     const bitmap = await createImageBitmap(image, { imageOrientation: 'from-image' });
-    const { width, height } = fitWithin(bitmap.width, bitmap.height, MAX_SIDE);
+    const { width, height } = fitWithin(bitmap.width, bitmap.height, maxSide);
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
