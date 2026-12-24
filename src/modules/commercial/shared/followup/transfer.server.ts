@@ -5,7 +5,7 @@ import { recordCrmEvent } from './events.server';
 
 /**
  * Al convertir un lead en cliente, pasa todo su seguimiento (actividades, compromisos,
- * correos, presupuestos y contactos) al cliente. Los registros conservan el leadId
+ * correos, presupuestos, oportunidades y contactos) al cliente. Los registros conservan el leadId
  * para mantener el origen. Los contactos se mueven conservando isPrimary.
  */
 export async function transferLeadFollowupToClient(
@@ -20,6 +20,7 @@ export async function transferLeadFollowupToClient(
   await tx.crmCommitment.updateMany({ where, data });
   await tx.crmEmail.updateMany({ where, data });
   await tx.quote.updateMany({ where, data });
+  await tx.crmOpportunity.updateMany({ where, data });
   await tx.contact.updateMany({ where: { leadId }, data: { leadId: null, contractorId } });
 
   await recordCrmEvent(tx, {

@@ -915,7 +915,7 @@ async function main() {
         taxId: '30-71456789-0',
         email: 'ventas@distpatagonia.com',
         phone: '0299-442-1234',
-        status: 'NEGOTIATING',
+        status: 'CONTACTED',
         notes: 'Negociando tarifas para contrato anual',
       },
       {

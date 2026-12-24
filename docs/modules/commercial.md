@@ -37,6 +37,8 @@ El módulo más extenso. Cubre el ciclo completo de ventas (order-to-cash) y com
 | Cotizaciones | `/company/commercial/quotes` | Presupuestos |
 | Seguimiento | `/company/commercial/followup` | Pendientes de leads y clientes (ver [CRM / Seguimiento](#crm--seguimiento)) |
 
+**Oportunidad en el seguimiento y los presupuestos (Fase 2):** actividades, compromisos, correos y presupuestos aceptan un `opportunityId` opcional, validado con `assertOpportunityOwner` (misma empresa y mismo lead o cliente). El compromiso creado desde una actividad hereda su oportunidad; el seguimiento de `markEmailSent` y los eventos de correo, compromiso y presupuesto (incluido el vencimiento) llevan la del registro. Al pasar un presupuesto a Enviado, `advanceOnQuoteSent` (dentro de la misma transacción) mueve la oportunidad de Contacto a Presupuesto enviado, sin retroceder. `duplicateQuote` copia la oportunidad y la conversión de lead a cliente traspasa también las oportunidades.
+
 ### Productos
 
 | Feature | Ruta | Descripción |
@@ -640,7 +642,7 @@ Las acciones devuelven `ActionResult` con `UserFacingError` para los mensajes al
 
 Integración con los web services de ARCA (ex AFIP) para autorizar comprobantes de venta (CAE) desde la app. Corre sobre `afip.ts` (WSAA + WSFE + padrón).
 
-**Código:** `src/shared/lib/arca/` (cliente, cifrado, mapeo a WSFE, QR, padrón), `modules/commercial/features/arca/features/settings/` (pantalla), `sales/features/invoices/shared/` (`arca-authorization.server.ts`, `draft-numbering.ts`, `arca-status.ts`), `clients/shared/padron.server.ts` y `modules/commercial/shared/exchange-difference-document.ts`.
+**Código:** `src/shared/lib/arca/` (cliente, cifrado, mapeo a WSFE, QR, padrón), `modules/commercial/features/arca/features/settings/` (pantalla), `sales/features/invoices/shared/` (`arca-authorization.server.ts`, `draft-numbering.ts`, `arca-status.ts`), `clients/shared/padron.server.ts`, `leads/shared/padron.server.ts`, `shared/padron/` y `modules/commercial/shared/exchange-difference-document.ts`.
 
 #### Credenciales y configuración
 
@@ -714,6 +716,8 @@ Un borrador con un intento recuperable (aprobado o sin respuesta) **no se puede 
 #### Consulta de padrón
 
 En el alta de clientes, el botón **Consultar en ARCA** completa razón social, condición de IVA y domicilio desde `ws_sr_constancia_inscripcion` (`lookupClientCuit`). Exige permiso `commercial.clients` → `create` y se oculta si la empresa no tiene credencial activa con certificado (`canLookupClientCuit`). Nunca tira: devuelve `errorMessage`.
+
+El alta de leads tiene el mismo botón (`lookupLeadCuit` / `canLookupLeadCuit`, permiso `commercial.leads` → `create`): completa solo razón social y domicilio, y solo si están vacíos. Ambas acciones chequean su permiso y delegan en `shared/padron/lookup.server.ts` (`lookupPadronByCuit(companyId, cuit)`, `server-only`, sin permisos). El botón (`shared/padron/_CuitPadronLookup`) recibe por props las funciones de consulta, y `buildPadronPatch` vive en `shared/padron/padron-fill.ts`.
 
 #### Migraciones
 
@@ -1120,7 +1124,14 @@ Cada `Crm*` pertenece a un `leadId` **o** a un `contractorId` (cliente) y a una 
 
 `getFollowupOverview(companyId, today)` hace **una consulta por sección** (compromisos pendientes, correos PENDING/SENT, leads sin próximo paso) y reparte los compromisos en JS con `classifyDue`: `overdue`, `today`, `upcoming` (solo `US`) y `waitingOnThem` (`THEM`). Correos sin respuesta: SENT con `sentAt` anterior a hoy − 7 días. "Hoy" es el día de Argentina (`todayKey()`); las fechas sin hora se comparan como claves `'YYYY-MM-DD'`.
 
-**Leads fuera de juego:** `visibleFollowupWhere()` deja solo los pendientes con `contractorId` (clientes, incluidos los leads ya convertidos) o de leads `isActive` con estado NEW/CONTACTED/NEGOTIATING. Los de leads REJECTED, INACTIVE o eliminados se ocultan sin modificarse y reaparecen si el lead vuelve. Se aplica en la pantalla y en el widget del dashboard.
+**Leads fuera de juego:** `visibleFollowupWhere()` deja solo los pendientes con `contractorId` (clientes, incluidos los leads ya convertidos) o de leads `isActive` con estado NEW/CONTACTED (desde la Fase 2, `NEGOTIATING` ya no existe: el avance del negocio vive en la oportunidad; ver `lead_status_without_negotiating`). Los de leads REJECTED, INACTIVE o eliminados se ocultan sin modificarse y reaparecen si el lead vuelve. Se aplica en la pantalla y en el widget del dashboard.
+
+**Secciones de la Fase 2.** `getFollowupOverview` suma tres listas:
+- `stalledOpportunities`: las oportunidades abiertas con `stalled != null` del `getOpportunityBoard` (mismas reglas y mismo orden que el tablero; no hay una segunda implementación). Cada fila muestra el motivo y enlaza a `/dashboard/company/commercial/opportunities?open=<id>`.
+- `quotesNoReply`: presupuestos `SENT` cuya fecha de envío es anterior a hoy − `QUOTE_NO_REPLY_DAYS` (7; "hace 8 días" entra, "hace 7" no), ordenados por fecha de envío ascendente. Fecha de envío = `occurredAt` del evento `SYSTEM` `QUOTE_SENT` más reciente del presupuesto (como día argentino) y, si no hay (enviados antes de la Fase 1), `issueDate`.
+- `quotesExpiring`: presupuestos `SENT` con `expirationDate` entre hoy y hoy + `QUOTE_EXPIRING_DAYS` (7) inclusive, ordenados por vencimiento.
+
+Las dos listas de presupuestos salen de **una sola consulta** (`quote.findMany` con el evento más reciente en un select anidado, sin N+1) que aplica `visibleFollowupWhere()` como a los compromisos. `QuoteRow = { id, number, status, total, currency, sentOn, expirationDate, target }` (total en `Number`). La pantalla (`FollowupPage`) muestra la sección de oportunidades solo con `commercial.opportunities` view y las de presupuestos solo con `commercial.quotes` view (sin redirigir); `getFollowupPageData` además vacía esas listas si falta el permiso. Las filas de presupuesto enlazan a `/dashboard/company/commercial/quotes/<id>`.
 
 ### Eventos automáticos
 
@@ -1139,6 +1150,37 @@ Módulo `commercial.followup` (view/create/update/delete): `update` cubre comple
 Las mutaciones devuelven `ActionResult<T>` (`src/shared/utils/action-result.ts`) en vez de lanzar, porque en producción Next.js oculta el mensaje de los errores de server actions. Los `UserFacingError` conservan su mensaje; el resto se loguea y se reemplaza por un texto genérico (`followupResult` en `helpers.server.ts`). En el cliente se usa el hook `useFollowupAction`, que muestra el toast y refresca la pantalla.
 
 ---
+
+### Oportunidades (Fase 2): acciones
+
+`modules/commercial/features/opportunities/actions.server.ts` (permiso `commercial.opportunities`: create → `createOpportunity`; update → `updateOpportunity`, `changeOpportunityStage`, `linkQuoteToOpportunity`, `unlinkQuoteFromOpportunity`; delete → `deleteOpportunity`). `changeOpportunityStage` usa un `updateMany` condicionado a `fromStage` (si cambió: "La oportunidad cambió de etapa; actualizá la página"), exige motivo al perder (y nota si es "Otro"), limpia `closedAt`/`lossReason`/`lossNote` al reabrir y devuelve `offerConversion` cuando se gana una oportunidad de un lead sin convertir. Los helpers compartidos `assertOpportunityOwner` y `advanceOnQuoteSent` (Contacto → Presupuesto enviado, nunca retrocede) están en `modules/commercial/shared/followup/opportunity-link.server.ts` y reciben el db/tx como primer argumento.
+
+### Oportunidades (Fase 2): tablero
+
+Ruta `/dashboard/company/commercial/opportunities` (ítem "Oportunidades" bajo "Seguimiento"; permiso `commercial.opportunities` view con redirect). Código en `modules/commercial/features/opportunities/board/`:
+
+- `OpportunitiesBoard.tsx` (Server Component) trae `getBoard()` y se lo pasa a `_Board`, que lo mantiene con `useQuery` (clave `OPPORTUNITY_BOARD_QUERY_KEY`, `initialData` del servidor). Toda mutación del tablero invalida esa clave.
+- Columnas abiertas Contacto / Presupuesto enviado / Negociación y Ganado / Perdido (últimos 30 días) angostas y expandibles. Tarjeta: empresa con marca Lead/Cliente, nombre, próximo paso con Hoy/Vencido, motivo de trabada, aviso de presupuesto aceptado (con "Marcar ganada"), monto y fecha de cierre en chico. Sin totales de plata.
+- Filtros "Todas" / "Para hoy" / "Trabadas" y búsqueda por empresa u oportunidad (`board-filters.ts`, estado local; los filtros solo dejan pasar oportunidades abiertas).
+- Escritorio: arrastrar con `@dnd-kit`. Mobile (< md): pestañas por etapa y selector de etapa en la tarjeta; ambos van por el mismo flujo (`useStageChange`).
+- `stage-change-reducer.ts` (puro, con tests) concentra el estado optimista: mover aplica el cambio al instante (`applyOverrides`); error del servidor restaura la tarjeta y muestra el mensaje; soltar en Perdido no llama al servidor hasta confirmar el motivo (`_LossReasonDialog`; cancelar deja todo igual); soltar en la misma columna no hace nada; `offerConversion` abre `_WonConversionDialog`, que reutiliza `_ConvertLeadModal` de leads (solo si el usuario puede ver y aprobar leads).
+- Arrastrar y cambiar de etapa requieren `commercial.opportunities` update; "Nueva oportunidad" (`_OpportunityFormDialog` + `_OwnerPicker`, que usa `getOpportunityOwnerOptions`) requiere create. El diálogo también sirve para editar y para una empresa ya elegida (`target`).
+
+**Panel lateral de la oportunidad** (`modules/commercial/features/opportunities/panel/`): `OpportunitiesBoard` renderiza `_BoardWithPanel`, que envuelve a `_Board` y abre `_OpportunitySheet` (shadcn `Sheet`, ancho completo en mobile) al tocar una tarjeta o al entrar con `?open=<id>` (la URL se reescribe con `history.replaceState`, sin recargar el servidor; cerrar quita el parámetro). El panel lee `getOpportunityDetail` con React Query (clave `opportunityDetailQueryKey(id)`, prefijo `OPPORTUNITY_DETAIL_QUERY_KEY`); toda mutación (cambio de etapa, editar, eliminar, vincular presupuestos y las acciones de seguimiento vía `useFollowupAction`) invalida también `OPPORTUNITY_BOARD_QUERY_KEY`.
+- `_OpportunityHeader`: empresa con enlace a su ficha (lead `/leads/<id>`, cliente `/clients/<id>?tab=followup`; sin enlace si la oportunidad quedó sin lead ni cliente), selector de etapa (mismo `useStageChange` del tablero, con motivo de pérdida y oferta de conversión), monto, fecha de cierre, Editar (`_OpportunityFormDialog`) y Eliminar (AlertDialog). Editar/mover/vincular requieren `commercial.opportunities` update; eliminar, delete.
+- `_AcceptedQuoteBanner`: «Presupuesto <número> aceptado — ¿marcar como ganada?» con un botón que pasa a Ganado por `useStageChange`.
+- `_OpportunityFollowup` (solo con `commercial.followup` view; los botones Actividad / Compromiso / Correo, con create) reutiliza `_CommitmentsPanel` (Completar / Posponer) y `_Timeline` de la Fase 1 con el historial filtrado por la oportunidad.
+- `_OpportunityQuotes` (solo con `commercial.quotes` view) lista los presupuestos vinculados y permite "Vincular presupuesto" (`_LinkQuoteDialog`, presupuestos de la empresa sin oportunidad) o desvincular.
+- Los diálogos de Actividad, Compromiso y Correo de la Fase 1 aceptan `opportunities: { id, name }[]` y `defaultOpportunityId` y muestran el campo opcional "Oportunidad" (`_OpportunitySelect`) solo si hay opciones. La preselección es `pickDefaultOpportunity` (`modules/commercial/shared/followup/default-opportunity.ts`): la indicada; si no, la única opción; si no, vacío. Al editar un registro se conserva su oportunidad actual.
+
+### Oportunidades (Fase 2): fichas y presupuesto
+
+- **Ficha del lead y del cliente.** `FollowupSection` trae `getEntityOpportunities(target)` solo con `commercial.opportunities` view (sin permiso la sección no aparece) y se lo pasa a `_FollowupWorkspace`, que muestra el panel "Oportunidades" (`opportunities/entity/_EntityOpportunitiesPanel`): abiertas con etapa y próximo paso, cerradas colapsadas, "Nueva oportunidad" (`_OpportunityFormDialog` con `target` fijo; requiere create). Tocar una abre `_OpportunitySheet`; al guardar o cerrar el panel se hace `router.refresh()` para actualizar la ficha.
+- **Historial.** El selector "Todas / <oportunidad>" (`followup/components/_OpportunityFilter`) filtra en el cliente las actividades ya cargadas por `opportunityId` (el filtro de servidor `getEntityFollowup(target, { opportunityId })` lo usa el panel de la oportunidad). Los diálogos de Actividad, Compromiso y Correo reciben las oportunidades **abiertas** y, si hay una oportunidad elegida en el selector, se abren con ella.
+- **Presupuesto.** `_QuoteForm` suma el campo opcional "Oportunidad" (`quotes/create/components/_QuoteOpportunityField`) cuando hay lead o cliente elegido. Sus opciones vienen de `getOpportunitiesForQuote(target, currentOpportunityId?)` (`quotes/create/helpers.server.ts`: `commercial.quotes` view y, sin redirigir, `commercial.opportunities` view; devuelve `null` si no puede verlas y el campo se oculta). Lista las abiertas del destinatario más la ya vinculada al editar; se limpia al cambiar de destinatario. `createQuote`/`updateQuote` validan la pertenencia con `assertOpportunityOwner`.
+
+- Gancho para el panel lateral: `_Board` recibe `onOpen(id)`; sin él las tarjetas no son clicables.
+
 
 ## Archivos Clave
 

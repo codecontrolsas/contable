@@ -2,6 +2,7 @@ import { logger } from '@/shared/lib/logger';
 import { getActiveCompanyId } from '@/shared/lib/company';
 import { UserFacingError, toActionResult, type ActionResult } from '@/shared/utils/action-result';
 import type { FollowupDb } from '@/modules/commercial/shared/followup/types';
+import { assertOpportunityOwner } from '@/modules/commercial/shared/followup/opportunity-link.server';
 
 /** Empresa activa o error de usuario. */
 export async function requireCompanyId(): Promise<string> {
@@ -10,11 +11,19 @@ export async function requireCompanyId(): Promise<string> {
   return companyId;
 }
 
-/** Verifica que el contacto y el presupuesto referenciados sean de la empresa. */
+/**
+ * Verifica que el contacto, el presupuesto y la oportunidad referenciados sean de la empresa.
+ * La oportunidad se valida contra el lead/cliente de `owner` (null, undefined o '' = sin oportunidad).
+ */
 export async function assertCompanyRefs(
   db: FollowupDb,
   companyId: string,
-  refs: { contactId?: string; quoteId?: string }
+  refs: {
+    contactId?: string;
+    quoteId?: string;
+    opportunityId?: string | null;
+    owner?: { leadId?: string | null; contractorId?: string | null };
+  }
 ): Promise<void> {
   if (refs.contactId) {
     const contact = await db.contact.findFirst({ where: { id: refs.contactId, companyId }, select: { id: true } });
@@ -23,6 +32,9 @@ export async function assertCompanyRefs(
   if (refs.quoteId) {
     const quote = await db.quote.findFirst({ where: { id: refs.quoteId, companyId }, select: { id: true } });
     if (!quote) throw new UserFacingError('Presupuesto no encontrado');
+  }
+  if (refs.opportunityId) {
+    await assertOpportunityOwner(db, { companyId, opportunityId: refs.opportunityId, ...refs.owner });
   }
 }
 

@@ -1114,7 +1114,8 @@ export async function getFollowupWidget(): Promise<FollowupSummary | null> {
   if (!isModuleActiveForCompany('commercial.followup', company.activeModules ?? [])) return null;
 
   try {
-    return summarizeFollowup(await getFollowupOverview(company.id, todayKey()));
+    const opportunities = await checkPermission('commercial.opportunities', 'view');
+    return summarizeFollowup(await getFollowupOverview(company.id, todayKey()), opportunities.allowed);
   } catch (error) {
     logger.error('Error al obtener el seguimiento comercial para el dashboard', { data: { error } });
     return null;

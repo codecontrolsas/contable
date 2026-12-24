@@ -12,11 +12,13 @@ import { FOLLOWUP_SUGGESTED_DAYS, addDaysKey, todayKey } from '@/shared/lib/foll
 import { crmCommitmentPartyLabels } from '@/shared/utils/mappers';
 import type { CrmCommitmentParty } from '@/generated/prisma/enums';
 import type { EntityContact } from '@/modules/commercial/features/contacts/entity';
+import { pickDefaultOpportunity, type OpportunityOption } from '@/modules/commercial/shared/followup/default-opportunity';
 import type { FollowupTarget } from '@/modules/commercial/shared/followup/types';
 import { createCommitment, updateCommitment } from '../commitment-actions.server';
 import type { CommitmentItem } from '../types';
 import { commitmentInputSchema, type CommitmentInput } from '../validators';
 import { _ContactSelect } from './_ContactSelect';
+import { _OpportunitySelect } from './_OpportunitySelect';
 import { useFollowupAction } from './useFollowupAction';
 
 interface Props {
@@ -25,10 +27,21 @@ interface Props {
   commitment: CommitmentItem | null;
   /** Parte preseleccionada al crear. */
   defaultParty?: CrmCommitmentParty;
+  /** Oportunidades elegibles; sin ellas el campo no se muestra. */
+  opportunities?: OpportunityOption[];
+  defaultOpportunityId?: string | null;
   onClose: () => void;
 }
 
-export function _CommitmentFormDialog({ target, contacts, commitment, defaultParty = 'US', onClose }: Props) {
+export function _CommitmentFormDialog({
+  target,
+  contacts,
+  commitment,
+  defaultParty = 'US',
+  opportunities = [],
+  defaultOpportunityId,
+  onClose,
+}: Props) {
   const run = useFollowupAction();
   const form = useForm<CommitmentInput>({
     resolver: zodResolver(commitmentInputSchema),
@@ -37,6 +50,9 @@ export function _CommitmentFormDialog({ target, contacts, commitment, defaultPar
       party: commitment?.party ?? defaultParty,
       dueDate: commitment?.dueDate ?? addDaysKey(todayKey(), FOLLOWUP_SUGGESTED_DAYS),
       contactId: commitment?.contactId ?? undefined,
+      opportunityId: commitment
+        ? commitment.opportunityId ?? undefined
+        : pickDefaultOpportunity(opportunities, defaultOpportunityId),
     },
   });
 
@@ -117,6 +133,13 @@ export function _CommitmentFormDialog({ target, contacts, commitment, defaultPar
                   <_ContactSelect contacts={contacts} value={field.value} onChange={field.onChange} />
                   <FormMessage />
                 </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="opportunityId"
+              render={({ field }) => (
+                <_OpportunitySelect opportunities={opportunities} value={field.value} onChange={field.onChange} />
               )}
             />
             <DialogFooter>

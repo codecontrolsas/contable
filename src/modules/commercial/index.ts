@@ -10,6 +10,9 @@ export * from './features/leads';
 // Followup (pantalla Seguimiento)
 export { FollowupPage } from './features/followup';
 
+// Opportunities (tablero)
+export { OpportunitiesBoard } from './features/opportunities';
+
 // Contacts
 export * from './features/contacts';
 

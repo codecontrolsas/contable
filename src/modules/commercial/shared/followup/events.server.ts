@@ -11,6 +11,7 @@ export type RecordCrmEventInput = {
   summary: string;
   quoteId?: string | null;
   emailId?: string | null;
+  opportunityId?: string | null;
   createdBy: string;
 };
 
@@ -30,6 +31,7 @@ export async function recordCrmEvent(db: FollowupDb, input: RecordCrmEventInput)
       summary: input.summary,
       quoteId: input.quoteId ?? null,
       emailId: input.emailId ?? null,
+      opportunityId: input.opportunityId ?? null,
       occurredAt: new Date(),
       createdBy: input.createdBy,
     },

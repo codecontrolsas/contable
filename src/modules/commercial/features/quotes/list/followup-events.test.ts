@@ -8,7 +8,10 @@ const tx = {
     findMany: vi.fn(),
     updateMany: vi.fn(),
     update: vi.fn(async () => ({})),
+    create: vi.fn(async () => ({ id: 'qn', number: 'P-0009', total: 0 })),
   },
+  quoteLine: { deleteMany: vi.fn(async () => ({})) },
+  crmOpportunity: { findFirst: vi.fn(), updateMany: vi.fn() },
   lead: { findFirst: vi.fn(), update: vi.fn(async () => ({})) },
   contractor: { create: vi.fn(async () => ({ id: 'cl1' })) },
 };
@@ -19,6 +22,8 @@ vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/shared/lib/prisma', () => ({
   prisma: {
     quote: { findFirst: quoteFindFirst, findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
+    lead: { findFirst: vi.fn(async () => ({ id: 'l1' })) },
+    contractor: { findFirst: vi.fn(async () => ({ id: 'k1' })) },
     $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
   },
 }));
@@ -29,11 +34,33 @@ vi.mock('@/shared/lib/permissions', () => ({ checkPermission: vi.fn(async () => 
 vi.mock('@/modules/commercial/shared/followup/events.server', () => ({ recordCrmEvent }));
 vi.mock('@/modules/commercial/shared/followup/transfer.server', () => ({ transferLeadFollowupToClient }));
 
-const { updateQuoteStatus, getQuotesPaginated, createCustomerFromLead } = await import('./actions.server');
+const { updateQuoteStatus, getQuotesPaginated, createCustomerFromLead, createQuote, updateQuote, duplicateQuote } = await import(
+  './actions.server'
+);
+
+const OPP = '5b0f6c1e-1c1e-4c1e-8c1e-1c1e1c1e1c1e';
+const draft = (opportunityId: string | null) => ({
+  id: 'q1',
+  status: 'DRAFT',
+  number: 'P-0007',
+  contractorId: null,
+  leadId: 'l1',
+  opportunityId,
+  lines: [{ id: 'x' }],
+});
+const formData = (extra: Record<string, unknown> = {}) => ({
+  recipientType: 'lead',
+  leadId: '8d0f6c1e-1c1e-4c1e-8c1e-1c1e1c1e1c1e',
+  issueDate: '2026-12-24',
+  currency: 'ARS',
+  lines: [{ productId: '9d0f6c1e-1c1e-4c1e-8c1e-1c1e1c1e1c1e', description: 'x', quantity: '1', unitPrice: '100', vatRate: '21' }],
+  ...extra,
+});
 
 describe('presupuestos: eventos del historial', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    tx.crmOpportunity.updateMany.mockResolvedValue({ count: 0 });
   });
 
   it('updateQuoteStatus(SENT) registra QUOTE_SENT con el lead del presupuesto', async () => {
@@ -43,6 +70,7 @@ describe('presupuestos: eventos del historial', () => {
       number: 'P-0007',
       contractorId: null,
       leadId: 'l1',
+      opportunityId: null,
       lines: [{ id: 'x' }],
     });
     await updateQuoteStatus('q1', 'SENT');
@@ -93,5 +121,108 @@ describe('presupuestos: eventos del historial', () => {
       contractorId: 'cl1',
       createdBy: 'u1',
     });
+  });
+
+  it('updateQuoteStatus(SENT) con oportunidad en CONTACT la pasa a QUOTE_SENT con dos eventos que llevan opportunityId', async () => {
+    quoteFindFirst.mockResolvedValue(draft(OPP));
+    tx.crmOpportunity.updateMany.mockResolvedValue({ count: 1 });
+    tx.crmOpportunity.findFirst.mockResolvedValue({ name: 'Obra norte', leadId: 'l1', contractorId: null });
+    await updateQuoteStatus('q1', 'SENT');
+    expect(tx.crmOpportunity.updateMany).toHaveBeenCalledWith({
+      where: { id: OPP, companyId: 'c1', stage: 'CONTACT' },
+      data: { stage: 'QUOTE_SENT', stageChangedAt: expect.any(Date) },
+    });
+    expect(recordCrmEvent).toHaveBeenCalledTimes(2);
+    expect(recordCrmEvent).toHaveBeenCalledWith(tx, expect.objectContaining({ event: 'QUOTE_SENT', opportunityId: OPP }));
+    expect(recordCrmEvent).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ event: 'OPPORTUNITY_STAGE_CHANGED', opportunityId: OPP }),
+    );
+  });
+
+  it('updateQuoteStatus(SENT) con oportunidad en NEGOTIATION no cambia la etapa (solo el evento del presupuesto)', async () => {
+    quoteFindFirst.mockResolvedValue(draft(OPP));
+    await updateQuoteStatus('q1', 'SENT'); // updateMany devuelve count 0: no está en CONTACT
+    expect(recordCrmEvent).toHaveBeenCalledTimes(1);
+    expect(recordCrmEvent).toHaveBeenCalledWith(tx, expect.objectContaining({ event: 'QUOTE_SENT', opportunityId: OPP }));
+  });
+
+  it('updateQuoteStatus(SENT) sin oportunidad no toca oportunidades', async () => {
+    quoteFindFirst.mockResolvedValue(draft(null));
+    await updateQuoteStatus('q1', 'SENT');
+    expect(tx.crmOpportunity.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('el vencimiento automático lleva el opportunityId del presupuesto', async () => {
+    tx.quote.findMany.mockResolvedValueOnce([{ id: 'q1', number: 'P-0001', leadId: 'l1', contractorId: null, opportunityId: OPP }]);
+    tx.quote.updateMany.mockResolvedValueOnce({ count: 1 });
+    await getQuotesPaginated({});
+    expect(recordCrmEvent).toHaveBeenCalledWith(tx, expect.objectContaining({ event: 'QUOTE_EXPIRED', opportunityId: OPP }));
+  });
+
+  it('createQuote con oportunidad la valida dentro de la transacción y la guarda', async () => {
+    const leadId = '8d0f6c1e-1c1e-4c1e-8c1e-1c1e1c1e1c1e';
+    tx.crmOpportunity.findFirst.mockResolvedValue({ leadId, contractorId: null });
+    await createQuote(formData({ leadId, opportunityId: OPP }));
+    expect(tx.crmOpportunity.findFirst).toHaveBeenCalled();
+    expect(tx.quote.create).toHaveBeenCalledWith({ data: expect.objectContaining({ opportunityId: OPP }) });
+  });
+
+  it("createQuote con opportunityId '' guarda null", async () => {
+    await createQuote(formData({ opportunityId: '' }));
+    expect(tx.quote.create).toHaveBeenCalledWith({ data: expect.objectContaining({ opportunityId: null }) });
+  });
+
+  it('createQuote rechaza una oportunidad de otro lead y no crea el presupuesto', async () => {
+    tx.crmOpportunity.findFirst.mockResolvedValue({ leadId: 'otro', contractorId: null });
+    await expect(createQuote(formData({ opportunityId: OPP }))).rejects.toThrow('La oportunidad no es de esta empresa');
+    expect(tx.quote.create).not.toHaveBeenCalled();
+  });
+
+  it('updateQuote sin opportunityId no escribe la columna y no revalida si el presupuesto no tenía oportunidad', async () => {
+    quoteFindFirst.mockResolvedValue({ id: 'q1', status: 'DRAFT', opportunityId: null });
+    await updateQuote('q1', formData());
+    const { data } = (tx.quote.update.mock.calls[0] as unknown as [{ data: Record<string, unknown> }])[0];
+    expect(data).not.toHaveProperty('opportunityId');
+    expect(tx.crmOpportunity.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('updateQuote sin opportunityId conserva la columna si el destinatario sigue siendo el de la oportunidad', async () => {
+    const leadId = '8d0f6c1e-1c1e-4c1e-8c1e-1c1e1c1e1c1e';
+    quoteFindFirst.mockResolvedValue({ id: 'q1', status: 'DRAFT', opportunityId: OPP });
+    tx.crmOpportunity.findFirst.mockResolvedValue({ leadId, contractorId: null });
+    await updateQuote('q1', formData({ leadId }));
+    const { data } = (tx.quote.update.mock.calls[0] as unknown as [{ data: Record<string, unknown> }])[0];
+    expect(data).not.toHaveProperty('opportunityId');
+  });
+
+  it('updateQuote sin opportunityId rechaza si el destinatario cambió y la oportunidad existente ya no coincide', async () => {
+    quoteFindFirst.mockResolvedValue({ id: 'q1', status: 'DRAFT', opportunityId: OPP });
+    tx.crmOpportunity.findFirst.mockResolvedValue({ leadId: 'otro', contractorId: null });
+    await expect(updateQuote('q1', formData())).rejects.toThrow('La oportunidad no es de esta empresa');
+    expect(tx.quote.update).not.toHaveBeenCalled();
+  });
+
+  it('updateQuote rechaza si al cambiar de destinatario la oportunidad ya no coincide', async () => {
+    quoteFindFirst.mockResolvedValue({ id: 'q1', status: 'DRAFT' });
+    tx.crmOpportunity.findFirst.mockResolvedValue({ leadId: 'otro', contractorId: null });
+    await expect(updateQuote('q1', formData({ opportunityId: OPP }))).rejects.toThrow('La oportunidad no es de esta empresa');
+    expect(tx.quote.update).not.toHaveBeenCalled();
+  });
+
+  it('updateQuote con opportunityId vacío la desvincula', async () => {
+    quoteFindFirst.mockResolvedValue({ id: 'q1', status: 'DRAFT' });
+    await updateQuote('q1', formData({ opportunityId: '' }));
+    expect(tx.quote.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ opportunityId: null }) }));
+  });
+
+  it('duplicateQuote conserva opportunityId', async () => {
+    quoteFindFirst.mockResolvedValue({
+      id: 'q1', contractorId: null, leadId: 'l1', opportunityId: OPP, number: 'P-0007', issueDate: new Date(), expirationDate: null,
+      currency: 'ARS', subtotal: 1, vatAmount: 0, total: 1, globalDiscountPercent: null, globalDiscountAmount: null,
+      totalBeforeDiscount: 1, discountTotal: 0, notes: null, conditions: null, lines: [],
+    });
+    await duplicateQuote('q1');
+    expect(tx.quote.create).toHaveBeenCalledWith({ data: expect.objectContaining({ opportunityId: OPP }) });
   });
 });

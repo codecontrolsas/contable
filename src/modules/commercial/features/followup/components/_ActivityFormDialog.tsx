@@ -12,6 +12,7 @@ import { Textarea } from '@/shared/components/ui/textarea';
 import { cn } from '@/shared/lib/utils';
 import { crmActivityTypeLabels } from '@/shared/utils/mappers';
 import type { EntityContact } from '@/modules/commercial/features/contacts/entity';
+import { pickDefaultOpportunity, type OpportunityOption } from '@/modules/commercial/shared/followup/default-opportunity';
 import type { FollowupTarget } from '@/modules/commercial/shared/followup/types';
 import { createActivity, updateActivity } from '../activity-actions.server';
 import type { ActivityItem } from '../types';
@@ -19,6 +20,7 @@ import { activityInputSchema, type ActivityInput } from '../validators';
 import { MANUAL_ACTIVITY_TYPES, activityIcons } from './activity-icons';
 import { _ActivityCommitmentFields } from './_ActivityCommitmentFields';
 import { _ContactSelect } from './_ContactSelect';
+import { _OpportunitySelect } from './_OpportunitySelect';
 import { useFollowupAction } from './useFollowupAction';
 
 const LOCAL_FORMAT = 'YYYY-MM-DDTHH:mm';
@@ -27,10 +29,20 @@ interface Props {
   target: FollowupTarget;
   contacts: EntityContact[];
   activity: ActivityItem | null;
+  /** Oportunidades elegibles; sin ellas el campo no se muestra. */
+  opportunities?: OpportunityOption[];
+  defaultOpportunityId?: string | null;
   onClose: () => void;
 }
 
-export function _ActivityFormDialog({ target, contacts, activity, onClose }: Props) {
+export function _ActivityFormDialog({
+  target,
+  contacts,
+  activity,
+  opportunities = [],
+  defaultOpportunityId,
+  onClose,
+}: Props) {
   const run = useFollowupAction();
   const form = useForm<ActivityInput>({
     resolver: zodResolver(activityInputSchema),
@@ -40,6 +52,8 @@ export function _ActivityFormDialog({ target, contacts, activity, onClose }: Pro
       summary: activity?.summary ?? '',
       agreements: activity?.agreements ?? '',
       contactId: activity?.contactId ?? undefined,
+      // Al editar se conserva la oportunidad actual; al crear rige la regla de preselección
+      opportunityId: activity ? activity.opportunityId ?? undefined : pickDefaultOpportunity(opportunities, defaultOpportunityId),
       commitment: undefined,
     },
   });
@@ -139,6 +153,13 @@ export function _ActivityFormDialog({ target, contacts, activity, onClose }: Pro
                   </FormControl>
                   <FormMessage />
                 </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="opportunityId"
+              render={({ field }) => (
+                <_OpportunitySelect opportunities={opportunities} value={field.value} onChange={field.onChange} />
               )}
             />
             {!activity && <_ActivityCommitmentFields form={form} />}

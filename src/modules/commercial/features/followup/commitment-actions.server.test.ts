@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const db = {
   contact: { findFirst: vi.fn(async () => ({ id: 'ct1' })) },
   quote: { findFirst: vi.fn(async () => ({ id: 'q1' })) },
+  crmOpportunity: { findFirst: vi.fn() },
   lead: { findFirst: vi.fn() },
   contractor: { findFirst: vi.fn() },
   crmActivity: { create: vi.fn(async () => ({ id: 'a1' })), findFirst: vi.fn(), update: vi.fn(), delete: vi.fn() },
@@ -18,7 +19,7 @@ vi.mock('@/shared/lib/logger', () => ({ logger: { info: vi.fn(), error: vi.fn() 
 vi.mock('@/shared/lib/company', () => ({ getActiveCompanyId: vi.fn(async () => 'c1') }));
 vi.mock('@/shared/lib/current-user', () => ({ getCurrentUserId: vi.fn(async () => 'u1') }));
 vi.mock('@/shared/lib/permissions', () => ({ checkPermission: vi.fn(async () => undefined) }));
-const { completeCommitment, postponeCommitment, cancelCommitment } = await import('./commitment-actions.server');
+const { completeCommitment, postponeCommitment, cancelCommitment, updateCommitment } = await import('./commitment-actions.server');
 
 describe('completeCommitment', () => {
   beforeEach(() => {
@@ -86,6 +87,34 @@ describe('postponeCommitment y cancelCommitment solo actúan sobre pendientes', 
     db.crmCommitment.findFirst.mockResolvedValue({ ...owned, status: 'DONE' });
     db.crmCommitment.updateMany.mockResolvedValue({ count: 0 });
     await expect(cancelCommitment('cm1')).resolves.toEqual({ ok: false, error: 'El compromiso ya no está pendiente' });
+    expect(db.crmCommitment.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('updateCommitment: oportunidad', () => {
+  const OPP = '5b0f6c1e-1c1e-4c1e-8c1e-1c1e1c1e1c1e';
+  const input = { description: 'x', party: 'US' as const, dueDate: '2026-12-30' };
+  const owned = { id: 'cm1', description: 'x', status: 'PENDING', leadId: 'l1', contractorId: null, opportunityId: OPP };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    db.crmCommitment.findFirst.mockResolvedValue(owned);
+  });
+
+  it('sin opportunityId no toca la columna', async () => {
+    await updateCommitment('cm1', input);
+    const { data } = (db.crmCommitment.update.mock.calls[0] as unknown as [{ data: Record<string, unknown> }])[0];
+    expect(data).not.toHaveProperty('opportunityId');
+    expect(db.crmOpportunity.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("con '' la desvincula", async () => {
+    await updateCommitment('cm1', { ...input, opportunityId: '' });
+    expect(db.crmCommitment.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ opportunityId: null }) }));
+  });
+
+  it('con una oportunidad de otro lead rechaza y no escribe', async () => {
+    db.crmOpportunity.findFirst.mockResolvedValue({ leadId: 'l2', contractorId: null });
+    await expect(updateCommitment('cm1', { ...input, opportunityId: OPP })).resolves.toEqual({ ok: false, error: 'La oportunidad no es de esta empresa' });
     expect(db.crmCommitment.update).not.toHaveBeenCalled();
   });
 });
