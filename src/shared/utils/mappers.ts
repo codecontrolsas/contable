@@ -9,6 +9,11 @@ import type {
   CrmEmailStatus,
   CrmLossReason,
   CrmOpportunityStage,
+  CrmSequenceAction,
+  CrmSequenceRunStatus,
+  CrmSequenceStopReason,
+  CrmSequenceTrigger,
+  CrmSubscriptionStatus,
   CrmSystemEvent,
   CostType,
   Currency,
@@ -382,4 +387,46 @@ export const crmSystemEventLabels: Record<CrmSystemEvent, string> = {
   OPPORTUNITY_STAGE_CHANGED: 'Cambio de etapa de la oportunidad',
   OPPORTUNITY_WON: 'Oportunidad ganada',
   OPPORTUNITY_LOST: 'Oportunidad perdida',
+  SEQUENCE_STARTED: 'Secuencia iniciada',
+  SEQUENCE_COMPLETED: 'Secuencia completada',
+  SEQUENCE_STOPPED: 'Secuencia detenida',
+  SUBSCRIPTION_RENEWED: 'Abono renovado',
+  SUBSCRIPTION_NOT_RENEWED: 'Abono no renovado',
+};
+
+export const sequenceTriggerLabels: Record<CrmSequenceTrigger, string> = {
+  MANUAL: 'Manual',
+  QUOTE_SENT: 'Presupuesto enviado',
+  LEAD_CREATED: 'Lead nuevo',
+  RENEWAL: 'Renovación de abono',
+};
+
+export const sequenceActionLabels: Record<CrmSequenceAction, string> = {
+  CALL: 'Llamar',
+  WHATSAPP: 'WhatsApp',
+  EMAIL: 'Mail',
+  MEETING: 'Reunión',
+  REMINDER: 'Recordatorio',
+};
+
+export const sequenceRunStatusLabels: Record<CrmSequenceRunStatus, string> = {
+  ACTIVE: 'En curso',
+  COMPLETED: 'Completada',
+  STOPPED: 'Detenida',
+};
+
+export const sequenceStopReasonLabels: Record<CrmSequenceStopReason, string> = {
+  MANUAL: 'Detenida a mano',
+  OPPORTUNITY_CLOSED: 'La oportunidad se cerró',
+  QUOTE_CLOSED: 'El presupuesto se cerró',
+  LEAD_REJECTED: 'El lead se rechazó',
+  LEAD_CONVERTED: 'El lead se convirtió',
+  SUBSCRIPTION_CLOSED: 'El abono se cerró',
+  SEQUENCE_DELETED: 'La secuencia se eliminó',
+};
+
+export const subscriptionStatusLabels: Record<CrmSubscriptionStatus, string> = {
+  ACTIVE: 'Vigente',
+  NOT_RENEWED: 'No renovado',
+  CANCELLED: 'Dado de baja',
 };
