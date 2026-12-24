@@ -1,6 +1,7 @@
 'use server';
 
 import type { Prisma } from '@/generated/prisma/client';
+import type { QuoteStatus } from '@/generated/prisma/enums';
 import { getCurrentUserId } from '@/shared/lib/current-user';
 import { checkPermission } from '@/shared/lib/permissions';
 import { prisma } from '@/shared/lib/prisma';
@@ -20,7 +21,7 @@ import {
   type StageChangeInput,
 } from './validators';
 
-const QUOTE_SENT_STATUSES = ['SENT', 'ACCEPTED', 'COMPLETED'];
+const QUOTE_SENT_STATUSES: QuoteStatus[] = ['SENT', 'ACCEPTED', 'COMPLETED'];
 
 const findOwned = async (id: string, companyId: string) => {
   const opportunity = await prisma.crmOpportunity.findFirst({

@@ -57,6 +57,13 @@ describe('changeOpportunityStage', () => {
     db.crmOpportunity.updateMany.mockResolvedValue({ count: 1 });
   });
 
+  it('a la misma etapa en la que ya está falla por validación, sin updateMany ni evento', async () => {
+    const result = await changeOpportunityStage('o1', { stage: 'NEGOTIATION', fromStage: 'NEGOTIATION' });
+    expect(result.ok).toBe(false);
+    expect(db.crmOpportunity.updateMany).not.toHaveBeenCalled();
+    expect(db.crmActivity.create).not.toHaveBeenCalled();
+  });
+
   it('a LOST sin motivo falla por validación, sin updateMany ni evento', async () => {
     const result = await changeOpportunityStage('o1', { stage: 'LOST', fromStage: 'NEGOTIATION' });
     expect(result.ok).toBe(false);

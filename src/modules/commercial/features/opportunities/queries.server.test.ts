@@ -17,6 +17,8 @@ vi.mock('@/modules/commercial/features/followup/queries.server', () => ({ getEnt
 const { checkPermission } = await import('@/shared/lib/permissions');
 const { getOpportunityDetail, getEntityOpportunities, getOpportunityOwnerOptions } = await import('./queries.server');
 
+const OID = '0b8f4d52-7c1e-4a53-9a1b-3f2d5e6a7b8c';
+const XID = '5d9a1c3e-2b4f-4e6a-8c7d-9e0f1a2b3c4d';
 const row = (extra: Record<string, unknown> = {}) => ({
   id: 'o1', name: 'Opp', stage: 'CONTACT', amount: { toString: () => '100.00' }, currency: 'ARS',
   expectedCloseDate: null, stageChangedAt: new Date('2026-12-20T12:00:00Z'), closedAt: null,
@@ -34,16 +36,30 @@ describe('getOpportunityDetail', () => {
 
   it('devuelve null si la oportunidad no es de la empresa', async () => {
     db.crmOpportunity.findFirst.mockResolvedValue(null);
-    expect(await getOpportunityDetail('x')).toBeNull();
+    expect(await getOpportunityDetail(XID)).toBeNull();
     expect(db.crmOpportunity.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: 'x', companyId: 'c1' } })
+      expect.objectContaining({ where: { id: XID, companyId: 'c1' } })
     );
+  });
+
+  it('con un id que no es uuid devuelve null sin consultar la base', async () => {
+    expect(await getOpportunityDetail('no-es-uuid')).toBeNull();
+    expect(db.crmOpportunity.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('las fechas de los presupuestos usan el día argentino del timestamp', async () => {
+    db.crmOpportunity.findFirst.mockResolvedValue(row());
+    db.quote.findMany.mockResolvedValue([
+      { id: 'q1', number: 'P-1', status: 'SENT', total: '10', currency: 'ARS', issueDate: new Date('2026-12-25T01:30:00Z') },
+    ]);
+    const detail = await getOpportunityDetail(OID);
+    expect(detail?.quotes?.[0].issueDate).toBe('2026-12-24');
   });
 
   it('con permiso de seguimiento incluye el seguimiento filtrado por oportunidad', async () => {
     db.crmOpportunity.findFirst.mockResolvedValue(row());
-    const detail = await getOpportunityDetail('o1');
-    expect(getEntityFollowup).toHaveBeenCalledWith({ kind: 'lead', id: 'l1' }, { opportunityId: 'o1' });
+    const detail = await getOpportunityDetail(OID);
+    expect(getEntityFollowup).toHaveBeenCalledWith({ kind: 'lead', id: 'l1' }, { opportunityId: OID });
     expect(detail?.followup).not.toBeNull();
     expect(detail?.amountManual).toBe(100);
   });
@@ -51,7 +67,7 @@ describe('getOpportunityDetail', () => {
   it('sin permiso de seguimiento no lo consulta ni redirige: followup null', async () => {
     db.crmOpportunity.findFirst.mockResolvedValue(row());
     vi.mocked(checkPermission).mockImplementation(async (module) => ({ allowed: module !== 'commercial.followup' }));
-    const detail = await getOpportunityDetail('o1');
+    const detail = await getOpportunityDetail(OID);
     expect(getEntityFollowup).not.toHaveBeenCalled();
     expect(detail?.followup).toBeNull();
     expect(checkPermission).toHaveBeenCalledWith('commercial.followup', 'view');
@@ -60,7 +76,7 @@ describe('getOpportunityDetail', () => {
   it('sin permiso de presupuestos: quotes y linkableQuotes son null y no consulta presupuestos', async () => {
     db.crmOpportunity.findFirst.mockResolvedValue(row());
     vi.mocked(checkPermission).mockImplementation(async (module) => ({ allowed: module !== 'commercial.quotes' }));
-    const detail = await getOpportunityDetail('o1');
+    const detail = await getOpportunityDetail(OID);
     expect(checkPermission).toHaveBeenCalledWith('commercial.quotes', 'view');
     expect(db.quote.findMany).not.toHaveBeenCalled();
     expect(detail?.quotes).toBeNull();
@@ -70,7 +86,7 @@ describe('getOpportunityDetail', () => {
 
   it('con permiso de presupuestos: quotes y linkableQuotes vienen como listas', async () => {
     db.crmOpportunity.findFirst.mockResolvedValue(row());
-    const detail = await getOpportunityDetail('o1');
+    const detail = await getOpportunityDetail(OID);
     expect(db.quote.findMany).toHaveBeenCalledTimes(2);
     expect(detail?.quotes).toEqual([]);
     expect(detail?.linkableQuotes).toEqual([]);
@@ -79,9 +95,9 @@ describe('getOpportunityDetail', () => {
   it('los presupuestos vinculables son los del mismo lead/cliente sin oportunidad, máximo 20', async () => {
     db.crmOpportunity.findFirst.mockResolvedValue(row({ contractorId: 'k1' }));
     db.quote.findMany.mockResolvedValue([
-      { id: 'q1', number: 'P-1', status: 'SENT', total: { toString: () => '10.5' }, currency: 'ARS', issueDate: new Date('2026-12-01T00:00:00Z') },
+      { id: 'q1', number: 'P-1', status: 'SENT', total: { toString: () => '10.5' }, currency: 'ARS', issueDate: new Date('2026-12-01T03:00:00Z') },
     ]);
-    const detail = await getOpportunityDetail('o1');
+    const detail = await getOpportunityDetail(OID);
     const linkableCall = db.quote.findMany.mock.calls.find(([a]) => a.where.opportunityId === null);
     expect(linkableCall?.[0]).toMatchObject({
       where: { companyId: 'c1', OR: [{ leadId: 'l1' }, { contractorId: 'k1' }] },

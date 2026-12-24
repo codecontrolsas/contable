@@ -115,7 +115,8 @@ describe('getFollowupOverview: oportunidades y presupuestos', () => {
     getOpportunityBoard.mockResolvedValue({ open: { CONTACT: [], QUOTE_SENT: [], NEGOTIATION: [] }, won: [], lost: [] });
   });
   const ago = (days: number) => moment.utc(TODAY + 'T15:00:00Z').subtract(days, 'days').toDate();
-  const day = (key: string) => new Date(key + 'T00:00:00.000Z');
+  /** Los presupuestos guardan timestamps: medianoche argentina = 03:00Z */
+  const day = (key: string) => new Date(key + 'T03:00:00.000Z');
   const quote = (id: string, extra: Record<string, unknown> = {}) => ({
     id, number: 'P-' + id, status: 'SENT', total: '1500.50', currency: 'ARS', issueDate: day('2026-11-01'),
     expirationDate: null, crmActivities: [], lead, contractor: null, ...extra,
@@ -167,6 +168,37 @@ describe('getFollowupOverview: oportunidades y presupuestos', () => {
     const r = await getFollowupOverview('c1', TODAY);
     expect(r.quotesExpiring.map((q) => q.id)).toEqual(['hoy', 'en7']);
     expect(r.quotesExpiring[0].expirationDate).toBe(TODAY);
+  });
+
+  it('un presupuesto que vence el día +7 (guardado a las 03:00Z) entra en la consulta y en la lista', async () => {
+    db.quote.findMany.mockResolvedValue([
+      quote('en7', { expirationDate: new Date('2026-12-30T03:00:00.000Z') }),
+      quote('en7-tarde', { expirationDate: new Date('2026-12-31T01:00:00.000Z') }),
+      quote('en8', { expirationDate: new Date('2026-12-31T03:00:00.000Z') }),
+    ]);
+    const r = await getFollowupOverview('c1', TODAY);
+    expect(r.quotesExpiring.map((q) => q.id)).toEqual(['en7', 'en7-tarde']);
+    expect(r.quotesExpiring[1].expirationDate).toBe('2026-12-30');
+    const { where } = db.quote.findMany.mock.calls[0][0];
+    // cota superior exclusiva: el primer instante del día +8 (UTC), para no cortar los timestamps del día +7
+    expect(where.OR[1].expirationDate).toEqual({ gte: new Date(TODAY + 'T00:00:00.000Z'), lt: new Date('2026-12-31T00:00:00.000Z') });
+  });
+
+  it('la fecha de envío sin evento es el día argentino de issueDate', async () => {
+    db.quote.findMany.mockResolvedValue([quote('tarde', { issueDate: new Date('2026-12-25T01:30:00Z') })]);
+    const r = await getFollowupOverview('c1', '2027-01-05');
+    expect(r.quotesNoReply[0].sentOn).toBe('2026-12-24');
+  });
+
+  it('la fecha de envío sale solo del evento QUOTE_SENT más reciente', async () => {
+    await getFollowupOverview('c1', TODAY);
+    const { select } = db.quote.findMany.mock.calls[0][0];
+    expect(select.crmActivities).toEqual({
+      where: { type: 'SYSTEM', systemEvent: 'QUOTE_SENT' },
+      orderBy: { occurredAt: 'desc' },
+      take: 1,
+      select: { occurredAt: true },
+    });
   });
 
   it('los presupuestos respetan la visibilidad de leads y se piden en una sola consulta', async () => {

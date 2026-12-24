@@ -23,6 +23,9 @@ export const stageChangeSchema = z
     lossNote: z.string().trim().max(500).optional(),
   })
   .superRefine((v, ctx) => {
+    if (v.stage === v.fromStage) {
+      ctx.addIssue({ code: 'custom', path: ['stage'], message: 'La oportunidad ya está en esa etapa' });
+    }
     if (v.stage !== 'LOST') return;
     if (!v.lossReason) ctx.addIssue({ code: 'custom', path: ['lossReason'], message: 'Indicá el motivo de la pérdida' });
     else if (v.lossReason === 'OTHER' && !v.lossNote) {

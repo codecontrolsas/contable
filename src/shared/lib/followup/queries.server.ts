@@ -123,7 +123,7 @@ export async function getFollowupOverview(companyId: string, today: string = tod
         AND: [visible as Prisma.QuoteWhereInput],
         OR: [
           { issueDate: { lt: quoteSentBefore } },
-          { expirationDate: { gte: dateFromKey(today), lte: dateFromKey(addDaysKey(today, QUOTE_EXPIRING_DAYS)) } },
+          { expirationDate: { gte: dateFromKey(today), lt: dateFromKey(addDaysKey(today, QUOTE_EXPIRING_DAYS + 1)) } },
         ],
       },
       select: {
@@ -183,8 +183,8 @@ export async function getFollowupOverview(companyId: string, today: string = tod
     const sentEvent = q.crmActivities[0]?.occurredAt;
     const row: QuoteRow = {
       id: q.id, number: q.number, status: q.status, total: Number(q.total), currency: q.currency,
-      sentOn: sentEvent ? todayKey(sentEvent) : dateKey(q.issueDate),
-      expirationDate: q.expirationDate ? dateKey(q.expirationDate) : null,
+      sentOn: sentEvent ? todayKey(sentEvent) : todayKey(q.issueDate),
+      expirationDate: q.expirationDate ? todayKey(q.expirationDate) : null,
       target: toTarget(q),
     };
     if (row.sentOn < noReplyBeforeKey) overview.quotesNoReply.push(row);

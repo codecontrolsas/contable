@@ -52,6 +52,15 @@ describe('stalledReason', () => {
     expect(r).toEqual({ kind: 'no_movement', label: 'Sin movimiento hace 15 días', days: 15 });
   });
 
+  it('cuenta los días en Argentina: 02:00Z del 10 es el 9 a las 23:00 → 15 días', () => {
+    const r = stalledReason({ ...base, lastMovementAt: new Date('2026-12-10T02:00:00Z') });
+    expect(r).toEqual({ kind: 'no_movement', label: 'Sin movimiento hace 15 días', days: 15 });
+  });
+
+  it('02:00Z del 11 es el 10 a las 23:00 → 14 días, no está trabada', () => {
+    expect(stalledReason({ ...base, lastMovementAt: new Date('2026-12-11T02:00:00Z') })).toBeNull();
+  });
+
   it('14 días no es trabada', () => {
     expect(stalledReason({ ...base, lastMovementAt: new Date('2026-12-10T12:00:00Z') })).toBeNull();
   });

@@ -1,8 +1,9 @@
 'use server';
 
+import { z } from 'zod';
 import { checkPermission } from '@/shared/lib/permissions';
 import { prisma } from '@/shared/lib/prisma';
-import { ACTIVE_LEAD_STATUSES, dateKey, todayKey } from '@/shared/lib/followup';
+import { ACTIVE_LEAD_STATUSES, todayKey } from '@/shared/lib/followup';
 import {
   getOpportunityBoard,
   opportunityCardSelect,
@@ -29,7 +30,7 @@ const quoteSelect = { id: true, number: true, status: true, total: true, currenc
 const toQuote = (q: {
   id: string; number: string; status: OpportunityQuote['status']; total: { toString(): string };
   currency: OpportunityQuote['currency']; issueDate: Date;
-}): OpportunityQuote => ({ ...q, total: Number(q.total), issueDate: dateKey(q.issueDate) });
+}): OpportunityQuote => ({ ...q, total: Number(q.total), issueDate: todayKey(q.issueDate) });
 
 /** Tablero de oportunidades de la empresa activa. */
 export async function getBoard(): Promise<OpportunityBoard> {
@@ -45,6 +46,7 @@ export async function getBoard(): Promise<OpportunityBoard> {
 export async function getOpportunityDetail(id: string): Promise<OpportunityDetail | null> {
   await checkPermission('commercial.opportunities', 'view', { redirect: true });
   try {
+    if (!z.guid().safeParse(id).success) return null;
     const companyId = await requireCompanyId();
     const row = await prisma.crmOpportunity.findFirst({
       where: { id, companyId },

@@ -42,6 +42,12 @@ describe('summarizeFollowup', () => {
     expect(s.stalled).toBe(2);
   });
 
+  it('sin permiso de oportunidades el contador de trabadas es null', () => {
+    const o = overview({ stalledOpportunities: [{}, {}] as FollowupOverview['stalledOpportunities'] });
+    expect(summarizeFollowup(o, false).stalled).toBeNull();
+    expect(summarizeFollowup(o, true).stalled).toBe(2);
+  });
+
   it('cuenta los correos por enviar', () => {
     const s = summarizeFollowup(overview({ emailsToSend: [{} as FollowupOverview['emailsToSend'][number]] }));
     expect(s.emailsToSend).toBe(1);
