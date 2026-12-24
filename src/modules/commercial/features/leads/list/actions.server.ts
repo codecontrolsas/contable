@@ -6,6 +6,10 @@ import { logger } from '@/shared/lib/logger';
 import { checkPermission } from '@/shared/lib/permissions';
 import { prisma } from '@/shared/lib/prisma';
 import { buildFiltersWhere, buildDateRangeFiltersWhere } from '@/shared/components/common/DataTable/helpers';
+import { getCurrentUserId } from '@/shared/lib/current-user';
+import { leadStatusLabels } from '@/shared/utils/mappers';
+import { recordCrmEvent } from '@/modules/commercial/shared/followup/events.server';
+import { transferLeadFollowupToClient } from '@/modules/commercial/shared/followup/transfer.server';
 import { revalidatePath } from 'next/cache';
 
 interface GetLeadsParams {
@@ -267,6 +271,7 @@ export async function updateLead(id: string, input: UpdateLeadInput) {
       where: { id, companyId },
       select: {
         id: true,
+        status: true,
         contacts: {
           where: { isActive: true },
           orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
@@ -277,6 +282,7 @@ export async function updateLead(id: string, input: UpdateLeadInput) {
     });
 
     if (!existing) throw new Error('Lead no encontrado');
+    const createdBy = (await getCurrentUserId()) ?? '';
 
     const primaryContact = existing.contacts[0] ?? null;
 
@@ -328,22 +334,37 @@ export async function updateLead(id: string, input: UpdateLeadInput) {
       }
     }
 
-    const lead = await prisma.lead.update({
-      where: { id },
-      data: {
-        name: input.name,
-        taxId: input.taxId || null,
-        email: input.email || null,
-        phone: input.phone || null,
-        address: input.address || null,
-        notes: input.notes || null,
-        status: input.status,
-      },
-      select: { id: true },
+    const lead = await prisma.$transaction(async (tx) => {
+      const updated = await tx.lead.update({
+        where: { id },
+        data: {
+          name: input.name,
+          taxId: input.taxId || null,
+          email: input.email || null,
+          phone: input.phone || null,
+          address: input.address || null,
+          notes: input.notes || null,
+          status: input.status,
+        },
+        select: { id: true },
+      });
+
+      if (input.status && input.status !== existing.status) {
+        await recordCrmEvent(tx, {
+          companyId,
+          leadId: id,
+          event: 'LEAD_STATUS_CHANGED',
+          summary: `Estado: ${leadStatusLabels[existing.status]} → ${leadStatusLabels[input.status]}`,
+          createdBy,
+        });
+      }
+      return updated;
     });
 
     revalidatePath('/dashboard/company/commercial/leads');
+    revalidatePath(`/dashboard/company/commercial/leads/${id}`);
     revalidatePath('/dashboard/company/commercial/contacts');
+    revalidatePath('/dashboard/company/commercial/followup');
     return lead;
   } catch (error) {
     logger.error('Error updating lead', { data: { error, id, input } });
@@ -362,17 +383,28 @@ export async function updateLeadStatus(id: string, status: LeadStatus) {
   try {
     const existing = await prisma.lead.findFirst({
       where: { id, companyId },
-      select: { id: true },
+      select: { id: true, status: true },
     });
 
     if (!existing) throw new Error('Lead no encontrado');
 
-    await prisma.lead.update({
-      where: { id },
-      data: { status },
-    });
+    if (existing.status !== status) {
+      const createdBy = (await getCurrentUserId()) ?? '';
+      await prisma.$transaction(async (tx) => {
+        await tx.lead.update({ where: { id }, data: { status } });
+        await recordCrmEvent(tx, {
+          companyId,
+          leadId: id,
+          event: 'LEAD_STATUS_CHANGED',
+          summary: `Estado: ${leadStatusLabels[existing.status]} → ${leadStatusLabels[status]}`,
+          createdBy,
+        });
+      });
+    }
 
     revalidatePath('/dashboard/company/commercial/leads');
+    revalidatePath(`/dashboard/company/commercial/leads/${id}`);
+    revalidatePath('/dashboard/company/commercial/followup');
     return { success: true };
   } catch (error) {
     logger.error('Error updating lead status', { data: { error, id, status } });
@@ -402,6 +434,8 @@ export async function convertLeadToClient(id: string, additionalData?: ConvertLe
     if (!lead) throw new Error('Lead no encontrado');
     if (lead.status === 'CONVERTED') throw new Error('Este lead ya fue convertido');
 
+    const createdBy = (await getCurrentUserId()) ?? '';
+
     // Crear el cliente en una transacción
     const result = await prisma.$transaction(async (tx) => {
       // 1. Crear el cliente
@@ -417,13 +451,12 @@ export async function convertLeadToClient(id: string, additionalData?: ConvertLe
         select: { id: true },
       });
 
-      // 2. Mover todos los contactos del lead al cliente
-      await tx.contact.updateMany({
-        where: { leadId: lead.id },
-        data: {
-          leadId: null,
-          contractorId: client.id,
-        },
+      // 2. Pasar al cliente el seguimiento, los presupuestos y los contactos del lead
+      await transferLeadFollowupToClient(tx, {
+        companyId,
+        leadId: lead.id,
+        contractorId: client.id,
+        createdBy,
       });
 
       // 3. Actualizar el lead como convertido
@@ -441,6 +474,8 @@ export async function convertLeadToClient(id: string, additionalData?: ConvertLe
 
     revalidatePath('/dashboard/company/commercial/leads');
     revalidatePath('/dashboard/company/commercial/clients');
+    revalidatePath(`/dashboard/company/commercial/leads/${id}`);
+    revalidatePath('/dashboard/company/commercial/followup');
 
     return result;
   } catch (error) {

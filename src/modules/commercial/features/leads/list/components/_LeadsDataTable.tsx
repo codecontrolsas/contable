@@ -22,7 +22,8 @@ import {
   AlertDialogTitle,
 } from '@/shared/components/ui/alert-dialog';
 import type { ModulePermissions } from '@/shared/lib/permissions';
-import { getColumns, leadStatusLabels } from '../columns';
+import { getColumns } from '../columns';
+import { leadStatusLabels } from '@/shared/utils/mappers';
 import { _LeadFormModal } from './_LeadFormModal';
 import { _ConvertLeadModal } from './_ConvertLeadModal';
 import {

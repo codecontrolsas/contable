@@ -20,16 +20,6 @@ import type { ModulePermissions } from '@/shared/lib/permissions';
 import type { LeadStatus } from '@/generated/prisma/enums';
 import type { LeadListItem } from './actions.server';
 
-// Mapeo de estados de lead
-export const leadStatusLabels: Record<LeadStatus, string> = {
-  NEW: 'Nuevo',
-  CONTACTED: 'Contactado',
-  NEGOTIATING: 'En negociación',
-  CONVERTED: 'Convertido',
-  REJECTED: 'Rechazado',
-  INACTIVE: 'Inactivo',
-};
-
 export const leadStatusBadges: Record<LeadStatus, { label: string; variant: 'default' | 'secondary' | 'destructive' | 'outline' }> = {
   NEW: { label: 'Nuevo', variant: 'secondary' },
   CONTACTED: { label: 'Contactado', variant: 'outline' },

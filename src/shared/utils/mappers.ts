@@ -16,6 +16,7 @@ import type {
   EmployeeStatus,
   Gender,
   IdentityDocumentType,
+  LeadStatus,
   MaritalStatus,
   SupplierTaxCondition,
   TerminationReason,
@@ -40,6 +41,15 @@ export interface BadgeConfig {
 // ============================================
 // TIPO DE DOCUMENTO DE IDENTIDAD
 // ============================================
+
+export const leadStatusLabels: Record<LeadStatus, string> = {
+  NEW: 'Nuevo',
+  CONTACTED: 'Contactado',
+  NEGOTIATING: 'En negociación',
+  CONVERTED: 'Convertido',
+  REJECTED: 'Rechazado',
+  INACTIVE: 'Inactivo',
+};
 
 export const identityDocumentTypeLabels: Record<IdentityDocumentType, string> = {
   DNI: 'DNI',
