@@ -1124,6 +1124,13 @@ Cada `Crm*` pertenece a un `leadId` **o** a un `contractorId` (cliente) y a una 
 
 **Leads fuera de juego:** `visibleFollowupWhere()` deja solo los pendientes con `contractorId` (clientes, incluidos los leads ya convertidos) o de leads `isActive` con estado NEW/CONTACTED (desde la Fase 2, `NEGOTIATING` ya no existe: el avance del negocio vive en la oportunidad; ver `lead_status_without_negotiating`). Los de leads REJECTED, INACTIVE o eliminados se ocultan sin modificarse y reaparecen si el lead vuelve. Se aplica en la pantalla y en el widget del dashboard.
 
+**Secciones de la Fase 2.** `getFollowupOverview` suma tres listas:
+- `stalledOpportunities`: las oportunidades abiertas con `stalled != null` del `getOpportunityBoard` (mismas reglas y mismo orden que el tablero; no hay una segunda implementación). Cada fila muestra el motivo y enlaza a `/dashboard/company/commercial/opportunities?open=<id>`.
+- `quotesNoReply`: presupuestos `SENT` cuya fecha de envío es anterior a hoy − `QUOTE_NO_REPLY_DAYS` (7; "hace 8 días" entra, "hace 7" no), ordenados por fecha de envío ascendente. Fecha de envío = `occurredAt` del evento `SYSTEM` `QUOTE_SENT` más reciente del presupuesto (como día argentino) y, si no hay (enviados antes de la Fase 1), `issueDate`.
+- `quotesExpiring`: presupuestos `SENT` con `expirationDate` entre hoy y hoy + `QUOTE_EXPIRING_DAYS` (7) inclusive, ordenados por vencimiento.
+
+Las dos listas de presupuestos salen de **una sola consulta** (`quote.findMany` con el evento más reciente en un select anidado, sin N+1) que aplica `visibleFollowupWhere()` como a los compromisos. `QuoteRow = { id, number, status, total, currency, sentOn, expirationDate, target }` (total en `Number`). La pantalla (`FollowupPage`) muestra la sección de oportunidades solo con `commercial.opportunities` view y las de presupuestos solo con `commercial.quotes` view (sin redirigir); `getFollowupPageData` además vacía esas listas si falta el permiso. Las filas de presupuesto enlazan a `/dashboard/company/commercial/quotes/<id>`.
+
 ### Eventos automáticos
 
 `recordCrmEvent` crea actividades `SYSTEM` desde: cambio de estado del lead, conversión, cambios de estado de presupuestos, correo enviado/respondido y compromiso cumplido. "Marcar como enviado" puede crear un compromiso `US` "Seguimiento: <asunto>" (sugerido a 5 días) vinculado al correo; "Registrar respuesta" lo completa si sigue pendiente.

@@ -90,6 +90,17 @@ export function _CrmFollowupGuide() {
             <li><strong>Correos por enviar</strong>: los pendientes; los que ya tocaba enviar aparecen primero.</li>
             <li><strong>Correos sin respuesta</strong>: enviados hace más de 7 días sin respuesta registrada.</li>
             <li><strong>Leads sin próximo paso</strong>: leads activos que no tienen nada pendiente de nuestra parte.</li>
+            <li>
+              <strong>Oportunidades trabadas</strong>: oportunidades abiertas sin próximo paso, con el paso vencido o sin
+              movimiento hace 14 días o más; cada fila muestra el motivo y abre el panel de la oportunidad.
+            </li>
+            <li>
+              <strong>Presupuestos sin respuesta</strong>: presupuestos enviados hace más de 7 días que siguen en estado Enviado.
+            </li>
+            <li>
+              <strong>Presupuestos por vencer</strong>: presupuestos enviados cuya fecha de vencimiento cae entre hoy y los
+              próximos 7 días.
+            </li>
           </ul>
           <p className="text-muted-foreground">
             Cada fila tiene el nombre de la empresa (te lleva a su ficha) y acciones rápidas: completar, posponer, copiar
@@ -107,8 +118,9 @@ export function _CrmFollowupGuide() {
         <section className="space-y-2">
           <h3 className="font-semibold">Widget en el Dashboard</h3>
           <p>
-            El Dashboard muestra la tarjeta <strong>Seguimiento Comercial</strong> con tres contadores:{' '}
-            <strong>Vencidos</strong>, <strong>Para hoy</strong> y <strong>Correos por enviar</strong>, y debajo los
+            El Dashboard muestra la tarjeta <strong>Seguimiento Comercial</strong> con cuatro contadores:{' '}
+            <strong>Vencidos</strong>, <strong>Para hoy</strong>, <strong>Correos por enviar</strong> y{' '}
+            <strong>Trabadas</strong> (oportunidades abiertas trabadas), y debajo los
             compromisos más urgentes (cada uno te lleva a la ficha de la empresa). El enlace <strong>Ver todo</strong> abre la
             pantalla Seguimiento. La tarjeta solo aparece si tienes acceso a Seguimiento.
           </p>

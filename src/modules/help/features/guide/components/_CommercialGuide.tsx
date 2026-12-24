@@ -35,6 +35,7 @@ import { _SalesInvoiceFromFileGuide } from './_SalesInvoiceFromFileGuide';
 import { _QuotesGuideSection } from './_QuotesGuideSection';
 import { _ArcaGuide } from './_ArcaGuide';
 import { _CrmFollowupGuide } from './_CrmFollowupGuide';
+import { _CrmOpportunitiesGuide } from './_CrmOpportunitiesGuide';
 
 export function _CommercialGuide() {
   return (
@@ -1096,8 +1097,6 @@ export function _CommercialGuide() {
             <span>→</span>
             <Badge variant="outline">Contactado</Badge>
             <span>→</span>
-            <Badge>En Negociación</Badge>
-            <span>→</span>
             <Badge>Convertido</Badge>
           </div>
           <div className="flex flex-wrap gap-2 mt-1">
@@ -1108,10 +1107,8 @@ export function _CommercialGuide() {
               <strong>Nuevo</strong>: lead recién registrado
             </li>
             <li>
-              <strong>Contactado</strong>: se estableció primer contacto
-            </li>
-            <li>
-              <strong>En Negociación</strong>: hay una propuesta o cotización en curso
+              <strong>Contactado</strong>: se estableció primer contacto. Las propuestas y la negociación se siguen con las{' '}
+              <strong>oportunidades</strong> del lead (la negociación es una etapa de la oportunidad, no un estado del lead)
             </li>
             <li>
               <strong>Convertido</strong>: el lead se convirtió en cliente (se crea automáticamente
@@ -1148,6 +1145,9 @@ export function _CommercialGuide() {
 
       {/* CRM - Seguimiento */}
       <_CrmFollowupGuide />
+
+      {/* CRM - Oportunidades */}
+      <_CrmOpportunitiesGuide />
 
       {/* CRM - Cotizaciones */}
       <Card>

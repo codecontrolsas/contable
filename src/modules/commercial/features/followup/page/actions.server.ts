@@ -8,6 +8,7 @@ import { logger } from '@/shared/lib/logger';
 
 const EMPTY: FollowupOverview = {
   overdue: [], today: [], upcoming: [], waitingOnThem: [], emailsToSend: [], emailsNoReply: [], leadsWithoutNextStep: [],
+  stalledOpportunities: [], quotesNoReply: [], quotesExpiring: [],
 };
 
 /** Datos de la pantalla Seguimiento: todo lo pendiente de la empresa activa. */
@@ -16,7 +17,18 @@ export async function getFollowupPageData(): Promise<FollowupOverview> {
   const companyId = await getActiveCompanyId();
   if (!companyId) return EMPTY;
   try {
-    return await getFollowupOverview(companyId, todayKey());
+    const overview = await getFollowupOverview(companyId, todayKey());
+    // Las secciones de oportunidades y presupuestos exigen su propio permiso de lectura (sin redirigir)
+    const [opportunities, quotes] = await Promise.all([
+      checkPermission('commercial.opportunities', 'view'),
+      checkPermission('commercial.quotes', 'view'),
+    ]);
+    return {
+      ...overview,
+      stalledOpportunities: opportunities.allowed ? overview.stalledOpportunities : [],
+      quotesNoReply: quotes.allowed ? overview.quotesNoReply : [],
+      quotesExpiring: quotes.allowed ? overview.quotesExpiring : [],
+    };
   } catch (error) {
     logger.error('Error al obtener el seguimiento', { data: { error } });
     throw new Error('Error al obtener el seguimiento');

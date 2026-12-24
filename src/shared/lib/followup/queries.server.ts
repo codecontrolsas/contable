@@ -1,9 +1,11 @@
 import 'server-only';
 
-import type { CrmEmailStatus, LeadStatus, CrmCommitmentParty } from '@/generated/prisma/enums';
+import type { Prisma } from '@/generated/prisma/client';
+import type { CrmEmailStatus, Currency, LeadStatus, CrmCommitmentParty, QuoteStatus } from '@/generated/prisma/enums';
 import { prisma } from '@/shared/lib/prisma';
-import { ACTIVE_LEAD_STATUSES, NO_REPLY_AFTER_DAYS } from './constants';
+import { ACTIVE_LEAD_STATUSES, NO_REPLY_AFTER_DAYS, QUOTE_EXPIRING_DAYS, QUOTE_NO_REPLY_DAYS } from './constants';
 import { addDaysKey, classifyDue, dateFromKey, dateKey, todayKey } from './dates';
+import { getOpportunityBoard, type OpportunityCard } from './opportunities.server';
 import { visibleFollowupWhere } from './visibility';
 
 export type FollowupTargetRef = { kind: 'lead' | 'client'; id: string; name: string };
@@ -31,6 +33,19 @@ export type EmailRow = {
 
 export type LeadRow = { id: string; name: string; status: LeadStatus; lastContactAt: Date | null };
 
+export type QuoteRow = {
+  id: string;
+  number: string;
+  status: QuoteStatus;
+  total: number;
+  currency: Currency;
+  /** Día en que se envió, 'YYYY-MM-DD' */
+  sentOn: string;
+  /** 'YYYY-MM-DD' */
+  expirationDate: string | null;
+  target: FollowupTargetRef;
+};
+
 export type FollowupOverview = {
   overdue: CommitmentRow[];
   today: CommitmentRow[];
@@ -39,6 +54,9 @@ export type FollowupOverview = {
   emailsToSend: EmailRow[];
   emailsNoReply: EmailRow[];
   leadsWithoutNextStep: LeadRow[];
+  stalledOpportunities: OpportunityCard[];
+  quotesNoReply: QuoteRow[];
+  quotesExpiring: QuoteRow[];
 };
 
 type Owner = { lead: { id: string; name: string } | null; contractor: { id: string; name: string } | null };
@@ -62,7 +80,10 @@ export async function getFollowupOverview(companyId: string, today: string = tod
   // Todo SENT con más de NO_REPLY_AFTER_DAYS días queda antes de este corte (cota laxa; el filtro fino es por día argentino)
   const sentCutoff = dateFromKey(addDaysKey(today, -NO_REPLY_AFTER_DAYS + 1));
 
-  const [commitments, emails, leads] = await Promise.all([
+  // Cotas laxas en la consulta (el día de envío es >= issueDate); el filtro fino es por clave de día
+  const quoteSentBefore = dateFromKey(addDaysKey(today, -QUOTE_NO_REPLY_DAYS + 1));
+
+  const [commitments, emails, leads, board, quotes] = await Promise.all([
     prisma.crmCommitment.findMany({
       where: { companyId, status: 'PENDING', AND: [visible] },
       select: { id: true, description: true, party: true, dueDate: true, ...ownerSelect },
@@ -93,10 +114,34 @@ export async function getFollowupOverview(companyId: string, today: string = tod
       },
       orderBy: { createdAt: 'asc' },
     }),
+    getOpportunityBoard(companyId, today),
+    // Una sola consulta para las dos secciones de presupuestos; la fecha de envío sale del evento más reciente
+    prisma.quote.findMany({
+      where: {
+        companyId,
+        status: 'SENT',
+        AND: [visible as Prisma.QuoteWhereInput],
+        OR: [
+          { issueDate: { lt: quoteSentBefore } },
+          { expirationDate: { gte: dateFromKey(today), lte: dateFromKey(addDaysKey(today, QUOTE_EXPIRING_DAYS)) } },
+        ],
+      },
+      select: {
+        id: true, number: true, status: true, total: true, currency: true, issueDate: true, expirationDate: true,
+        crmActivities: {
+          where: { type: 'SYSTEM', systemEvent: 'QUOTE_SENT' },
+          orderBy: { occurredAt: 'desc' },
+          take: 1,
+          select: { occurredAt: true },
+        },
+        ...ownerSelect,
+      },
+    }),
   ]);
 
   const overview: FollowupOverview = {
     overdue: [], today: [], upcoming: [], waitingOnThem: [], emailsToSend: [], emailsNoReply: [], leadsWithoutNextStep: [],
+    stalledOpportunities: [], quotesNoReply: [], quotesExpiring: [],
   };
 
   for (const c of commitments) {
@@ -128,5 +173,26 @@ export async function getFollowupOverview(companyId: string, today: string = tod
   overview.leadsWithoutNextStep = leads.map((l) => ({
     id: l.id, name: l.name, status: l.status, lastContactAt: l.crmActivities[0]?.occurredAt ?? null,
   }));
+
+  // Ya vienen ordenadas por las reglas del tablero (compareBoardCards)
+  overview.stalledOpportunities = Object.values(board.open).flat().filter((o) => o.stalled !== null);
+
+  const noReplyBeforeKey = addDaysKey(today, -QUOTE_NO_REPLY_DAYS);
+  const expiringUntilKey = addDaysKey(today, QUOTE_EXPIRING_DAYS);
+  for (const q of quotes) {
+    const sentEvent = q.crmActivities[0]?.occurredAt;
+    const row: QuoteRow = {
+      id: q.id, number: q.number, status: q.status, total: Number(q.total), currency: q.currency,
+      sentOn: sentEvent ? todayKey(sentEvent) : dateKey(q.issueDate),
+      expirationDate: q.expirationDate ? dateKey(q.expirationDate) : null,
+      target: toTarget(q),
+    };
+    if (row.sentOn < noReplyBeforeKey) overview.quotesNoReply.push(row);
+    if (row.expirationDate && row.expirationDate >= today && row.expirationDate <= expiringUntilKey) {
+      overview.quotesExpiring.push(row);
+    }
+  }
+  overview.quotesNoReply.sort((a, b) => a.sentOn.localeCompare(b.sentOn));
+  overview.quotesExpiring.sort((a, b) => (a.expirationDate ?? '').localeCompare(b.expirationDate ?? ''));
   return overview;
 }
