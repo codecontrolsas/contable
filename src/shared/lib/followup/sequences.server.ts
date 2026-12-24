@@ -29,17 +29,32 @@ type RunLinks = {
 
 const stepSelect = { order: true, action: true, description: true, offsetDays: true } as const;
 
-/** Clave de "sin duplicados": presupuesto (QUOTE_SENT), abono (RENEWAL) o lead/cliente/oportunidad. */
-function duplicateKeyWhere(
+/**
+ * Clave de "sin duplicados": presupuesto (QUOTE_SENT), abono (RENEWAL) o lead/cliente/oportunidad.
+ * `key` identifica al objetivo (para el lock); `where` lo busca entre los runs.
+ */
+function duplicateKey(
   trigger: CrmSequenceTrigger,
   target: SequenceTarget
-): Prisma.CrmSequenceRunWhereInput | null {
-  if (trigger === 'QUOTE_SENT' && target.quoteId) return { quoteId: target.quoteId };
+): { key: string; where: Prisma.CrmSequenceRunWhereInput } | null {
+  if (trigger === 'QUOTE_SENT' && target.quoteId)
+    return { key: `quote:${target.quoteId}`, where: { quoteId: target.quoteId } };
   if (trigger === 'RENEWAL' && target.subscriptionId)
-    return { subscriptionId: target.subscriptionId };
-  if (target.opportunityId) return { opportunityId: target.opportunityId };
-  if (target.contractorId) return { contractorId: target.contractorId };
-  if (target.leadId) return { leadId: target.leadId };
+    return {
+      key: `subscription:${target.subscriptionId}`,
+      where: { subscriptionId: target.subscriptionId },
+    };
+  if (target.opportunityId)
+    return {
+      key: `opportunity:${target.opportunityId}`,
+      where: { opportunityId: target.opportunityId },
+    };
+  if (target.contractorId)
+    return {
+      key: `contractor:${target.contractorId}`,
+      where: { contractorId: target.contractorId },
+    };
+  if (target.leadId) return { key: `lead:${target.leadId}`, where: { leadId: target.leadId } };
   return null;
 }
 
@@ -66,6 +81,8 @@ function runEvent(
  * Arranca una secuencia sobre un objetivo: crea el run, el compromiso del paso 1 y el evento.
  * Devuelve null si la secuencia no existe / está inactiva / no tiene pasos, o si ya hay un run
  * ACTIVE de la misma secuencia para el mismo objetivo.
+ * Debe llamarse dentro de una transacción: el lock advisory que serializa arranques concurrentes
+ * del mismo objetivo se libera al commit (fuera de una transacción no protege nada).
  */
 export async function startSequenceRun(
   db: FollowupDb,
@@ -90,10 +107,13 @@ export async function startSequenceRun(
   });
   if (!sequence || sequence.steps.length === 0) return null;
 
-  const keyWhere = duplicateKeyWhere(sequence.trigger, target);
-  if (keyWhere) {
+  const dupe = duplicateKey(sequence.trigger, target);
+  if (dupe) {
+    // Serializa arranques concurrentes del mismo objetivo hasta el fin de la transacción.
+    const lockKey = `crm-seq:${sequenceId}:${dupe.key}`;
+    await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
     const existing = await db.crmSequenceRun.findFirst({
-      where: { companyId, sequenceId, status: 'ACTIVE', ...keyWhere },
+      where: { companyId, sequenceId, status: 'ACTIVE', ...dupe.where },
       select: { id: true },
     });
     if (existing) return null;
@@ -331,8 +351,13 @@ export async function stopSequenceRuns(
   return stopped;
 }
 
-/** Crea las secuencias de entrada si la empresa no tiene ninguna. */
+/**
+ * Crea las secuencias de entrada si la empresa no tiene ninguna.
+ * Debe llamarse dentro de una transacción: el lock advisory que evita duplicados concurrentes
+ * se libera al commit (fuera de una transacción no protege nada).
+ */
 export async function ensureDefaultSequences(db: FollowupDb, companyId: string): Promise<void> {
+  await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`crm-seq-defaults:${companyId}`}))`;
   const existing = await db.crmSequence.findFirst({ where: { companyId }, select: { id: true } });
   if (existing) return;
   for (const def of DEFAULT_SEQUENCES) {

@@ -13,6 +13,7 @@ const {
 } = await import('./sequences.server');
 
 const mocks = {
+  $executeRaw: vi.fn(),
   crmSequence: { findFirst: vi.fn(), create: vi.fn() },
   crmSequenceRun: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
   crmCommitment: { findFirst: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
@@ -101,6 +102,61 @@ describe('startSequenceRun', () => {
     expect(mocks.crmSequenceRun.create).not.toHaveBeenCalled();
     expect(mocks.crmCommitment.create).not.toHaveBeenCalled();
     expect(mocks.crmActivity.create).not.toHaveBeenCalled();
+  });
+
+  it('toma el lock advisory antes de buscar duplicados', async () => {
+    mocks.crmSequence.findFirst.mockResolvedValue({
+      id: 's1',
+      name: 'Presupuesto enviado',
+      trigger: 'QUOTE_SENT',
+      steps: quoteSteps,
+    });
+    mocks.crmSequenceRun.findFirst.mockResolvedValue(null);
+    await startSequenceRun(db, input);
+    expect(mocks.$executeRaw).toHaveBeenCalledTimes(1);
+    const [strings, key] = mocks.$executeRaw.mock.calls[0] as unknown as [string[], string];
+    expect(strings.join('?')).toContain('pg_advisory_xact_lock');
+    expect(key).toBe('crm-seq:s1:quote:q1');
+    expect(mocks.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.crmSequenceRun.findFirst.mock.invocationCallOrder[0]
+    );
+  });
+
+  it('MANUAL: el duplicado se busca por oportunidad', async () => {
+    mocks.crmSequence.findFirst.mockResolvedValue({
+      id: 's2',
+      name: 'Manual',
+      trigger: 'MANUAL',
+      steps: quoteSteps,
+    });
+    mocks.crmSequenceRun.findFirst.mockResolvedValue({ id: 'old' });
+    const res = await startSequenceRun(db, {
+      ...input,
+      sequenceId: 's2',
+      target: { opportunityId: 'o1', leadId: 'l1' },
+    });
+    expect(res).toBeNull();
+    expect(mocks.crmSequenceRun.findFirst.mock.calls[0][0].where).toMatchObject({
+      sequenceId: 's2',
+      status: 'ACTIVE',
+      opportunityId: 'o1',
+    });
+    expect(mocks.$executeRaw.mock.calls[0][1]).toBe('crm-seq:s2:opportunity:o1');
+    expect(mocks.crmSequenceRun.create).not.toHaveBeenCalled();
+  });
+
+  it('objetivo sin ids: ni lock ni chequeo de duplicado', async () => {
+    mocks.crmSequence.findFirst.mockResolvedValue({
+      id: 's2',
+      name: 'Manual',
+      trigger: 'MANUAL',
+      steps: quoteSteps,
+    });
+    expect(await startSequenceRun(db, { ...input, sequenceId: 's2', target: {} })).toEqual({
+      runId: 'r1',
+    });
+    expect(mocks.$executeRaw).not.toHaveBeenCalled();
+    expect(mocks.crmSequenceRun.findFirst).not.toHaveBeenCalled();
   });
 
   it('secuencia inexistente, inactiva o sin pasos: null', async () => {
@@ -290,9 +346,13 @@ describe('stopSequenceRuns', () => {
 });
 
 describe('ensureDefaultSequences', () => {
-  it('crea las 3 de entrada si no hay ninguna', async () => {
+  it('crea las 3 de entrada si no hay ninguna, tras tomar el lock', async () => {
     mocks.crmSequence.findFirst.mockResolvedValue(null);
     await ensureDefaultSequences(db, 'c1');
+    expect(mocks.$executeRaw.mock.calls[0][1]).toBe('crm-seq-defaults:c1');
+    expect(mocks.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.crmSequence.findFirst.mock.invocationCallOrder[0]
+    );
     expect(mocks.crmSequence.create).toHaveBeenCalledTimes(3);
     expect(firstArg(mocks.crmSequence.create)).toMatchObject({
       companyId: 'c1',
