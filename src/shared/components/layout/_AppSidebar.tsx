@@ -309,7 +309,6 @@ export function _AppSidebar({
         {/* Configuration with Collapsible Items and SubGroups - Solo mostrar si hay items */}
         {filteredNavConfig.length > 0 && (
           <SidebarGroup>
-            <SidebarGroupLabel>Configuración</SidebarGroupLabel>
             <SidebarMenu>
               {filteredNavConfig.map((item) => (
                 <Collapsible
