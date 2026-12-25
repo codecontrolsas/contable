@@ -42,34 +42,27 @@ describe('leads: eventos del historial', () => {
   });
 
   it('updateLeadStatus registra LEAD_STATUS_CHANGED al cambiar de estado', async () => {
-    await updateLeadStatus('l1', 'REJECTED');
-    expect(tx.lead.update).toHaveBeenCalledWith({ where: { id: 'l1' }, data: { status: 'REJECTED' } });
+    await updateLeadStatus('l1', 'INACTIVE');
+    expect(tx.lead.update).toHaveBeenCalledWith({ where: { id: 'l1' }, data: { status: 'INACTIVE' } });
     expect(recordCrmEvent).toHaveBeenCalledWith(
       tx,
       expect.objectContaining({
         companyId: 'c1',
         leadId: 'l1',
         event: 'LEAD_STATUS_CHANGED',
-        summary: 'Estado: Nuevo → Rechazado',
+        summary: 'Estado: Nuevo → Inactivo',
         createdBy: 'u1',
       }),
     );
   });
 
-  it('updateLeadStatus a REJECTED detiene las secuencias del lead; a otro estado no', async () => {
-    await updateLeadStatus('l1', 'REJECTED');
-    expect(stopSequenceRuns).toHaveBeenCalledWith(tx, { companyId: 'c1', where: { leadId: 'l1' }, reason: 'LEAD_REJECTED', createdBy: 'u1' });
-    stopSequenceRuns.mockClear();
-    await updateLeadStatus('l1', 'CONTACTED');
-    expect(stopSequenceRuns).not.toHaveBeenCalled();
-  });
-
-  it('updateLead a REJECTED detiene las secuencias del lead; a otro estado no', async () => {
-    await updateLead('l1', { name: 'Acme', status: 'REJECTED' });
-    expect(stopSequenceRuns).toHaveBeenCalledWith(tx, { companyId: 'c1', where: { leadId: 'l1' }, reason: 'LEAD_REJECTED', createdBy: 'u1' });
-    stopSequenceRuns.mockClear();
-    await updateLead('l1', { name: 'Acme', status: 'CONTACTED' });
-    expect(stopSequenceRuns).not.toHaveBeenCalled();
+  it('descartar o recuperar no se puede con un cambio de estado', async () => {
+    await expect(updateLeadStatus('l1', 'REJECTED')).rejects.toThrow('Usá Descartar o Recuperar');
+    await expect(updateLead('l1', { name: 'Acme', status: 'REJECTED' })).rejects.toThrow('Usá Descartar o Recuperar');
+    leadFindFirst.mockResolvedValue({ id: 'l1', status: 'REJECTED', name: 'Acme', contacts: [] });
+    await expect(updateLeadStatus('l1', 'CONTACTED')).rejects.toThrow('Usá Descartar o Recuperar');
+    await expect(updateLead('l1', { name: 'Acme', status: 'NEW' })).rejects.toThrow('Usá Descartar o Recuperar');
+    expect(tx.lead.update).not.toHaveBeenCalled();
   });
 
   it('createLead arranca la secuencia LEAD_CREATED del lead nuevo dentro de la transacción', async () => {

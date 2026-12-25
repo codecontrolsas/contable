@@ -28,7 +28,7 @@ function _WhatIsSection() {
       <Alert>
         <AlertDescription>
           <strong>En negociación</strong> ya no es un estado del lead: ahora es una <strong>etapa de la oportunidad</strong>. Los
-          estados del lead son Nuevo, Contactado, Convertido, Rechazado e Inactivo.
+          estados del lead son Nuevo, Contactado, Convertido, Descartado e Inactivo.
         </AlertDescription>
       </Alert>
     </section>
