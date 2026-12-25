@@ -1153,6 +1153,10 @@ Las dos listas de presupuestos salen de **una sola consulta** (`quote.findMany` 
 
 Ambos caminos de conversión llaman a `transfer.server.ts`, que mueve al cliente todo el seguimiento (actividades, compromisos, correos), los contactos y **todos** los presupuestos del lead. Un lead CONVERTED redirige a la ficha del cliente, así nada nuevo se crea con `leadId` después de convertir.
 
+### Sitio web de leads y clientes
+
+`Lead.website` y `Contractor.website` (opcionales, migración `20261225130000_lead_client_website`). El formulario valida con `websiteSchema` y las acciones guardan con `websiteForSave` (`commercial/shared/website-field.ts`), que completa `https://` y solo admite http/https. Ambos caminos de conversión copian `lead.website` al cliente.
+
 ### Permisos
 
 Módulo `commercial.followup` (view/create/update/delete): `update` cubre completar, posponer, marcar enviado y registrar respuesta. Contactos múltiples usan `commercial.contacts`. La ficha del lead exige además `commercial.leads`:view; la pestaña del cliente, `commercial.clients`:view. Mapeado al módulo activable `commercial`. Se aplica con `checkPermission` en actions, `PermissionGuard` en páginas y `usePermissions` en componentes cliente.

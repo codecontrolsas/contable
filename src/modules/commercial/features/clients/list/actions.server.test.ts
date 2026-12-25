@@ -53,6 +53,25 @@ describe('createClient', () => {
   });
 });
 
+describe('clientes: sitio web', () => {
+  it('se normaliza al crear y se rechaza si no es válido', async () => {
+    createContractor.mockResolvedValue({ id: 'client-1' });
+    await createClient({ name: 'Acme', website: 'acme.com' });
+    expect(createContractor).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ website: 'https://acme.com' }) })
+    );
+    await expect(createClient({ name: 'Acme', website: 'acme' })).rejects.toThrow('Sitio web inválido');
+  });
+
+  it('updateClient lo guarda y lo borra si queda vacío', async () => {
+    contractorFindFirst.mockResolvedValue({ id: 'client-1', contacts: [] });
+    await updateClient('client-1', { name: 'Acme', website: 'http://acme.com' });
+    await updateClient('client-1', { name: 'Acme' });
+    expect(contractorUpdate).toHaveBeenNthCalledWith(1, expect.objectContaining({ data: expect.objectContaining({ website: 'http://acme.com' }) }));
+    expect(contractorUpdate).toHaveBeenNthCalledWith(2, expect.objectContaining({ data: expect.objectContaining({ website: null }) }));
+  });
+});
+
 describe('clientes: contacto principal', () => {
   const owned = (id: string, isPrimary: boolean) => ({ id, leadId: null, contractorId: 'client-1', isPrimary });
 

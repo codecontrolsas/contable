@@ -158,7 +158,7 @@ Resolucion: Owner/Developer → acceso total. Otros → rol base + overrides ind
 
 | Modelo | Descripcion | Campos clave |
 |--------|-------------|--------------|
-| `Lead` | Lead de ventas | name, email, status, source |
+| `Lead` | Lead de ventas | name, email, website, status, source |
 | `Contact` | Contacto | name, email, phone |
 | `Quote` | Cotizacion | number, status, total, version (sube con cada enmienda), closedManually (finalizado a mano) |
 | `QuoteLine` | Línea de cotización | billingMode (`FIXED` cantidad vendida / `CONSUMPTION` a consumo, quantity 0), quantity, unitPrice, invoicedQty |

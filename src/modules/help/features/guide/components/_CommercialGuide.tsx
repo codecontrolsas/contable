@@ -73,7 +73,7 @@ export function _CommercialGuide() {
                 <li>Razón social / nombre (obligatorio)</li>
                 <li>CUIT</li>
                 <li>Condición ante IVA</li>
-                <li>Email, teléfono, dirección</li>
+                <li>Email, teléfono, sitio web, dirección</li>
                 <li>Plazo de pago (días)</li>
                 <li>Límite de crédito</li>
                 <li>Lista de precios (clientes)</li>
@@ -1087,6 +1087,10 @@ export function _CommercialGuide() {
                   CUIT (solo los campos que estén vacíos)
                 </li>
                 <li>Email y teléfono</li>
+                <li>
+                  Sitio web (opcional): puedes escribirlo sin &quot;https://&quot;. Se ve como enlace en la ficha y pasa al
+                  cliente cuando conviertes el lead
+                </li>
                 <li>Dirección</li>
                 <li>Notas / observaciones</li>
                 <li>Contacto asociado (opcional)</li>

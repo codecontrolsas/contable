@@ -15,6 +15,7 @@ import { recordCrmEvent } from '@/modules/commercial/shared/followup/events.serv
 import { transferLeadFollowupToClient } from '@/modules/commercial/shared/followup/transfer.server';
 import { revalidatePath } from 'next/cache';
 import { UserFacingError } from '@/shared/utils/action-result';
+import { websiteForSave } from '@/modules/commercial/shared/website-field';
 import { applyEntityContactChanges, linkContactToOwner } from '@/modules/commercial/shared/followup/contact-link.server';
 
 interface GetLeadsParams {
@@ -71,6 +72,7 @@ export async function getLeads(params: GetLeadsParams = {}) {
           taxId: true,
           email: true,
           phone: true,
+          website: true,
           address: true,
           status: true,
           notes: true,
@@ -216,6 +218,7 @@ export interface CreateLeadInput {
   taxId?: string;
   email?: string;
   phone?: string;
+  website?: string;
   address?: string;
   notes?: string;
   contactId?: string; // Para vincular un contacto existente
@@ -263,6 +266,7 @@ export async function createLead(input: CreateLeadInput) {
           taxId: input.taxId || null,
           email: input.email || null,
           phone: input.phone || null,
+          website: websiteForSave(input.website),
           address: input.address || null,
           notes: input.notes || null,
           contacts: contactData,
@@ -349,6 +353,7 @@ export async function updateLead(id: string, input: UpdateLeadInput) {
           taxId: input.taxId || null,
           email: input.email || null,
           phone: input.phone || null,
+          website: websiteForSave(input.website),
           address: input.address || null,
           notes: input.notes || null,
           status: input.status,
@@ -455,6 +460,7 @@ export async function convertLeadToClient(id: string, additionalData?: ConvertLe
           taxId: lead.taxId,
           email: additionalData?.email || lead.email,
           phone: additionalData?.phone || lead.phone,
+          website: lead.website,
           address: additionalData?.address || lead.address,
         },
         select: { id: true },

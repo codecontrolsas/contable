@@ -102,6 +102,21 @@ describe('leads: eventos del historial', () => {
     });
   });
 
+  it('el sitio web se normaliza al guardar, se rechaza si no es válido y pasa al cliente al convertir', async () => {
+    await createLead({ name: 'Acme', website: 'acme.com' });
+    expect(tx.lead.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ website: 'https://acme.com' }) })
+    );
+    await expect(updateLead('l1', { name: 'Acme', website: 'javascript:alert(1)' })).rejects.toThrow('Sitio web inválido');
+    expect(tx.lead.update).not.toHaveBeenCalled();
+
+    leadFindFirst.mockResolvedValue({ id: 'l1', status: 'NEW', name: 'Acme', website: 'https://acme.com' });
+    await convertLeadToClient('l1');
+    expect(tx.contractor.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ website: 'https://acme.com' }) })
+    );
+  });
+
   it('getLeads aplica el facet Seguimiento que llega como filters.nextStep (columna de la tabla)', async () => {
     leadFindMany.mockResolvedValue([]);
     leadCount.mockResolvedValue(0);
