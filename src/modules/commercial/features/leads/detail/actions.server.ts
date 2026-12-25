@@ -21,9 +21,13 @@ export async function getLeadDetail(id: string) {
         taxId: true,
         email: true,
         phone: true,
+        website: true,
         address: true,
         notes: true,
         status: true,
+        discardReason: true,
+        discardNote: true,
+        discardedAt: true,
         convertedToClientId: true,
         contacts: {
           where: { isActive: true },

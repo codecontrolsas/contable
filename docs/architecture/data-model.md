@@ -158,7 +158,7 @@ Resolucion: Owner/Developer → acceso total. Otros → rol base + overrides ind
 
 | Modelo | Descripcion | Campos clave |
 |--------|-------------|--------------|
-| `Lead` | Lead de ventas | name, email, status, source |
+| `Lead` | Lead de ventas | name, email, website, status, source |
 | `Contact` | Contacto | name, email, phone |
 | `Quote` | Cotizacion | number, status, total, version (sube con cada enmienda), closedManually (finalizado a mano) |
 | `QuoteLine` | Línea de cotización | billingMode (`FIXED` cantidad vendida / `CONSUMPTION` a consumo, quantity 0), quantity, unitPrice, invoicedQty |
@@ -176,6 +176,8 @@ Los tres modelos `Crm*` pertenecen a `Company` (`onDelete: Cascade`) y se vincul
 Fase 3 (migración `20261224140000_crm_sequences_subscriptions`): `CrmSequence` (`crm_sequences`: baja lógica con `deletedAt` (migración `20261224150000_crm_sequence_soft_delete`); name, trigger `CrmSequenceTrigger` `MANUAL`/`QUOTE_SENT`/`LEAD_CREATED`/`RENEWAL`, autoStart, isActive; índice `[companyId, trigger]`; a lo sumo una con autoStart por disparador y empresa), `CrmSequenceStep` (`crm_sequence_steps`: order, action `CrmSequenceAction` `CALL`/`WHATSAPP`/`EMAIL`/`MEETING`/`REMINDER`, description, offsetDays; `@@unique([sequenceId, order])`, `Cascade`), `CrmSequenceRun` (`crm_sequence_runs`: status `CrmSequenceRunStatus` `ACTIVE`/`COMPLETED`/`STOPPED`, stopReason `CrmSequenceStopReason`, currentStep, startedAt, endedAt; `leadId`/`contractorId`/`opportunityId`/`quoteId`/`subscriptionId` opcionales con `SetNull`; índice `[companyId, status]`) y `CrmSubscription` (`crm_subscriptions`: abono de mantenimiento con name, amount `Decimal(12,2)`, currency, startDate/endDate `@db.Date`, status `CrmSubscriptionStatus` `ACTIVE`/`NOT_RENEWED`/`CANCELLED`, notes; `contractorId` obligatorio con `Cascade`; índices `[companyId, status, endDate]`, `[contractorId]`). `CrmCommitment` suma `sequenceRunId` (`SetNull`, índice) y `sequenceStep`; `CrmOpportunity` suma `subscriptionId` (`SetNull`), `renewalOfEndDate` (`@db.Date`) y `@@unique([subscriptionId, renewalOfEndDate])` para no duplicar la oportunidad de renovación. `CrmSystemEvent` suma `SEQUENCE_STARTED`, `SEQUENCE_COMPLETED`, `SEQUENCE_STOPPED`, `SUBSCRIPTION_RENEWED` y `SUBSCRIPTION_NOT_RENEWED`. La migración corre en una transacción, copia los permisos (`commercial.opportunities` → `commercial.crm-reports`, `commercial.clients` → `commercial.subscriptions`) y crea por empresa las tres secuencias de entrada (`DEFAULT_SEQUENCES` en `src/shared/lib/followup/sequence-defaults.ts`).
 
 `LeadStatus` (`lead_status`) ya no tiene `NEGOTIATING`: quedan `NEW`, `CONTACTED`, `CONVERTED`, `REJECTED`, `INACTIVE`. La migración `20261224130000_lead_status_without_negotiating` crea, por cada lead activo que estaba en negociación, una `CrmOpportunity` en etapa `NEGOTIATION` (nombre `Negocio con <lead>`, `stageChangedAt` = última actividad o `updatedAt` del lead), le vincula sus actividades, compromisos, correos y presupuestos (DRAFT/SENT/ACCEPTED/COMPLETED), pasa todos los leads en negociación (activos e inactivos) a `CONTACTED` y recrea el enum.
+
+`Lead` guarda el descarte (`REJECTED`, «Descartado») en `discardReason` (`CrmLossReason`), `discardNote`, `discardedAt` y `discardedFrom` (estado previo, para recuperarlo). Migración: `20261225120000_lead_discard_reason`.
 
 `SalesInvoiceLine.quoteLineId` (opcional, `onDelete: SetNull`) vincula la línea de factura con la línea de cotización que factura.
 

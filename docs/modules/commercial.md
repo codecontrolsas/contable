@@ -1141,9 +1141,21 @@ Las dos listas de presupuestos salen de **una sola consulta** (`quote.findMany` 
 
 `recordCrmEvent` crea actividades `SYSTEM` desde: cambio de estado del lead, conversión, cambios de estado de presupuestos, correo enviado/respondido y compromiso cumplido. "Marcar como enviado" puede crear un compromiso `US` "Seguimiento: <asunto>" (sugerido a 5 días) vinculado al correo; "Registrar respuesta" lo completa si sigue pendiente.
 
+### Descartar y recuperar un lead
+
+`leads/shared/discard-actions.server.ts` (permiso `commercial.leads` → update, devuelven `ActionResult`). El estado `REJECTED` se muestra como «Descartado».
+
+- `discardLead(id, { reason, note })`: motivo obligatorio (`CrmLossReason`, el mismo de las oportunidades perdidas; `OTHER` exige nota). Guarda `discardReason`, `discardNote`, `discardedAt` y `discardedFrom`, registra el evento con el motivo y detiene las secuencias. No aplica a leads CONVERTED.
+- `recoverLead(id)`: vuelve a NEW si estaba así al descartarlo; si no, a CONTACTED. Limpia los campos de descarte; el motivo queda en el historial.
+- `updateLead` y `updateLeadStatus` rechazan pasar desde o hacia `REJECTED`, para que no se pueda descartar sin motivo. Los leads rechazados antes de este cambio no tienen motivo («sin registrar»).
+
 ### Conversión lead → cliente
 
 Ambos caminos de conversión llaman a `transfer.server.ts`, que mueve al cliente todo el seguimiento (actividades, compromisos, correos), los contactos y **todos** los presupuestos del lead. Un lead CONVERTED redirige a la ficha del cliente, así nada nuevo se crea con `leadId` después de convertir.
+
+### Sitio web de leads y clientes
+
+`Lead.website` y `Contractor.website` (opcionales, migración `20261225130000_lead_client_website`). El formulario valida con `websiteSchema` y las acciones guardan con `websiteForSave` (`commercial/shared/website-field.ts`), que completa `https://` y solo admite http/https. Ambos caminos de conversión copian `lead.website` al cliente.
 
 ### Permisos
 
@@ -1192,7 +1204,7 @@ El motor vive en `src/shared/lib/followup/sequences.server.ts`; cada llamada cor
 | `cancelSubscription` | detiene las secuencias del abono y cierra su renovación abierta como LOST (motivo `OTHER`, evento `OPPORTUNITY_LOST`) |
 | `reactivateSubscription` | si queda una renovación abierta, `autoStartSequence('RENEWAL', …)` para el nuevo vencimiento; si no, `ensureRenewalOpportunities` crea una con su arranque |
 | `createLead` | `autoStartSequence('LEAD_CREATED', { leadId })` |
-| `updateLeadStatus` → REJECTED | `stopSequenceRuns({ leadId }, 'LEAD_REJECTED')` |
+| `discardLead` (→ REJECTED) | `stopSequenceRuns({ leadId }, 'LEAD_REJECTED')`; `recoverLead` no las reanuda |
 | `transferLeadFollowupToClient` | detiene los runs `LEAD_CREATED` (`LEAD_CONVERTED`) y pasa el resto de los runs ACTIVE al cliente |
 | `completeCommitment` | avanza el run; devuelve `{ nextStep: { dueDate, action } \| null }` y la UI muestra «Compromiso cumplido · próximo paso: <acción> el <fecha>» |
 | `cancelCommitment` del paso actual de un run ACTIVE | `stopSequenceRuns({ runId }, 'MANUAL')` |

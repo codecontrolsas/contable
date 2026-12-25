@@ -73,7 +73,7 @@ export function _CommercialGuide() {
                 <li>Razón social / nombre (obligatorio)</li>
                 <li>CUIT</li>
                 <li>Condición ante IVA</li>
-                <li>Email, teléfono, dirección</li>
+                <li>Email, teléfono, sitio web, dirección</li>
                 <li>Plazo de pago (días)</li>
                 <li>Límite de crédito</li>
                 <li>Lista de precios (clientes)</li>
@@ -1087,6 +1087,10 @@ export function _CommercialGuide() {
                   CUIT (solo los campos que estén vacíos)
                 </li>
                 <li>Email y teléfono</li>
+                <li>
+                  Sitio web (opcional): puedes escribirlo sin &quot;https://&quot;. Se ve como enlace en la ficha y pasa al
+                  cliente cuando conviertes el lead
+                </li>
                 <li>Dirección</li>
                 <li>Notas / observaciones</li>
                 <li>Contacto asociado (opcional)</li>
@@ -1105,7 +1109,8 @@ export function _CommercialGuide() {
             <Badge>Convertido</Badge>
           </div>
           <div className="flex flex-wrap gap-2 mt-1">
-            <Badge variant="destructive">Rechazado / Inactivo</Badge>
+            <Badge variant="destructive">Descartado</Badge>
+            <Badge variant="secondary">Inactivo</Badge>
           </div>
           <ul className="list-disc pl-6 space-y-1 text-muted-foreground mt-2">
             <li>
@@ -1120,9 +1125,33 @@ export function _CommercialGuide() {
               el registro de cliente)
             </li>
             <li>
-              <strong>Rechazado / Inactivo</strong>: la oportunidad no prosperó
+              <strong>Descartado</strong>: el lead no prosperó; siempre lleva un motivo y se puede recuperar
+            </li>
+            <li>
+              <strong>Inactivo</strong>: el lead queda en pausa, sin motivo
             </li>
           </ul>
+          <p className="mt-3">
+            <strong>Descartar y recuperar un lead:</strong>
+          </p>
+          <ol className="list-decimal pl-6 space-y-1 text-muted-foreground">
+            <li>
+              En el menú de acciones de la tabla o en la ficha del lead, elige <strong>Descartar</strong>.
+            </li>
+            <li>
+              Selecciona el <strong>motivo</strong> (obligatorio). Puedes sumar una nota; si eliges
+              &quot;Otro&quot;, la nota es obligatoria.
+            </li>
+            <li>
+              El lead sale de Seguimiento y del tablero de oportunidades, y se detienen sus secuencias. No se borra
+              nada: el motivo se ve en la tabla, en la ficha y en el historial.
+            </li>
+            <li>
+              Para volver a trabajarlo, filtra la tabla por estado <strong>Descartado</strong> y elige{' '}
+              <strong>Recuperar</strong>. Vuelve a Nuevo o Contactado con sus pendientes; las secuencias
+              detenidas no se reanudan, puedes iniciarlas de nuevo desde la ficha.
+            </li>
+          </ol>
           <p className="text-sm text-muted-foreground mt-3">
             Al convertir un lead, el sistema crea automáticamente un registro de cliente con los
             datos del lead; el historial, los compromisos, los correos, los contactos y los

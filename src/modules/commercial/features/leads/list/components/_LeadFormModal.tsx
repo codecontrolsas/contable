@@ -38,6 +38,7 @@ import { Separator } from '@/shared/components/ui/separator';
 import { Textarea } from '@/shared/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/shared/components/ui/toggle-group';
 import { _CuitPadronLookup } from '../../../../shared/padron/_CuitPadronLookup';
+import { websiteSchema } from '../../../../shared/website-field';
 import { buildPadronPatch, type PadronPatch } from '../../../../shared/padron/padron-fill';
 import { canLookupLeadCuit, lookupLeadCuit } from '../../shared/padron.server';
 import {
@@ -50,7 +51,7 @@ import {
 /** Los datos del lead que usa el formulario: sirven tanto la fila de la tabla como la ficha. */
 export type LeadFormSource = Pick<
   LeadListItem,
-  'id' | 'name' | 'taxId' | 'email' | 'phone' | 'address' | 'notes' | 'contact'
+  'id' | 'name' | 'taxId' | 'email' | 'phone' | 'website' | 'address' | 'notes' | 'contact'
 >;
 
 const formSchema = z.object({
@@ -58,6 +59,7 @@ const formSchema = z.object({
   taxId: z.string().optional(),
   email: z.string().email('Email inválido').optional().or(z.literal('')),
   phone: z.string().optional(),
+  website: websiteSchema,
   address: z.string().optional(),
   notes: z.string().optional(),
   // Contacto - selector o inline
@@ -100,6 +102,7 @@ export function _LeadFormModal({ open, onOpenChange, lead, onSuccess }: Props) {
       taxId: '',
       email: '',
       phone: '',
+      website: '',
       address: '',
       notes: '',
       contactId: '',
@@ -120,6 +123,7 @@ export function _LeadFormModal({ open, onOpenChange, lead, onSuccess }: Props) {
         taxId: lead?.taxId || '',
         email: lead?.email || '',
         phone: lead?.phone || '',
+        website: lead?.website || '',
         address: lead?.address || '',
         notes: lead?.notes || '',
         // Si tiene contacto existente, seteamos su ID
@@ -152,6 +156,7 @@ export function _LeadFormModal({ open, onOpenChange, lead, onSuccess }: Props) {
         taxId: data.taxId || undefined,
         email: data.email || undefined,
         phone: data.phone || undefined,
+        website: data.website || undefined,
         address: data.address || undefined,
         notes: data.notes || undefined,
       };
@@ -281,6 +286,20 @@ export function _LeadFormModal({ open, onOpenChange, lead, onSuccess }: Props) {
                     <FormLabel>Email</FormLabel>
                     <FormControl>
                       <Input type="email" placeholder="email@empresa.com" {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="website"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Sitio web</FormLabel>
+                    <FormControl>
+                      <Input placeholder="www.empresa.com" {...field} />
                     </FormControl>
                     <FormMessage />
                   </FormItem>

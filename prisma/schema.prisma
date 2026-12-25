@@ -1185,6 +1185,7 @@ model Contractor {
   taxId                String?   @map("tax_id") // CUIT
   email                String?
   phone                String?
+  website              String?
   address              String?
   logoKey              String?   @map("logo_key") // Key en S3/MinIO para el logo
   isActive             Boolean   @default(true) @map("is_active")
@@ -1290,7 +1291,7 @@ enum LeadStatus {
   NEW // Nuevo
   CONTACTED // Contactado
   CONVERTED // Convertido a cliente
-  REJECTED // Rechazado
+  REJECTED // Descartado (con motivo; se puede recuperar)
   INACTIVE // Inactivo
 
   @@map("lead_status")
@@ -1303,11 +1304,19 @@ model Lead {
   taxId       String?    @map("tax_id")
   email       String?
   phone       String?
+  website     String?
   address     String?
   status      LeadStatus @default(NEW)
   notes       String?
   convertedAt DateTime?  @map("converted_at")
   isActive    Boolean    @default(true) @map("is_active")
+
+  // Descarte: solo con status REJECTED; al recuperar el lead se limpian
+  discardReason CrmLossReason? @map("discard_reason")
+  discardNote   String?        @map("discard_note")
+  discardedAt   DateTime?      @map("discarded_at")
+  discardedFrom LeadStatus?    @map("discarded_from") // Estado previo, para recuperarlo
+
   createdAt   DateTime   @default(now()) @map("created_at")
   updatedAt   DateTime   @updatedAt @map("updated_at")
 

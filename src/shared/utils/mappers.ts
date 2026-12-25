@@ -54,7 +54,7 @@ export const leadStatusLabels: Record<LeadStatus, string> = {
   NEW: 'Nuevo',
   CONTACTED: 'Contactado',
   CONVERTED: 'Convertido',
-  REJECTED: 'Rechazado',
+  REJECTED: 'Descartado',
   INACTIVE: 'Inactivo',
 };
 
@@ -419,7 +419,7 @@ export const sequenceStopReasonLabels: Record<CrmSequenceStopReason, string> = {
   MANUAL: 'Detenida a mano',
   OPPORTUNITY_CLOSED: 'La oportunidad se cerró',
   QUOTE_CLOSED: 'El presupuesto se cerró',
-  LEAD_REJECTED: 'El lead se rechazó',
+  LEAD_REJECTED: 'El lead se descartó',
   LEAD_CONVERTED: 'El lead se convirtió',
   SUBSCRIPTION_CLOSED: 'El abono se cerró',
   SEQUENCE_DELETED: 'La secuencia se eliminó',

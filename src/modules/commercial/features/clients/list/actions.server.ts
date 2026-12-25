@@ -8,6 +8,7 @@ import { buildFiltersWhere } from '@/shared/components/common/DataTable/helpers'
 import { describeError } from '@/shared/utils/describe-error';
 import { revalidatePath } from 'next/cache';
 import { UserFacingError } from '@/shared/utils/action-result';
+import { websiteForSave } from '@/modules/commercial/shared/website-field';
 import { applyEntityContactChanges, linkContactToOwner } from '@/modules/commercial/shared/followup/contact-link.server';
 
 interface GetClientsParams {
@@ -62,6 +63,7 @@ export async function getClients(params: GetClientsParams = {}) {
           taxId: true,
           email: true,
           phone: true,
+          website: true,
           address: true,
           isActive: true,
           terminationDate: true,
@@ -188,6 +190,7 @@ export interface CreateClientInput {
   taxId?: string;
   email?: string;
   phone?: string;
+  website?: string;
   address?: string;
   contactId?: string; // Para vincular un contacto existente
   contact?: {
@@ -239,6 +242,7 @@ export async function createClient(input: CreateClientInput) {
           taxId: input.taxId || null,
           email: input.email || null,
           phone: input.phone || null,
+          website: websiteForSave(input.website),
           address: input.address || null,
           // Campos comerciales
           taxCondition: input.taxCondition,
@@ -314,6 +318,7 @@ export async function updateClient(id: string, input: UpdateClientInput) {
           taxId: input.taxId || null,
           email: input.email || null,
           phone: input.phone || null,
+          website: websiteForSave(input.website),
           address: input.address || null,
           // Campos comerciales
           ...(input.taxCondition !== undefined && { taxCondition: input.taxCondition }),
