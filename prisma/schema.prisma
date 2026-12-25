@@ -1185,6 +1185,7 @@ model Contractor {
   taxId                String?   @map("tax_id") // CUIT
   email                String?
   phone                String?
+  website              String?
   address              String?
   logoKey              String?   @map("logo_key") // Key en S3/MinIO para el logo
   isActive             Boolean   @default(true) @map("is_active")
@@ -1303,6 +1304,7 @@ model Lead {
   taxId       String?    @map("tax_id")
   email       String?
   phone       String?
+  website     String?
   address     String?
   status      LeadStatus @default(NEW)
   notes       String?

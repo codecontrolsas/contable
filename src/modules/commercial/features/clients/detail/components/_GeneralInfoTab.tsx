@@ -11,6 +11,7 @@ import {
 } from '@/shared/components/ui/card';
 import { InfoField, InfoFieldGroup } from '@/shared/components/common/InfoField';
 import { formatDate } from '@/shared/utils/formatters';
+import { websiteLabel } from '@/shared/utils/website';
 
 import type { ClientDetail } from '../actions.server';
 
@@ -36,6 +37,7 @@ export function _GeneralInfoTab({ client }: Props) {
             <InfoField label="CUIT" value={client.taxId} />
             <InfoField label="Email" value={client.email} />
             <InfoField label="Teléfono" value={client.phone} />
+            <InfoField label="Sitio web" value={client.website && websiteLabel(client.website)} href={client.website} />
             <InfoField label="Dirección" value={client.address} />
           </InfoFieldGroup>
         </CardContent>

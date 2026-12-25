@@ -182,8 +182,9 @@ describe('presupuestos: eventos del historial', () => {
   });
 
   it('createCustomerFromLead traspasa el seguimiento dentro de la transacción', async () => {
-    tx.lead.findFirst.mockResolvedValue({ id: 'l1' });
+    tx.lead.findFirst.mockResolvedValue({ id: 'l1', website: 'https://acme.com' });
     await createCustomerFromLead('l1', 'q1', { name: 'Acme', taxId: '30', taxCondition: 'EXENTO' });
+    expect(tx.contractor.create).toHaveBeenCalledWith({ data: expect.objectContaining({ website: 'https://acme.com' }) });
     expect(transferLeadFollowupToClient).toHaveBeenCalledWith(tx, {
       companyId: 'c1',
       leadId: 'l1',

@@ -1289,6 +1289,7 @@ export async function createCustomerFromLead(
           taxCondition: customerData.taxCondition as 'RESPONSABLE_INSCRIPTO' | 'MONOTRIBUTISTA' | 'EXENTO' | 'CONSUMIDOR_FINAL',
           email: customerData.email || null,
           phone: customerData.phone || null,
+          website: lead.website,
           address: customerData.address || null,
         },
       });

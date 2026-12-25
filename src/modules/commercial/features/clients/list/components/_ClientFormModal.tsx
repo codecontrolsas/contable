@@ -38,6 +38,7 @@ import { Separator } from '@/shared/components/ui/separator';
 import { ToggleGroup, ToggleGroupItem } from '@/shared/components/ui/toggle-group';
 import { customerTaxConditionLabels } from '@/shared/utils/mappers';
 import { _CuitPadronLookup } from '../../../../shared/padron/_CuitPadronLookup';
+import { websiteSchema } from '../../../../shared/website-field';
 import { buildPadronPatch, type PadronPatch } from '../../../../shared/padron/padron-fill';
 import { canLookupClientCuit, lookupClientCuit } from '../../shared/padron.server';
 import {
@@ -52,6 +53,7 @@ const formSchema = z.object({
   taxId: z.string().optional(),
   email: z.string().email('Email inválido').optional().or(z.literal('')),
   phone: z.string().optional(),
+  website: websiteSchema,
   address: z.string().optional(),
   taxCondition: z
     .enum(['RESPONSABLE_INSCRIPTO', 'MONOTRIBUTISTA', 'EXENTO', 'CONSUMIDOR_FINAL'])
@@ -96,6 +98,7 @@ export function _ClientFormModal({ open, onOpenChange, client, onSuccess }: Prop
       taxId: '',
       email: '',
       phone: '',
+      website: '',
       address: '',
       taxCondition: 'CONSUMIDOR_FINAL',
       contactId: '',
@@ -116,6 +119,7 @@ export function _ClientFormModal({ open, onOpenChange, client, onSuccess }: Prop
         taxId: client?.taxId || '',
         email: client?.email || '',
         phone: client?.phone || '',
+        website: client?.website || '',
         address: client?.address || '',
         taxCondition: client?.taxCondition || 'CONSUMIDOR_FINAL',
         // Si tiene contacto existente, seteamos su ID
@@ -148,6 +152,7 @@ export function _ClientFormModal({ open, onOpenChange, client, onSuccess }: Prop
         taxId: data.taxId || undefined,
         email: data.email || undefined,
         phone: data.phone || undefined,
+        website: data.website || undefined,
         address: data.address || undefined,
         taxCondition: data.taxCondition,
       };
@@ -295,6 +300,20 @@ export function _ClientFormModal({ open, onOpenChange, client, onSuccess }: Prop
                     <FormLabel>Email</FormLabel>
                     <FormControl>
                       <Input type="email" placeholder="email@empresa.com" {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="website"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Sitio web</FormLabel>
+                    <FormControl>
+                      <Input placeholder="www.empresa.com" {...field} />
                     </FormControl>
                     <FormMessage />
                   </FormItem>

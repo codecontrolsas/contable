@@ -12,6 +12,8 @@ interface InfoFieldProps {
   value: string | number | null | undefined;
   /** Texto a mostrar si el valor es nulo/vacío */
   fallback?: string;
+  /** Si hay valor, lo muestra como enlace que abre en otra pestaña */
+  href?: string | null;
   /** Clases CSS adicionales */
   className?: string;
   /** Orientación del campo */
@@ -22,12 +24,20 @@ export function InfoField({
   label,
   value,
   fallback = 'No especificado',
+  href,
   className,
   orientation = 'vertical',
 }: InfoFieldProps) {
-  const displayValue = value === null || value === undefined || value === ''
-    ? fallback
-    : String(value);
+  const isEmpty = value === null || value === undefined || value === '';
+  const text = isEmpty ? fallback : String(value);
+  const displayValue =
+    href && !isEmpty ? (
+      <a href={href} target="_blank" rel="noopener noreferrer" className="break-all text-primary hover:underline">
+        {text}
+      </a>
+    ) : (
+      text
+    );
 
   if (orientation === 'horizontal') {
     return (
