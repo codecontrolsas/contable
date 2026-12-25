@@ -115,8 +115,8 @@ export function _CrmFollowupGuide() {
           </p>
           <Alert>
             <AlertDescription>
-              Los leads <strong>rechazados</strong>, <strong>inactivos</strong> o eliminados no aparecen en Seguimiento. No se
-              pierde nada: si reactivas un lead rechazado o inactivo, sus pendientes vuelven a aparecer y en su ficha se
+              Los leads <strong>descartados</strong>, <strong>inactivos</strong> o eliminados no aparecen en Seguimiento. No se
+              pierde nada: si recuperas un lead descartado o reactivas uno inactivo, sus pendientes vuelven a aparecer y en su ficha se
               siguen viendo. Un lead eliminado ya no tiene ficha.
             </AlertDescription>
           </Alert>

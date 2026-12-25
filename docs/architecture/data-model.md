@@ -177,6 +177,8 @@ Fase 3 (migración `20261224140000_crm_sequences_subscriptions`): `CrmSequence` 
 
 `LeadStatus` (`lead_status`) ya no tiene `NEGOTIATING`: quedan `NEW`, `CONTACTED`, `CONVERTED`, `REJECTED`, `INACTIVE`. La migración `20261224130000_lead_status_without_negotiating` crea, por cada lead activo que estaba en negociación, una `CrmOpportunity` en etapa `NEGOTIATION` (nombre `Negocio con <lead>`, `stageChangedAt` = última actividad o `updatedAt` del lead), le vincula sus actividades, compromisos, correos y presupuestos (DRAFT/SENT/ACCEPTED/COMPLETED), pasa todos los leads en negociación (activos e inactivos) a `CONTACTED` y recrea el enum.
 
+`Lead` guarda el descarte (`REJECTED`, «Descartado») en `discardReason` (`CrmLossReason`), `discardNote`, `discardedAt` y `discardedFrom` (estado previo, para recuperarlo). Migración: `20261225120000_lead_discard_reason`.
+
 `SalesInvoiceLine.quoteLineId` (opcional, `onDelete: SetNull`) vincula la línea de factura con la línea de cotización que factura.
 
 ---

@@ -74,6 +74,8 @@ export async function getLeads(params: GetLeadsParams = {}) {
           address: true,
           status: true,
           notes: true,
+          discardReason: true,
+          discardNote: true,
           convertedAt: true,
           createdAt: true,
           contacts: {
@@ -289,6 +291,13 @@ export async function createLead(input: CreateLeadInput) {
   }
 }
 
+/** Descartar exige motivo y recuperar lo limpia: van por discardLead / recoverLead, no por un cambio de estado. */
+function assertNotDiscardChange(from: LeadStatus, to: LeadStatus) {
+  if (from !== to && (from === 'REJECTED' || to === 'REJECTED')) {
+    throw new UserFacingError('Usá Descartar o Recuperar para cambiar este estado');
+  }
+}
+
 export interface UpdateLeadInput extends Partial<CreateLeadInput> {
   status?: LeadStatus;
   unlinkContact?: boolean; // Para desvincular el contacto actual
@@ -318,6 +327,7 @@ export async function updateLead(id: string, input: UpdateLeadInput) {
     });
 
     if (!existing) throw new Error('Lead no encontrado');
+    if (input.status) assertNotDiscardChange(existing.status, input.status);
     const createdBy = (await getCurrentUserId()) ?? '';
 
     const primaryContact = existing.contacts[0] ?? null;
@@ -354,9 +364,6 @@ export async function updateLead(id: string, input: UpdateLeadInput) {
           summary: `Estado: ${leadStatusLabels[existing.status]} → ${leadStatusLabels[input.status]}`,
           createdBy,
         });
-        if (input.status === 'REJECTED') {
-          await stopSequenceRuns(tx, { companyId, where: { leadId: id }, reason: 'LEAD_REJECTED', createdBy });
-        }
       }
       return updated;
     });
@@ -388,6 +395,8 @@ export async function updateLeadStatus(id: string, status: LeadStatus) {
 
     if (!existing) throw new Error('Lead no encontrado');
 
+    assertNotDiscardChange(existing.status, status);
+
     if (existing.status !== status) {
       const createdBy = (await getCurrentUserId()) ?? '';
       await prisma.$transaction(async (tx) => {
@@ -399,9 +408,6 @@ export async function updateLeadStatus(id: string, status: LeadStatus) {
           summary: `Estado: ${leadStatusLabels[existing.status]} → ${leadStatusLabels[status]}`,
           createdBy,
         });
-        if (status === 'REJECTED') {
-          await stopSequenceRuns(tx, { companyId, where: { leadId: id }, reason: 'LEAD_REJECTED', createdBy });
-        }
       });
     }
 

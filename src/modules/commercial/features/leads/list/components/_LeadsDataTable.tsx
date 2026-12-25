@@ -26,6 +26,8 @@ import { getColumns } from '../columns';
 import { leadStatusLabels } from '@/shared/utils/mappers';
 import { _LeadFormModal } from './_LeadFormModal';
 import { _ConvertLeadModal } from './_ConvertLeadModal';
+import { _DiscardLeadDialog } from '../../shared/components/_DiscardLeadDialog';
+import { useRecoverLead } from '../../shared/useRecoverLead';
 import {
   deleteLead,
   updateLeadStatus,
@@ -57,11 +59,13 @@ export function _LeadsDataTable({
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingLead, setEditingLead] = useState<LeadListItem | null>(null);
   const [convertingLead, setConvertingLead] = useState<LeadListItem | null>(null);
+  const [discardingLead, setDiscardingLead] = useState<LeadListItem | null>(null);
   const [deletingLead, setDeletingLead] = useState<LeadListItem | null>(null);
 
   const handleRefresh = () => {
     router.refresh();
   };
+  const { mutate: recover } = useRecoverLead(handleRefresh);
 
   const handleUpdateStatus = async (lead: LeadListItem, status: LeadStatus) => {
     try {
@@ -92,10 +96,12 @@ export function _LeadsDataTable({
         onEdit: setEditingLead,
         onConvert: setConvertingLead,
         onUpdateStatus: handleUpdateStatus,
+        onDiscard: setDiscardingLead,
+        onRecover: (lead) => recover(lead.id),
         onDelete: setDeletingLead,
         permissions,
       }),
-    [permissions]
+    [permissions, recover]
   );
 
   const facetedFilters = useMemo<DataTableFacetedFilterConfig[]>(
@@ -191,6 +197,11 @@ export function _LeadsDataTable({
         lead={convertingLead}
         onSuccess={handleRefresh}
       />
+
+      {/* Motivo del descarte */}
+      {discardingLead && (
+        <_DiscardLeadDialog lead={discardingLead} onClose={() => setDiscardingLead(null)} onSuccess={handleRefresh} />
+      )}
 
       {/* Diálogo de confirmación para eliminar */}
       <AlertDialog
